@@ -119,10 +119,10 @@ export const guardarPesos = (aid: string, pesos: Record<string, number>) =>
 export const loteParcial = (aid: string, bloque: number) =>
   pedir<LoteParcial>(`/asignaturas/${enc(aid)}/plan-evaluacion/lote?bloque=${bloque}`);
 
-/** V5-1: encola el lote del bloque; el servidor lo recalcula, no usa la lista del navegador. */
-export const prepararParcial = (aid: string, bloque: number) =>
+/** V5-1: encola el lote del bloque (o solo el de un momento); el servidor lo recalcula, no usa la lista del navegador. */
+export const prepararParcial = (aid: string, bloque: number, momento?: number) =>
   pedir<{ trabajos: TrabajoCreado[]; costo_usd: number }>(`/asignaturas/${enc(aid)}/plan-evaluacion/lote`,
-    { method: 'POST', body: json({ bloque }) });
+    { method: 'POST', body: json(momento === undefined ? { bloque } : { bloque, momento }) });
 
 /** Vuelve a los pesos sugeridos para la versión actual del sílabo. */
 export const restaurarPesos = (aid: string) =>
@@ -135,8 +135,9 @@ export const guardarContexto = (aid: string, numero: number, revision: number, t
 
 export const resumenDescarga = (aid: string) => pedir<ResumenDescarga>(`/asignaturas/${enc(aid)}/descarga/resumen`);
 
-/** ZIP «docente_materia» con lo validado; la cookie viaja sola. */
-export const urlDescarga = (aid: string) => `${BASE}/asignaturas/${enc(aid)}/descarga`;
+/** ZIP «docente_materia» con lo validado (todo, o solo un momento); la cookie viaja sola. */
+export const urlDescarga = (aid: string, momento?: number) =>
+  `${BASE}/asignaturas/${enc(aid)}/descarga${momento === undefined ? '' : `?momento=${momento}`}`;
 
 /* --- Cuentas locales (etapa de pruebas): solo existen con CUENTAS_LOCALES=true en el servidor. --- */
 

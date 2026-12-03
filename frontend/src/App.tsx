@@ -15,6 +15,7 @@ import { Momentos } from './vistas/Momentos';
 import { Progreso } from './vistas/Progreso';
 import { Recurso } from './vistas/Recurso';
 import { Recursos } from './vistas/Recursos';
+import { Secuencia } from './vistas/Secuencia';
 
 interface Curso { aid: string; nombre: string; rol: Rol }
 
@@ -22,6 +23,7 @@ interface Curso { aid: string; nombre: string; rol: Rol }
 type Ruta =
   | { vista: 'inicio' } | { vista: 'generar' } | { vista: 'asignaturas' } | { vista: 'cuentas' } | { vista: 'clave' }
   | { vista: 'recursos'; aid?: string }
+  | { vista: 'secuencia'; curso: Curso }
   | { vista: 'momentos'; curso: Curso }
   | { vista: 'actividad'; curso: Curso; ambito: Ambito; titulo: string }
   | { vista: 'progreso'; curso: Curso; creados: TrabajoCreado[] }
@@ -45,6 +47,8 @@ export default function App() {
   const [ruta, setRuta] = useState<Ruta>({ vista: 'inicio' });
   // Último momento abierto en cada Proyecto Formativo: al volver de una clase o de un recurso se abre el mismo.
   const momentoAbierto = useRef<Record<string, number>>({});
+  // Pantalla del Proyecto Formativo de la que se salió: a esa se vuelve desde el avance o una clase.
+  const pantalla = useRef<'secuencia' | 'momentos'>('secuencia');
 
   if (cargando) {
     return <AppLayout><p className="text-muted" role="status">Cargando…</p></AppLayout>;
@@ -75,26 +79,34 @@ export default function App() {
     </button>
   </div>;
 
-  // La pantalla principal de cada Proyecto Formativo son sus momentos (con sus clases dentro).
-  const aMenu = (curso: Curso) => setRuta({ vista: 'momentos', curso });
+  // Un Proyecto Formativo abre en la validación en secuencia; los lectores, que no validan, en sus momentos.
+  const aPantalla = (curso: Curso, vista: 'secuencia' | 'momentos') => { pantalla.current = vista; setRuta({ vista, curso }); };
+  const abrirCurso = (curso: Curso) => aPantalla(curso, curso.rol === 'lector' ? 'momentos' : 'secuencia');
+  const aMenu = (curso: Curso) => aPantalla(curso, curso.rol === 'lector' ? 'momentos' : pantalla.current);
   // El panel de consumo muestra el proyecto formativo abierto; fuera de uno, todos los de la cuenta.
   const aidAbierto = 'curso' in ruta ? ruta.curso.aid : ruta.vista === 'recursos' ? ruta.aid : undefined;
 
   return <AppLayout items={menu} activeId={pestana(ruta)} onChange={id => setRuta({ vista: id } as Ruta)} actions={acciones}
-    amplio={ruta.vista === 'momentos'}>
+    amplio={ruta.vista === 'momentos' || ruta.vista === 'secuencia'}>
     {ruta.vista === 'inicio' && <Inicio onGenerar={() => setRuta({ vista: 'generar' })} />}
     {ruta.vista === 'cuentas' && adminCuentas && <Cuentas onSesionVencida={expirar} />}
     {ruta.vista === 'clave' && <CambiarClave onListo={() => setRuta({ vista: 'inicio' })}
       onSalir={() => setRuta({ vista: 'inicio' })} onSesionVencida={expirar} />}
     {ruta.vista === 'generar' && <Generar cuentaLocal={!!usuario.cuenta_local} onSesionVencida={expirar}
-      onAbrir={m => aMenu({ aid: m.asignatura_id, nombre: m.nombre, rol: 'dueno' })} />}
+      onAbrir={m => abrirCurso({ aid: m.asignatura_id, nombre: m.nombre, rol: 'dueno' })} />}
     {ruta.vista === 'asignaturas' && <Asignaturas onSesionVencida={expirar} onGenerar={() => setRuta({ vista: 'generar' })}
-      onAbrir={a => aMenu({ aid: a.id, nombre: a.nombre, rol: a.rol })} />}
+      onAbrir={a => abrirCurso({ aid: a.id, nombre: a.nombre, rol: a.rol })} />}
+    {ruta.vista === 'secuencia' && <Secuencia key={ruta.curso.aid} aid={ruta.curso.aid} nombre={ruta.curso.nombre}
+      onSesionVencida={expirar} onVolver={() => setRuta({ vista: 'asignaturas' })}
+      onMomentos={() => aPantalla(ruta.curso, 'momentos')}
+      onTrabajos={ids => setRuta({ vista: 'progreso', curso: ruta.curso,
+        creados: ids.map(id => ({ id, herramienta: 'recurso', estado: 'en_cola' })) })} />}
     {ruta.vista === 'momentos' && <Momentos key={ruta.curso.aid} aid={ruta.curso.aid} nombre={ruta.curso.nombre}
       onSesionVencida={expirar} onVolver={() => setRuta({ vista: 'asignaturas' })}
       momentoInicial={momentoAbierto.current[ruta.curso.aid]}
       onMomento={n => { momentoAbierto.current[ruta.curso.aid] = n; }}
       onVerRecursos={() => setRuta({ vista: 'recursos', aid: ruta.curso.aid })}
+      onSecuencia={() => aPantalla(ruta.curso, 'secuencia')}
       onElegir={(ambito, titulo) => setRuta({ vista: 'actividad', curso: ruta.curso, ambito, titulo })}
       onAbrir={rid => setRuta({ vista: 'recurso', curso: ruta.curso, rid, volver: ruta })}
       onGenerado={creados => setRuta({ vista: 'progreso', curso: ruta.curso, creados })} />}

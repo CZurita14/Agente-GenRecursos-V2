@@ -9,7 +9,7 @@ código.
 """
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_serializer
 
 from app.herramientas.esquemas import _Cerrado, _cerrado, _textos
 
@@ -25,6 +25,33 @@ def _indicadores(indicadores: list[str]) -> dict:
     return _enum([*indicadores, SIN_INDICADOR] if indicadores else [SIN_INDICADOR])
 
 
+# --- Rúbrica propia de una guía: la del momento, adaptada (`app.agentes.workers.rubrica`) -----
+
+NIVELES_RUBRICA_MOMENTO = ("receptivo", "resolutivo", "reflexivo", "critico", "cocreativo")
+
+
+class FilaRubricaGuia(_Cerrado):
+    indicador: str = Field(min_length=1)
+    receptivo: str = Field(default="", max_length=1500)
+    resolutivo: str = Field(default="", max_length=1500)
+    reflexivo: str = Field(default="", max_length=1500)
+    critico: str = Field(default="", max_length=1500)
+    cocreativo: str = Field(default="", max_length=1500)
+
+
+class _ConRubrica(_Cerrado):
+    """Guía con rúbrica propia. El campo no lo pide el esquema de la guía: lo agrega el worker después."""
+    rubrica: list[FilaRubricaGuia] = []
+
+    @model_serializer(mode="wrap")
+    def _sin_rubrica_vacia(self, serializar):
+        # Las guías anteriores a la rúbrica se guardan igual que estaban: editarlas no les agrega el campo.
+        datos = serializar(self)
+        if not datos.get("rubrica"):
+            datos.pop("rubrica", None)
+        return datos
+
+
 # --- Guía de la práctica experimental y guía de observación -------------------------------
 
 class CriterioObservacion(_Cerrado):
@@ -32,7 +59,7 @@ class CriterioObservacion(_Cerrado):
     evidencia: str = Field(min_length=10, max_length=900)
 
 
-class GuiaPractica(_Cerrado):
+class GuiaPractica(_ConRubrica):
     titulo: str = Field(min_length=10, max_length=600)
     objetivo: str = Field(min_length=20)
     ra: str
@@ -147,7 +174,7 @@ class ItemCotejo(_Cerrado):
     indicador_momento: str
 
 
-class GuiaEntrega(_Cerrado):
+class GuiaEntrega(_ConRubrica):
     que_se_entrega: str = Field(min_length=20, max_length=1500)
     insumo_previo: str = Field(min_length=10, max_length=1200)
     avance_nuevo: str = Field(min_length=20, max_length=1500)

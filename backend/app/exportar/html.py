@@ -52,7 +52,23 @@ footer{margin-top:32px;border-top:1px solid #E2D9EE;padding-top:12px;font-size:1
 details{margin:8px 0;padding:8px;background:#F4F0F9;border-radius:8px}summary{cursor:pointer;font-weight:600}
 textarea{width:100%;min-height:80px;box-sizing:border-box;padding:8px;border:1px solid #E2D9EE;border-radius:8px;font:inherit}
 .nivel{font-weight:700}button{font:inherit;padding:6px 12px;border:1px solid #6E5987;border-radius:8px;background:#fff;cursor:pointer}
-@media print{button,textarea{display:none}details{background:none}section,fieldset{break-inside:avoid}}
+@page{size:A4;margin:14mm 13mm 16mm;@bottom-right{content:"Página " counter(page) " de " counter(pages);
+font:8pt Verdana,sans-serif;color:#6E5987}}
+@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{max-width:none;padding:0!important}body>table,button,textarea{display:none!important}details{background:none}
+/* La tabla institucional se imprime como bloques: si no, el navegador repite el título y parte las filas en cada hoja. */
+main>table,main>table>*,main>table>*>tr,main>table>*>tr>*{display:block!important;width:auto!important;max-width:none!important}
+main>table{border:0!important;margin:0!important}
+main>table>thead>tr>th{padding:12px 16px!important;border-radius:8px!important}
+main>table>thead span{margin:0!important;font-size:15pt!important}
+main>table>tbody>tr>th{padding:6px 12px!important;margin-top:12px;border-top:0!important}
+main>table>tbody>tr>th span{margin:0!important;font-size:11pt!important}
+main>table>tbody>tr>td{padding:8px 12px 2px!important;border:0!important;background:#fff!important;
+font-size:10pt!important;line-height:1.5!important}
+main>table>tbody>tr>th,h2,h3,h4,legend{break-after:avoid}h2{font-size:11.5pt!important;margin:12px 0 4px!important}
+p,li{orphans:3;widows:3}p{margin-top:4px;margin-bottom:6px}li,section,fieldset,.tabla tr{break-inside:avoid}
+.tabla{overflow:visible}.tabla table{min-width:0!important;font-size:9pt!important}.tabla thead{display:table-header-group}
+.tabla .ancha{font-size:7.5pt!important;line-height:1.35}.tabla .ancha th,.tabla .ancha td{padding:4px 5px!important}}
 """
 # Autocorrección, autoevaluación, listas marcables e impresión; todo sale de atributos del DOM.
 SCRIPT = """
@@ -139,7 +155,8 @@ def _bloque(b: dict, nivel: int) -> str:
     if b["tipo"] == "tabla":
         cabecera = "".join(f'<th scope="col">{escape(c)}</th>' for c in b["columnas"])
         filas = "".join("<tr>" + "".join(f"<td>{escape(c)}</td>" for c in f) + "</tr>" for f in b["filas"])
-        return f"{titulo}<div class=\"tabla\"><table><thead><tr>{cabecera}</tr></thead><tbody>{filas}</tbody></table></div>"
+        ancha = ' class="ancha"' if len(b["columnas"]) >= 5 else ""
+        return f"{titulo}<div class=\"tabla\"><table{ancha}><thead><tr>{cabecera}</tr></thead><tbody>{filas}</tbody></table></div>"
     return f"<section>{titulo}{''.join(_bloque(x, min(nivel + 1, 6)) for x in b['bloques'])}</section>"
 
 
@@ -248,6 +265,12 @@ PROPOSITO = {
     "prueba_diagnostica": "Saber qué conocimientos previos dominas y cuáles debes reforzar antes de empezar.",
     "guia_entrega": "Preparar la entrega de avance y verificarla antes de subirla.",
     "insumo_respaldo": "Continuar la tarea aunque no hayas completado la actividad previa.",
+    "hoja_ruta": "Ver de un vistazo los momentos, las fechas y las evidencias del Proyecto Formativo.",
+    "rubrica_momento": "Conocer con qué criterios se valora la evidencia del momento.",
+    "rubrica_final": "Conocer con qué criterios se valora el producto final del Proyecto Formativo.",
+    "lista_evidencia": "Verificar que tu evidencia está completa antes de entregarla.",
+    "autoevaluacion_rubrica": "Valorar tu propio trabajo del momento y decidir qué mejorar antes de entregarlo.",
+    "autoevaluacion_final": "Valorar tu producto final con la rúbrica y decidir qué mejorar.",
 }
 INSTRUCCIONES = {
     "cuestionario": ["Lee cada pregunta con atención.", "Elige la opción que consideres correcta.",
@@ -296,6 +319,13 @@ def _proposito(herramienta: str, contenido) -> str:
     return _texto(PROPOSITO.get(herramienta, "Trabajar los contenidos del sílabo con esta herramienta."))
 
 
+def _rubrica_propia(contenido) -> bool:
+    """La herramienta trae su propia rúbrica (guía de la práctica o de la entrega, foro, tarea)."""
+    return isinstance(contenido, dict) and any(
+        isinstance(s, dict) and (s.get("rubrica") or (k == "tarea" and s.get("criterios")))
+        for k, s in contenido.items())
+
+
 def exportar_html(recurso: dict, contexto: ContextoClase) -> str:
     herramienta = recurso["herramienta"]
     contenido = recurso["contenido"]
@@ -322,16 +352,21 @@ def exportar_html(recurso: dict, contexto: ContextoClase) -> str:
         "en qué parte del trabajo y cómo verificaste la información.",
         f"<em>{escape(PIE)}</em>",
     ])
+    propia = _rubrica_propia(contenido)
+    evaluacion = ("Esta actividad se valora con la <strong>rúbrica de este documento</strong>. La evidencia del "
+                  "momento, " if propia else "Actividad formativa. La evidencia del momento se valora ")
+    instrucciones = list(INSTRUCCIONES.get(herramienta, INSTRUCCIONES_GENERALES))
+    if propia and herramienta in ("guia_practica", "guia_entrega"):
+        instrucciones.append("Compara tu trabajo con la rúbrica antes de entregarlo.")
     secciones = [
         ("RESULTADO DE APRENDIZAJE RELACIONADO", lista([_texto(f"{r.id}: {r.texto}") for r in contexto.ra])),
         ("¿Para qué realizas esta actividad?", _proposito(herramienta, contenido)),
         ("Caso, problema o reto del territorio", "".join(problema)),
-        ("Instrucciones", lista([escape(i) for i in INSTRUCCIONES.get(herramienta, INSTRUCCIONES_GENERALES)],
-                                numerada=True)),
+        ("Instrucciones", lista([escape(i) for i in instrucciones], numerada=True)),
         (nombre, en_linea(legible(IMPRIMIR + _cuerpo(herramienta, contenido)))),
         ("Recurso que debes utilizar", lista(recursos)),
         ("Evidencia o producto", evidencia),
-        ("Evaluación", lista(["Actividad formativa. La evidencia del momento se valora con la "
+        ("Evaluación", lista([evaluacion + "con la "
                               "<strong>Rúbrica de evaluación Acceder</strong>."])),
         ("Condiciones de entrega", condiciones),
     ]

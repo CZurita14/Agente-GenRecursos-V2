@@ -10,6 +10,7 @@ from datetime import timedelta
 from app.agentes.mensajes import TareaLote
 from app.agentes.workers.base import REGLAS_COMUNES
 from app.agentes.workers.momento import NO_RESOLVER, WorkerSeccion, _Seccion
+from app.agentes.workers.rubrica import WorkerConRubrica
 from app.herramientas.esquemas_evaluacion import (
     FichaForo, GuiaEntrega, GuiaPractica, GuiaTarea, InsumoRespaldo, PruebaDiagnostica, esquema_ficha_foro,
     esquema_guia_entrega, esquema_guia_practica, esquema_guia_tarea, esquema_insumo_respaldo,
@@ -27,7 +28,7 @@ def _indicadores(t: TareaLote) -> list[str]:
     return [f.indicador for f in t.contexto.rubrica]
 
 
-GUIA_PRACTICA = WorkerSeccion(
+GUIA_PRACTICA = WorkerConRubrica(
     "guia_practica",
     REGLAS_COMUNES + " Preparas la guía de la práctica de aprendizaje experimental de la sesión y la guía "
     "de observación con la que el docente valora el desempeño durante la práctica." + NO_RESOLVER,
@@ -98,7 +99,7 @@ PRUEBA_DIAGNOSTICA = WorkerSeccion(
         "lo que se necesita saber antes.")),
 )
 
-GUIA_ENTREGA = WorkerSeccion(
+GUIA_ENTREGA = WorkerConRubrica(
     "guia_entrega",
     REGLAS_COMUNES + " Preparas la guía de una entrega de avance del producto del momento y la lista de cotejo "
     "con la que se verifica. Se califica solo el avance nuevo, no lo que ya se evaluó antes." + NO_RESOLVER,

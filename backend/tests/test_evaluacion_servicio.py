@@ -266,6 +266,37 @@ def test_preparar_el_parcial_estima_encola_y_no_repite(entorno, conn):
     assert d.get(f"/asignaturas/{aid}/plan-evaluacion/lote?bloque=5").status_code == 404
 
 
+def test_el_lote_por_momento_reparte_el_mismo_lote_del_bloque(entorno, conn):
+    """Validación en secuencia: pedir momento a momento encola lo mismo que pedir el bloque entero."""
+    _, _, d, aid, _ = entorno
+    _sin_ia_pendiente(conn, d, aid)
+    base = f"/asignaturas/{aid}/plan-evaluacion/lote"
+
+    def clave(h):
+        return (h["herramienta"], h["ambito"]["id"], h.get("instrucciones", ""), h["costo_usd"])
+    entero = d.get(f"{base}?bloque=1").json()
+    momentos = sorted({int(h["sesion"].split("-")[0][1:]) for h in entero["herramientas"]})
+    partes = {m: d.get(f"{base}?bloque=1&momento={m}").json() for m in momentos}
+    assert sorted(clave(h) for p in partes.values() for h in p["herramientas"]) == sorted(map(clave, entero["herramientas"]))
+    assert all(h["sesion"].startswith(f"M{m}-") for m, p in partes.items() for h in p["herramientas"])
+    # Encolar un momento no toca los demás.
+    primero = momentos[0]
+    r = d.post(base, json={"bloque": 1, "momento": primero}, headers=HEADERS)
+    assert r.status_code == 202, r.text
+    assert len(r.json()["trabajos"]) == len(partes[primero]["herramientas"])
+    assert d.get(f"{base}?bloque=1&momento={primero}").json()["herramientas"] == []
+    for m in momentos[1:]:
+        assert len(d.get(f"{base}?bloque=1&momento={m}").json()["herramientas"]) == len(partes[m]["herramientas"])
+    # Un momento sin evaluaciones en el bloque no encola nada.
+    vacio = d.post(base, json={"bloque": 1, "momento": 30}, headers=HEADERS)
+    assert vacio.status_code == 202 and vacio.json() == {"trabajos": [], "costo_usd": 0}
+
+
+def test_la_guia_de_estudio_tiene_su_propio_costo_estimado():
+    from app.evaluacion.costos import POR_GUIA, POR_HERRAMIENTA, costo_estimado
+    assert costo_estimado("guia_estudio") == POR_GUIA > POR_HERRAMIENTA
+
+
 def test_el_lote_tiene_tope(entorno, conn, monkeypatch):
     app, _, d, aid, _ = entorno
     _sin_ia_pendiente(conn, d, aid)

@@ -57,7 +57,7 @@ def crear_trabajos(conn, solicitud: SolicitudGeneracion) -> list[UUID]:
     with conn.transaction():
         asignatura = conn.execute("select * from asignatura where id=%s for share", (solicitud.asignatura_id,)).fetchone()
         if asignatura is None:
-            raise ValueError("asignatura inexistente")
+            raise ValueError("Proyecto Formativo inexistente")
         silabo = SilaboUTI.model_validate(asignatura["silabo"])
         contexto = contexto_ambito(silabo, solicitud.ambito)  # Falla antes de encolar si el ámbito no existe.
         for h in solicitud.herramientas:

@@ -49,11 +49,55 @@ INSTRUCCIONES = REGLAS_COMUNES + (
 ) + NO_RESOLVER
 
 
-def _mitades(contenidos: list[str]) -> tuple[list[str], list[str]]:
-    if len(contenidos) <= 1:
-        return list(contenidos), list(contenidos)
-    medio = (len(contenidos) + 1) // 2
-    return contenidos[:medio], contenidos[medio:]
+POCOS_TEMAS = 4  # con menos líneas, dos secciones de 2 apartados necesitan separar los «;» del sílabo
+
+
+def _temas(contenidos: list[str]) -> list[str]:
+    """Temas del momento. Si el sílabo da pocas líneas, separa las que reúnen varios temas con «;».
+
+    Es solo para repartir la guía: las demás herramientas usan el contenido tal como está en el sílabo.
+    """
+    if len(contenidos) >= POCOS_TEMAS:
+        return list(contenidos)
+    temas = [t.strip(" .") for c in contenidos for t in re.split(r";(?![^(]*\))", c)]
+    return list(dict.fromkeys(t for t in temas if t))
+
+
+def _mitades(temas: list[str]) -> tuple[list[str], list[str]]:
+    if len(temas) <= 1:
+        return list(temas), list(temas)
+    medio = (len(temas) + 1) // 2
+    return temas[:medio], temas[medio:]
+
+
+def _pedido_desarrollo(lote: int, contenidos: list[str]) -> str:
+    """La primera sección explica y aplica; la segunda sube de nivel y nunca repite la primera."""
+    temas = _temas(contenidos)
+    primera, segunda = _mitades(temas)
+    unico = len(temas) <= 1
+    propios, otros = (primera, segunda) if lote == 2 else (segunda, primera)
+    # Con pocos temas cada apartado es más largo, para llegar al mínimo de la sección sin relleno.
+    minimo, maximo = {1: (850, 1100), 2: (850, 1100), 3: (600, 800)}.get(len(propios), (400, 700))
+    texto = (f"Sección {lote} de 4 de la guía de estudio (desarrollo teórico): en «apartados», un "
+             f"apartado por tema (de 2 a 5), cada uno con un título, un «desarrollo» de {minimo} a {maximo} "
+             "palabras en párrafos (conceptos, fundamentos, procedimientos y un ejemplo breve con datos "
+             "ficticios) y de 2 a 6 puntos clave. Temas de esta sección: " + "; ".join(propios) + ".")
+    if len(propios) == 1:
+        texto += " Como es un solo tema, divídelo en subtemas distintos, uno por apartado."
+    if lote == 2:
+        texto += (" Nivel de esta sección: comprender y aplicar. Define cada concepto, explica por qué funciona "
+                  "y muestra cómo se usa.")
+        if not unico:
+            texto += " No desarrolles estos temas, que van en la sección 3: " + "; ".join(otros) + "."
+        return texto
+    texto += (" Nivel de esta sección: analizar, evaluar y proponer. Compara alternativas, justifica decisiones "
+              "con criterios, examina errores, límites y riesgos, y propone una mejora o adaptación a la carrera.")
+    if unico:
+        return texto + (" La sección 2 ya definió este tema y explicó su uso básico: no repitas definiciones, "
+                        "pasos ni ejemplos, parte de ellos y usa títulos distintos, que nombren el análisis que "
+                        "hace cada apartado.")
+    return texto + (" Explica primero cada tema de esta sección y después llévalo a ese nivel, relacionándolo con "
+                    "los de la sección 2, que ya están explicados y no se repiten: " + "; ".join(otros) + ".")
 
 
 def _fase(tarea: TareaLote) -> str:
@@ -64,7 +108,6 @@ def _fase(tarea: TareaLote) -> str:
 
 def pedido(tarea: TareaLote) -> str:
     c = tarea.contexto
-    primera, segunda = _mitades(list(c.contenidos))
     minimo = MIN_PALABRAS_GUIA[SECCIONES[tarea.lote - 1]]
     extension = f" Extensión de esta sección: al menos {minimo} palabras."
     if tarea.lote == 1:
@@ -74,11 +117,7 @@ def pedido(tarea: TareaLote) -> str:
                  "un paso por sesión o bloque que explique qué se estudia en cada uno y cómo se encadena; y "
                  "en «glosario», de 8 a 15 términos del momento con su definición.")
     elif tarea.lote in (2, 3):
-        temas = primera if tarea.lote == 2 else segunda
-        texto = (f"Sección {tarea.lote} de 4 de la guía de estudio (desarrollo teórico): en «apartados», un "
-                 "apartado por tema (de 2 a 5), cada uno con un título, un «desarrollo» de 400 a 700 "
-                 "palabras en párrafos (conceptos, fundamentos, procedimientos y un ejemplo breve con datos "
-                 "ficticios) y de 2 a 6 puntos clave. Temas de esta sección: " + "; ".join(temas) + ".")
+        texto = _pedido_desarrollo(tarea.lote, list(c.contenidos))
     else:
         texto = ("Sección 4 de 4 de la guía de estudio (aplicación): en «vinculacion_practica», de 3 a 5 "
                  "párrafos que vinculen la teoría con la práctica del momento y con el problema del proyecto; "

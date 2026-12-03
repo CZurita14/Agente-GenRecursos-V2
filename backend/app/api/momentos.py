@@ -45,18 +45,20 @@ def guardar_pesos(asig: UUID, datos: PesosDocente, request: Request):
 class Parcial(BaseModel):
     model_config = ConfigDict(extra="forbid")
     bloque: StrictInt = Field(ge=1, le=10)
+    momento: StrictInt | None = Field(default=None, ge=1, le=99)
 
 
 @router.get("/plan-evaluacion/lote")
-def lote_parcial(asig: UUID, request: Request, bloque: int = Query(1, ge=1, le=10)):
+def lote_parcial(asig: UUID, request: Request, bloque: int = Query(1, ge=1, le=10),
+                 momento: int | None = Query(None, ge=1, le=99)):
     """V5-1: herramientas que «Preparar el parcial» encolaría y su costo estimado (no encola nada)."""
-    return request.app.state.momentos.lote_parcial(asig, request.state.usuario, bloque)
+    return request.app.state.momentos.lote_parcial(asig, request.state.usuario, bloque, momento)
 
 
 @router.post("/plan-evaluacion/lote", status_code=202)
 def preparar_parcial(asig: UUID, datos: Parcial, request: Request):
     """V5-1: encola las herramientas de las evaluaciones del bloque (recalculadas en el servidor)."""
-    return request.app.state.momentos.preparar_parcial(asig, request.state.usuario, datos.bloque)
+    return request.app.state.momentos.preparar_parcial(asig, request.state.usuario, datos.bloque, datos.momento)
 
 
 @router.delete("/plan-evaluacion/pesos")
@@ -77,8 +79,8 @@ def resumen_descarga(asig: UUID, request: Request):
 
 
 @router.get("/descarga")
-def descarga(asig: UUID, request: Request):
-    nombre, contenido = request.app.state.momentos.descarga(asig, request.state.usuario)
+def descarga(asig: UUID, request: Request, momento: Annotated[int | None, Query(ge=1, le=20)] = None):
+    nombre, contenido = request.app.state.momentos.descarga(asig, request.state.usuario, momento)
     return Response(contenido, media_type="application/zip",
                     headers={"Content-Disposition": cabecera_descarga(nombre), "Cache-Control": "private, no-store",
                              "X-Content-Type-Options": "nosniff"})

@@ -11,7 +11,7 @@ import pytest
 
 from app.agentes.facultades import cargar_catalogo, cargar_perfiles, enrutar, estilo_para
 from app.agentes.planificador import perfil_por_nivel, planificar
-from app.agentes.workers.base import REGLAS_COMUNES
+from app.agentes.workers.base import REGLAS_COMUNES, TERMINO_PF
 from app.agentes.workers.definiciones import DEFINICIONES
 from app.herramientas.sin_ia import HERRAMIENTAS_SIN_IA, generar_sin_ia
 from app.llm.prompts import Sello, construir_prompt
@@ -45,6 +45,14 @@ HERRAMIENTAS_V2 = {"practica_guiada", "tarjetas", "guia_autonoma", "guion_clase"
 CAMPOS_V2 = ("pis", "sesion_numero", "semana", "actividad_docente", "actividad_practica", "actividad_autonoma")
 
 
+def _terminos_v1(texto: str) -> str:
+    """La V2 dice «Proyecto Formativo» donde la V1 decía «Asignatura» (sello y ámbito): se vuelve al término
+    de la V1 para comparar la lógica, no la terminología institucional."""
+    texto = texto.replace(TERMINO_PF, "").replace("[Proyecto Formativo ", "[Asignatura ", 1)
+    texto = texto.replace("\n## Proyecto Formativo · ", "\n## Asignatura · ")
+    return texto.replace(" · Proyecto Formativo · ", " · Asignatura · ")
+
+
 def huellas(s: SilaboUTI) -> dict:
     perfil = PERFILES[enrutar(s.facultad, CATALOGO, PERFILES)]
     estilo = estilo_para(perfil, s.carrera)
@@ -55,7 +63,7 @@ def huellas(s: SilaboUTI) -> dict:
         msgs = construir_prompt(sello=Sello(c.codigo_pf, c.clase_id, c.fecha), instrucciones=REGLAS_COMUNES,
                                 contexto=c, estilo=estilo, ya_generado=[], pedido="(pedido)",
                                 salida_max=3500, contar=lambda m: 0)
-        out["prompt"][a] = [m["content"] for m in msgs]
+        out["prompt"][a] = [_terminos_v1(m["content"]) for m in msgs]
         tipo = "asignatura" if a == "asignatura" else "momento" if a.startswith("M") and "-" not in a else "clase"
         for h, dfn in DEFINICIONES.items():
             if dfn.ambito == tipo and h not in HERRAMIENTAS_V2:

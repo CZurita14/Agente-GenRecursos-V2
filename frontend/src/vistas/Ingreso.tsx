@@ -13,7 +13,8 @@ const DOMINIOS = 'Usa tu correo @uti.edu.ec o @indoamerica.edu.ec.';
 
 const mensaje = (e: unknown) => e instanceof ErrorApi ? mensajeIngreso(e.estado, e.reintentar) : mensajeIngreso(undefined);
 
-/** Ingreso con el correo y la clave del SGA. La clave vive solo en este estado y se borra al responder el servidor. */
+/** Los campos salen en blanco: con «new-password» el navegador no rellena la cuenta que tenga guardada («off» no basta en la clave).
+ *  Ingreso con el correo y la clave del SGA. La clave vive solo en este estado y se borra al responder el servidor. */
 export function Ingreso({ onIngresar, onIngresarPrueba }: IngresoProps) {
   const [usuario, setUsuario] = useState('');
   const [clave, setClave] = useState('');
@@ -63,7 +64,7 @@ export function Ingreso({ onIngresar, onIngresarPrueba }: IngresoProps) {
     <Card title="Ingresa a Recursos de estudio" description="Modo de prueba: entras sin validar el correo." icon={<Mail aria-hidden="true" />}>
       <form onSubmit={entrarPrueba} className="space-y-4" noValidate>
         <Alert tone="warning">Modo de prueba: cualquiera puede entrar con cualquier correo institucional. Usa solo datos de prueba.</Alert>
-        <Input label="Correo institucional" name="correo" type="email" autoComplete="email" required
+        <Input label="Correo institucional" name="correo" type="email" autoComplete="off" required
           value={correo} onChange={e => setCorreo(e.target.value)} hint={DOMINIOS} />
         {error && <Alert tone="danger" role="alert">{error}</Alert>}
         <div className="flex flex-wrap gap-3">
@@ -79,9 +80,9 @@ export function Ingreso({ onIngresar, onIngresarPrueba }: IngresoProps) {
       description={cuentasLocales ? 'Usa tu correo institucional y la clave del SGA o la que te dio el administrador.'
         : 'Usa el mismo correo y clave que en el SGA.'}>
       <form onSubmit={entrar} className="space-y-4" noValidate>
-        <Input label={cuentasLocales ? 'Correo institucional' : 'Correo del SGA'} name="usuario" type="email" inputMode="email" autoComplete="username" required
+        <Input label={cuentasLocales ? 'Correo institucional' : 'Correo del SGA'} name="usuario" type="email" inputMode="email" autoComplete="off" required
           autoCapitalize="none" spellCheck={false} placeholder="nombre@uti.edu.ec" value={usuario} onChange={e => setUsuario(e.target.value)} />
-        <Input label={cuentasLocales ? 'Clave' : 'Clave del SGA'} name="clave" type="password" autoComplete="current-password" required
+        <Input label={cuentasLocales ? 'Clave' : 'Clave del SGA'} name="clave" type="password" autoComplete="new-password" required
           value={clave} onChange={e => setClave(e.target.value)}
           hint="Tu clave solo se usa para entrar; no se guarda." />
         {error && <Alert tone="danger" role="alert">{error}</Alert>}

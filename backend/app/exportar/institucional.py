@@ -36,6 +36,9 @@ _EN_LINEA = [
     (r"<fieldset(?=[ >])", '<fieldset style="background: #ffffff; border: 1px solid #E4D9F0; border-radius: 10px; '
                            'padding: 12px 16px; margin: 12px 0;"'),
     (r"<table>", '<table style="border-collapse: collapse; width: 100%; font-size: 14px;">'),
+    # Rúbricas y guías de observación: en el celular se desplazan de lado en vez de apretar las columnas.
+    (r'<table class="ancha">', '<table style="border-collapse: collapse; width: 100%; min-width: 760px; '
+                               'font-size: 13px;" class="ancha">'),
     (r'<th scope="col">', '<th scope="col" style="background: #F7F3FB; color: #3a1467; border: 1px solid #E4D9F0; '
                           'padding: 6px 8px; text-align: left; vertical-align: top;">'),
     (r"<td>", '<td style="border: 1px solid #E4D9F0; padding: 6px 8px; text-align: left; vertical-align: top;">'),

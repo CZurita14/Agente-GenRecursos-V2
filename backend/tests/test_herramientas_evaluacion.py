@@ -65,6 +65,21 @@ def _salida(herramienta, ctx):
             "descripcion": TEXTO, "contenido": TEXTO * 4, "como_usarlo": ["Descárgalo", "Complétalo"]}
 
 
+CON_RUBRICA = {"guia_practica": "guia_practica", "guia_entrega": "entrega"}
+AGREGADO = " en la bitácora de tiempos del laboratorio"
+
+
+def _rubrica_ia(ctx, agregado=AGREGADO):
+    """Respuesta de la IA que adapta la rúbrica: cada descriptor del sílabo más un elemento de la guía."""
+    return json.dumps({"filas": [{"numero": n, **{k: v + agregado for k, v in f.niveles.items()}}
+                                 for n, f in enumerate(ctx.rubrica, 1)]})
+
+
+def _responder(herramienta, ctx, rubrica=None):
+    return lambda m: ((rubrica or _rubrica_ia(ctx)) if "Adapta la rúbrica del momento" in m[-1]["content"]
+                      else json.dumps(_salida(herramienta, ctx)))
+
+
 def test_estan_registradas_con_nombre_y_vista():
     for h in NUEVAS:
         assert h in WORKERS and DEFINICIONES[h].ambito == "clase" and not DEFINICIONES[h].es_quiz
@@ -80,7 +95,7 @@ def test_genera_valida_verifica_presenta_y_exporta(herramienta, silabo):
     ctx = contexto_clase(silabo, "M2-S1")
     definicion = DEFINICIONES[herramienta]
     assert definicion.requisitos(ctx) is None
-    cliente = ClienteSimulado({"worker": [json.dumps(_salida(herramienta, ctx))]})
+    cliente = ClienteSimulado({"worker": _responder(herramienta, ctx)})
     entrega = WORKERS[herramienta].generar(_tarea(ctx), cliente)
     contenido = {definicion.secciones[0]: entrega.contenido[0]}
     assert definicion.verificar(contenido, ctx) == []
@@ -208,7 +223,7 @@ def test_trabajo_completo_con_coordinador(herramienta, conn, silabo):
         return json.dumps({"veredictos": [{"opcion": int(k), "valida": True, "motivo": "ok"} for k, _ in opciones],
                            "resuelve_entregable": False, "motivo": "", "entregable": ""})
 
-    cliente = ClienteSimulado({"worker": lambda m: json.dumps(_salida(herramienta, ctx)), "revisor": revisor})
+    cliente = ClienteSimulado({"worker": _responder(herramienta, ctx), "revisor": revisor})
     aid = conn.execute("insert into asignatura (dueno,codigo_pf,version_silabo,agente,silabo) "
                        "values ('p@uti.edu.ec',%s,%s,'ingenierias',%s) returning id",
                        (ctx.codigo_pf, ctx.version_silabo, Jsonb(silabo.model_dump(mode="json")))).fetchone()["id"]
@@ -271,3 +286,84 @@ def test_en_un_momento_que_excluye_la_ia_solo_se_ofrecen_las_sin_ia(silabo):
         "rubrica_momento", "autoevaluacion_rubrica"]
     assert [h["herramienta"] for h in disponibles(silabo, herramientas_de("prueba_sumativa", "M3-S4", "M2-M3"))] == [
         "simulacro", "repaso_momento"]
+
+
+# --- Rúbrica propia de cada guía, adaptada de la del momento ---
+
+@pytest.mark.parametrize("herramienta", CON_RUBRICA)
+def test_cada_guia_trae_su_rubrica_adaptada_del_momento(herramienta, silabo):
+    ctx = contexto_clase(silabo, "M2-S1")
+    cliente = ClienteSimulado({"worker": _responder(herramienta, ctx)})
+    entrega = WORKERS[herramienta].generar(_tarea(ctx), cliente)
+    filas = entrega.contenido[0]["rubrica"]
+    assert [f["indicador"] for f in filas] == [f.indicador for f in ctx.rubrica]
+    assert all(f[n] == o.niveles[n] + AGREGADO for f, o in zip(filas, ctx.rubrica) for n in o.niveles)
+    # La IA recibe la guía ya redactada y la rúbrica completa; los tokens de las dos llamadas se suman.
+    assert len(cliente.llamadas) == 2 and TEXTO in cliente.llamadas[1]["mensajes"][-1]["content"]
+    assert entrega.tokens[1] > len(json.dumps(_salida(herramienta, ctx))) // 4
+
+    contenido = {CON_RUBRICA[herramienta]: entrega.contenido[0]}
+    tabla = next(b for b in presentar(herramienta, contenido) if b["titulo"].startswith("Rúbrica de la"))
+    assert tabla["columnas"] == ["Indicador", "Receptivo", "Resolutivo", "Reflexivo", "Crítico", "Cocreativo"]
+    assert tabla["rutas"][0][1] == [CON_RUBRICA[herramienta], "rubrica", 0, "receptivo"] and tabla["rutas"][0][0] is None
+    html = exportar_html({"herramienta": herramienta, "contenido": contenido}, ctx)
+    assert "rúbrica de este documento" in html and "Puntaje sugerido" in html and AGREGADO in html
+
+
+def test_el_descriptor_que_cambia_de_nivel_o_no_aporta_conserva_el_del_silabo(silabo):
+    ctx = contexto_clase(silabo, "M2-S1")
+    niveles = ctx.rubrica[0].niveles
+    filas = json.loads(_rubrica_ia(ctx))["filas"]
+    filas[0] |= {"receptivo": niveles["cocreativo"] + AGREGADO,   # Es el descriptor de otro nivel.
+                 "resolutivo": niveles["resolutivo"],             # No trae nada de la guía.
+                 "reflexivo": niveles["reflexivo"] + AGREGADO * 12,  # Demasiado largo.
+                 "critico": "Nivel crítico: " + niveles["critico"] + AGREGADO}
+    cliente = ClienteSimulado({"worker": _responder("guia_practica", ctx, json.dumps({"filas": filas}))})
+    fila = WORKERS["guia_practica"].generar(_tarea(ctx), cliente).contenido[0]["rubrica"][0]
+    assert [fila[n] for n in ("receptivo", "resolutivo", "reflexivo")] == [
+        niveles[n] for n in ("receptivo", "resolutivo", "reflexivo")]
+    assert fila["critico"] == niveles["critico"] + AGREGADO
+
+
+def test_si_la_ia_no_adapta_la_rubrica_queda_la_del_silabo_y_se_avisa(silabo):
+    ctx = contexto_clase(silabo, "M2-S1")
+    cliente = ClienteSimulado({"worker": _responder("guia_practica", ctx, "sin json")})
+    guia = WORKERS["guia_practica"].generar(_tarea(ctx), cliente).contenido[0]
+    assert guia["rubrica"][0]["receptivo"] == ctx.rubrica[0].niveles["receptivo"]
+    assert DEFINICIONES["guia_practica"].verificar({"guia_practica": guia}, ctx) == [
+        "la rúbrica quedó igual a la del momento: falta adaptarla a esta guía"]
+
+
+def test_sin_rubrica_en_el_silabo_la_guia_sale_sin_ella_y_sin_otra_llamada(silabo):
+    ctx = contexto_clase(silabo, "M2-S1").model_copy(update={"rubrica": []})
+    cliente = ClienteSimulado({"worker": _responder("guia_practica", ctx)})
+    guia = WORKERS["guia_practica"].generar(_tarea(ctx), cliente).contenido[0]
+    assert "rubrica" not in guia and len(cliente.llamadas) == 1
+
+
+@pytest.mark.parametrize("herramienta", CON_RUBRICA)
+def test_las_guias_anteriores_a_la_rubrica_se_abren_y_editan_igual(herramienta, silabo):
+    from app.recursos.validacion import validar_contenido
+    ctx = contexto_clase(silabo, "M2-S1")
+    vieja = {CON_RUBRICA[herramienta]: _salida(herramienta, ctx)}
+    canonico, fallos = validar_contenido(herramienta, vieja, vieja, ctx, uuid4())
+    assert canonico == vieja and not any(fallos.values())
+    assert not any(b["titulo"].startswith("Rúbrica") for b in presentar(herramienta, vieja))
+    assert "rúbrica de este documento" not in exportar_html({"herramienta": herramienta, "contenido": vieja}, ctx)
+
+
+def test_editar_la_rubrica_no_permite_cambiar_los_indicadores(silabo):
+    ctx = contexto_clase(silabo, "M2-S1")
+    cliente = ClienteSimulado({"worker": _responder("guia_entrega", ctx)})
+    guia = WORKERS["guia_entrega"].generar(_tarea(ctx), cliente).contenido[0]
+    guia["rubrica"][0]["indicador"] = "Otro indicador"
+    assert "la rúbrica no conserva los indicadores de la rúbrica del momento" in (
+        DEFINICIONES["guia_entrega"].verificar({"entrega": guia}, ctx))
+
+
+def test_al_imprimir_no_se_repite_el_titulo_ni_sale_el_boton(silabo):
+    ctx = contexto_clase(silabo, "M2-S1")
+    html = exportar_html({"herramienta": "guia_entrega", "contenido": {"entrega": _salida("guia_entrega", ctx)}}, ctx)
+    impresion = html.split("@media print")[1]
+    assert "main>table>*>tr>*{display:block!important" in impresion
+    assert "body>table,button,textarea{display:none!important}" in impresion and "print-color-adjust:exact" in impresion

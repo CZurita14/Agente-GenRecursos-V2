@@ -11,12 +11,17 @@ from app.llm.prompts import Sello, construir_prompt, limite_contexto
 SALIDA_WORKER = 3500  # tokens máximos de salida por lote (spec §5.3)
 TEMPERATURA_WORKER = 0.4  # spec §5.2
 
+# Terminología de la UTI: la unidad académica es el Proyecto Formativo; «asignatura» no se usa en ningún texto.
+TERMINO_PF = (" Nunca escribas \"asignatura\" ni \"asignaturas\": di \"Proyecto Formativo\" (en plural, "
+              "\"Proyectos Formativos\"), salvo dentro del título literal de una fuente bibliográfica.")
+
 REGLAS_COMUNES = (
     "Eres un docente universitario que prepara herramientas de estudio para estudiantes "
     "a partir del sílabo de la clase. Usa solo los contenidos, actividades y resultados "
     "de aprendizaje del sílabo; no inventes temas ni cites fuentes que no estén en él. "
     "Los datos de los casos son ficticios y se declaran como tales. Escribe en español. "
     "Nunca uses las opciones \"todas las anteriores\" ni \"ninguna de las anteriores\"."
+    + TERMINO_PF
 )
 
 

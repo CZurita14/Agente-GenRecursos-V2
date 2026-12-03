@@ -58,7 +58,7 @@ def resumen_guia(contenido: dict) -> str:
         partes.append("Glosario: " + "; ".join(f"{t['termino']}: {t['definicion']}" for t in intro["glosario"]))
     for clave in ("desarrollo_1", "desarrollo_2"):
         for a in (contenido.get(clave) or {}).get("apartados", []):
-            partes.append(f"{a['titulo']}: {a['desarrollo']} Puntos clave: {'; '.join(a.get('puntos_clave', []))}")
+            partes.append(f"{a['titulo']}: {a['desarrollo']} {a.get('para_profundizar') or ''} Puntos clave: {'; '.join(a.get('puntos_clave', []))}")
     aplicacion = contenido.get("aplicacion") or {}
     if aplicacion.get("vinculacion_practica"):
         partes.append("Vinculación con la práctica: " + aplicacion["vinculacion_practica"])

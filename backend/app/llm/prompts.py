@@ -1,6 +1,6 @@
 """Constructor único de prompts (regla A3): nadie más arma mensajes para el modelo.
 
-Todo prompt empieza con el sello de la asignatura y se ajusta al contexto de
+Todo prompt empieza con el sello del Proyecto Formativo y se ajusta al contexto de
 8 192 tokens. Orden de recorte: ya generados (los más antiguos primero) ->
 rúbrica (los indicadores del final primero). La clase nunca se recorta.
 """
@@ -45,13 +45,13 @@ class Sello:
     fecha: date
 
     def linea(self) -> str:
-        return f"[Asignatura {self.codigo_pf} · {_ambito(self.clase_id)} · {self.fecha:%d/%m/%Y}]"
+        return f"[Proyecto Formativo {self.codigo_pf} · {_ambito(self.clase_id)} · {self.fecha:%d/%m/%Y}]"
 
 
 def _ambito(clase_id: str) -> str:
-    """«Clase M2-S1», «Momento M2» o «Asignatura» según el id del contexto (P3b)."""
+    """«Clase M2-S1», «Momento M2» o «Proyecto Formativo» según el id del contexto (P3b)."""
     if clase_id == "asignatura":
-        return "Asignatura"
+        return "Proyecto Formativo"
     if re.fullmatch(r"M\d+", clase_id):
         return f"Momento {clase_id}"
     if re.fullmatch(r"M\d+-M\d+", clase_id):
@@ -127,7 +127,7 @@ def _seccion_perfil(c: ContextoClase, e: EstiloFacultad) -> str:
         f"Problema del territorio: {_limpio(c.problema.descripcion)}",
         f"Reto: {_limpio(c.problema.reto)}",
         f"Producto final: {_limpio(c.problema.producto_final)}",
-        (f"Proyecto integrador de saberes (PIS): {_limpio(c.pis.nombre)}. Aporte de la asignatura: "
+        (f"Proyecto integrador de saberes (PIS): {_limpio(c.pis.nombre)}. Aporte del Proyecto Formativo: "
          f"{_limpio(c.pis.aporte)}") if c.pis is not None and c.pis.nombre.strip() else "",
         _lista("Tipos de caso de la facultad:", e.tipos_de_caso),
         _lista("Software habitual:", e.software_habitual),

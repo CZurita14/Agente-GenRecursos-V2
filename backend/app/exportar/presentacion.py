@@ -308,6 +308,8 @@ def _guia_estudio(c: dict) -> list[dict]:
             numero += 1
             bloques.append(_grupo(f"{numero}. {ap['titulo']}", [
                 _texto("Desarrollo", ap["desarrollo"], [seccion, "apartados", k, "desarrollo"]),
+                *([_texto("Para profundizar", ap["para_profundizar"], [seccion, "apartados", k, "para_profundizar"])]
+                  if ap.get("para_profundizar") else []),
                 _lista("Puntos clave", ap["puntos_clave"], ruta=[seccion, "apartados", k, "puntos_clave"])]))
     bloques.append(_texto("Vinculación con la práctica", a["vinculacion_practica"], ["aplicacion", "vinculacion_practica"]))
     bloques += [_grupo(f"Ejemplo {k + 1}: {e['titulo']}", [
@@ -403,6 +405,26 @@ def _tabla_rubrica(titulo: str, seccion: str, campo: str, filas: list[dict]) -> 
                    for k in range(len(filas))])
 
 
+PUNTOS_GUIA = 10  # Total sugerido, el mismo con que se crean las guías prácticas en Canvas.
+
+
+def _numero(x: float) -> str:
+    return f"{x:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def _rubrica_guia(titulo: str, seccion: str, filas: list[dict]) -> list[dict]:
+    """La rúbrica propia de la guía y sus puntos; nada si la guía es anterior a la rúbrica."""
+    if not filas:
+        return []
+    por = PUNTOS_GUIA / len(filas)
+    puntos = " · ".join(f"{n} {_numero(por * k / len(NIVELES))}" for k, n in enumerate(NIVELES.values(), 1))
+    return [_tabla(titulo, ["Indicador", *NIVELES.values()],
+                   [[f["indicador"], *(f.get(n, "") for n in NIVELES)] for f in filas],
+                   [[None, *([seccion, "rubrica", k, n] for n in NIVELES)] for k in range(len(filas))]),
+            _texto("Puntaje sugerido", f"Sobre {PUNTOS_GUIA} puntos, cada indicador vale {_numero(por)}. "
+                                       f"Puntos por nivel: {puntos}.")]
+
+
 def _guia_practica(c: dict) -> list[dict]:
     g, s = c["guia_practica"], "guia_practica"
     return [_texto("Práctica", g["titulo"], [s, "titulo"]), _texto("Objetivo", g["objetivo"], [s, "objetivo"]),
@@ -415,7 +437,8 @@ def _guia_practica(c: dict) -> list[dict]:
             _tabla("Guía de observación", ["Criterio", "Evidencia observable", "Logrado", "En proceso", "No logrado"],
                    [[o["criterio"], o["evidencia"], "", "", ""] for o in g["observacion"]],
                    [[[s, "observacion", k, "criterio"], [s, "observacion", k, "evidencia"], None, None, None]
-                    for k in range(len(g["observacion"]))])]
+                    for k in range(len(g["observacion"]))]),
+            *_rubrica_guia("Rúbrica de la práctica", s, g.get("rubrica", []))]
 
 
 def _ficha_foro(c: dict) -> list[dict]:
@@ -467,6 +490,7 @@ def _guia_entrega(c: dict) -> list[dict]:
             _tabla("Lista de cotejo", ["Ítem", "Sí", "No", "Indicador del momento"],
                    [[i["item"], "", "", i["indicador_momento"]] for i in e["lista_cotejo"]],
                    [[[s, "lista_cotejo", k, "item"], None, None, None] for k in range(len(e["lista_cotejo"]))]),
+            *_rubrica_guia("Rúbrica de la entrega", s, e.get("rubrica", [])),
             _lista("Errores comunes", e["errores_comunes"], ruta=[s, "errores_comunes"])]
 
 

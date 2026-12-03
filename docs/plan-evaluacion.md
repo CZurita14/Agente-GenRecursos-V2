@@ -71,6 +71,19 @@ En negrita, las herramientas nuevas de la V3-6 (`app/agentes/workers/evaluacion.
 | Guía de la entrega (§6.4) | Qué se entrega, sobre qué se construye, qué avance nuevo se califica, pasos, lista de cotejo, errores comunes | Ítems alineados a la rúbrica del momento |
 | Insumo de respaldo (§6.3) | Tarea, insumo previo, tipo (plantilla, proyecto base, datos, versión de referencia), material listo para usar y cómo usarlo | Que no copie un entregable del momento |
 
+**Rúbrica propia de cada guía** (`app/agentes/workers/rubrica.py`). La guía de la práctica y la guía de la entrega traen su rúbrica, con el mismo criterio que las PAE del sistema de aulas:
+- **Base:** la rúbrica del momento, con sus indicadores y sus 5 niveles (receptivo a cocreativo). No se inventan indicadores.
+- **Adaptación:** una segunda llamada recibe la guía ya redactada y concreta cada descriptor con sus pasos y su producto, en su mismo nivel.
+- **Control:** si un descriptor adaptado cambia de nivel, no aporta nada de la guía o es muy largo, se conserva el del sílabo. Si ninguno se adaptó, la herramienta se reintenta y, si sigue igual, queda con alerta.
+- **Puntaje sugerido:** sobre 10, en partes iguales por indicador; cada nivel suma 1/5.
+- Si el momento no trae rúbrica, la guía sale sin ella. Las guías generadas antes no cambian: hay que regenerarlas para que la tengan.
+
+**Descarga por momento.** `GET /asignaturas/{id}/descarga?momento=N` entrega el ZIP con lo validado de ese momento (409 si no hay nada validado). Está en la lista «Orden de validación» y en «Vista por momentos». Sin el parámetro se descarga todo lo validado, aunque el Proyecto Formativo no esté completo. Las rutas internas se acortan para que «Extraer todo» de Windows no supere su límite de 260 caracteres.
+
+**Word institucional** (`app/exportar/word.py`). Todas las herramientas se descargan con la estructura de la plantilla de Canvas: encabezado morado con línea naranja, bandas por sección, tablas que repiten su cabecera y pie con número de página. El contenido largo se separa en párrafos y puede partirse entre páginas (antes dejaba hojas en blanco). El formato se aplica al descargar: no hace falta volver a generar nada.
+
+**Impresión.** El HTML se imprime en A4 con el título una sola vez, los colores institucionales, las filas de tabla enteras y el número de página. El estilo se aplica al descargar: las herramientas ya generadas lo reciben al volver a descargarlas. El PDF que exporta el sistema (`_pdf` en `app/exportar/documento.py`) usa los mismos colores, no corta palabras ni parte filas y numera las páginas.
+
 **Simulacro acumulativo.** El simulacro de cada prueba sumativa cubre desde el momento siguiente a la prueba anterior hasta el suyo. Por ejemplo, las pruebas de M2-S4 y M4-S4 dan `M1-M2` y `M3-M4`. El ámbito `M1-M2` (tipo momento) combina los contenidos y RA de sus momentos, con la rúbrica y la política de IA del último. Se agrupa en la pestaña del momento que cierra el parcial y se muestra como «Momentos 1 a 2».
 
 ## 5. Verificación con los 4 sílabos piloto (V3-7)
@@ -163,6 +176,25 @@ En la tarjeta de la norma, «Preparar de una vez» muestra un botón por bloque:
   - como máximo 40 herramientas por vez (`MAX_LOTE`);
   - un solo «Preparar» a la vez por asignatura (candado de la base, 409 si hay otro en curso).
 - **Lo ya generado o en curso no se repite.** Por ejemplo, en Programación Estructurada salen 23 herramientas (17 con IA), estimadas en US$ 0,33.
+
+### Validación en secuencia
+
+Un Proyecto Formativo abre en una sola pantalla (`frontend/src/vistas/Secuencia.tsx`) con el orden de trabajo del bloque: guía del momento, herramientas de sus evaluaciones y momento siguiente. Los lectores siguen entrando a la vista por momentos, que también queda disponible con «Vista por momentos».
+
+- «Preparar el bloque» genera solo las guías. Al validar una guía se encola el lote de su momento: `POST …/plan-evaluacion/lote` con `{"bloque": 1, "momento": 2}`. Sin `momento` encola el bloque entero, como antes.
+- Los lotes por momento suman exactamente el lote del bloque, con los mismos parámetros. Lo que cambia es que cada herramienta ya recibe la guía validada de su momento.
+- El orden es una guía: se puede dejar una pieza para después o adelantar otra mientras algo se genera. Solo las herramientas sin generar esperan a su guía.
+- Un momento cuya política excluye la IA (§9.4) no pide guía.
+- El orden y el estado de cada pieza se calculan en `frontend/src/api/secuencia.ts`, a partir de lo que ya devuelve la API.
+
+### Guía de estudio sin temas repetidos
+
+- **Causa:** cuando el sílabo da una sola línea de contenido, las dos secciones de desarrollo recibían el mismo tema y la segunda repetía la primera.
+- **Reparto:** con menos de 4 líneas, la guía separa los temas unidos con «;». Las demás herramientas siguen usando el contenido literal.
+- **Nivel:** la sección 2 explica y aplica; la sección 3 analiza, evalúa y propone. Si hay un solo tema, la sección 3 parte de lo explicado y no repite definiciones, pasos ni ejemplos.
+- **Control sin IA:** `temas_repetidos` compara los temas de la guía completa con el coseno de sus vectores de palabras. Desde 0,60 la guía sale como «requiere revisión» y nombra los pares. No bloquea la validación.
+- **Medición:** en las 4 guías reales, los 4 pares repetidos dan de 0,64 a 0,72 y los temas distintos llegan a 0,56. Un modelo semántico marca los mismos pares (0,96 o más frente a 0,86). El margen es corto y la muestra pequeña: conviene volver a medir con más guías. No detecta una repetición escrita con palabras totalmente distintas.
+- **«Para profundizar»:** campo opcional de cada tema. Sirve para unir dos temas repetidos y conservar lo que aportaba el segundo.
 
 ### Calidad y costo reales (V5-2)
 

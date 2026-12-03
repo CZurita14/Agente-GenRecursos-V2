@@ -12,13 +12,20 @@ from app.herramientas.sin_ia import HERRAMIENTAS_SIN_IA
 
 FACTOR_HORARIO_NORMAL = 1.81
 POR_HERRAMIENTA = 0.009        # Una sección, horario de descuento (≈ 0,016 en horario normal).
+POR_GUIA_CON_RUBRICA = 0.013   # Guía y, en otra llamada, su rúbrica adaptada (estimado, sin medir todavía).
+POR_GUIA = 0.04                # Guía de estudio del momento, 4 secciones (≈ 0,07 en horario normal).
 POR_PREGUNTA = 0.010           # Cuestionario o simulacro, por pregunta, horario de descuento (≈ 0,018 normal).
 PREGUNTAS_POR_OMISION = 12     # Lo que encola «Preparar el parcial».
 _CUESTIONARIOS = {"cuestionario", "simulacro"}
+_CON_RUBRICA = {"guia_practica", "guia_entrega"}
 
 
 def costo_estimado(herramienta: str, preguntas: int = PREGUNTAS_POR_OMISION) -> float:
     """US$ en horario de descuento; 0 si la herramienta sale del sílabo sin IA."""
     if herramienta in HERRAMIENTAS_SIN_IA:
         return 0.0
+    if herramienta == "guia_estudio":
+        return POR_GUIA
+    if herramienta in _CON_RUBRICA:
+        return POR_GUIA_CON_RUBRICA
     return round(POR_PREGUNTA * preguntas, 3) if herramienta in _CUESTIONARIOS else POR_HERRAMIENTA

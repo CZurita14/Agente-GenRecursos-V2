@@ -107,7 +107,7 @@ def generar_sin_ia(herramienta: str, silabo: SilaboUTI, ambito_id: str) -> dict:
         raise ValueError("herramienta sin IA desconocida")
     if tipo == "asignatura":
         if ambito_id != "asignatura":
-            raise ValueError("esta herramienta es de la asignatura")
+            raise ValueError("esta herramienta es de todo el Proyecto Formativo")
         if herramienta == "rubrica_final":
             return _rubrica_final(silabo)
         return _hoja_ruta(silabo) if herramienta == "hoja_ruta" else _autoevaluacion_final(silabo)

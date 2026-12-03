@@ -17,6 +17,8 @@ interface MomentosProps {
   onAbrir: (rid: string) => void;
   onGenerado: (creados: TrabajoCreado[]) => void;
   onVerRecursos: () => void;
+  /** Vuelve a la validación en secuencia (no se ofrece a lectores). */
+  onSecuencia?: () => void;
   onSesionVencida: () => void;
   /** Momento abierto al entrar (el último que usó el docente en este Proyecto Formativo). */
   momentoInicial?: number;
@@ -48,7 +50,7 @@ function useAncho(): Ancho {
 
 /** Pantalla principal del Proyecto Formativo: norma y plan de evaluación, y cada momento con su contexto, su guía,
  * sus evaluaciones, sus herramientas y sus clases (todo en una pantalla, sin ir y volver). */
-export function Momentos({ aid, nombre, onVolver, onElegir, onAbrir, onGenerado, onVerRecursos, onSesionVencida,
+export function Momentos({ aid, nombre, onVolver, onElegir, onAbrir, onGenerado, onVerRecursos, onSecuencia, onSesionVencida,
   momentoInicial, onMomento }: MomentosProps) {
   const [lista, setLista] = useState<MomentoDetalle[] | null>(null);
   const [semanas, setSemanas] = useState<SemanaMenu[]>([]);
@@ -112,6 +114,7 @@ export function Momentos({ aid, nombre, onVolver, onElegir, onAbrir, onGenerado,
         <p className="text-muted mt-1">Elige el momento: su plan de evaluación, sus herramientas y sus clases.</p>
       </div>
       <div className="flex flex-wrap gap-2">
+        {!lector && onSecuencia && <Button onClick={onSecuencia}>Validar en orden</Button>}
         <Button variant="secondary" onClick={onVerRecursos}>Ver recursos</Button>
         {!lector && lista && <Button variant="secondary" aria-label="Herramientas del Proyecto Formativo"
           onClick={() => onElegir({ tipo: 'asignatura', id: 'asignatura' }, 'Todo el Proyecto Formativo')}>
@@ -168,24 +171,7 @@ interface TarjetaProps {
 
 function TarjetaMomento({ aid, momento: m, lector, plan, onCambio, onError, onElegir, onAbrir, onGenerado,
   semanas }: TarjetaProps) {
-  const [texto, setTexto] = useState(m.contexto_docente?.texto ?? '');
-  const [guardando, setGuardando] = useState(false);
-  const [aviso, setAviso] = useState<{ tono: 'success' | 'danger'; texto: string } | null>(null);
   const [generando, setGenerando] = useState(false);
-  const cambiado = texto.trim() !== (m.contexto_docente?.texto ?? '');
-
-  const guardar = async () => {
-    setGuardando(true); setAviso(null);
-    try {
-      const nuevo = await guardarContexto(aid, m.numero, m.contexto_docente?.revision ?? 0, texto);
-      setTexto(nuevo.contexto_docente?.texto ?? texto);
-      onCambio(nuevo);
-      setAviso({ tono: 'success', texto: 'Contexto validado y guardado. La guía y las herramientas generadas antes quedan por regenerar.' });
-    } catch (e) {
-      if (e instanceof ErrorApi && e.estado === 401) return onError(e);
-      setAviso({ tono: 'danger', texto: mensaje(e) });
-    } finally { setGuardando(false); }
-  };
 
   const generarGuia = async () => {
     setGenerando(true);
@@ -212,37 +198,8 @@ function TarjetaMomento({ aid, momento: m, lector, plan, onCambio, onError, onEl
     </header>
 
     <div className="grid gap-4 md:grid-cols-2">
-      <div className="space-y-3">
-        <h3 className="font-bold">Lo que trae el sílabo</h3>
-        <div>
-          <p className="text-sm font-semibold">Resultados de aprendizaje</p>
-          <ul className="text-sm list-disc pl-5">{m.ra.map(r => <li key={r.id}><b>{r.id}</b>: {r.texto}</li>)}</ul>
-        </div>
-        <div>
-          <p className="text-sm font-semibold">Sesiones</p>
-          <ul className="text-sm space-y-1">{m.sesiones.map(s => <li key={s.id}>
-            <b>Sesión {s.numero}</b>{s.fecha ? ` (${fechaCorta(s.fecha)})` : ''}: {s.contenidos.join(' · ')}
-          </li>)}</ul>
-        </div>
-        {m.evidencia && <div><p className="text-sm font-semibold">Evidencia</p><p className="text-sm">{m.evidencia}</p></div>}
-      </div>
-      <div className="space-y-2">
-        <h3 className="font-bold">Contexto del docente</h3>
-        <p className="text-xs text-muted">Complementa el sílabo para generar la guía y las herramientas de este momento.
-          Se valida al guardar: sin datos personales, sin órdenes al sistema y sin pedir que se resuelva la evidencia.</p>
-        <textarea aria-label={`Contexto del momento ${m.numero}`} value={texto} onChange={e => setTexto(e.target.value)}
-          readOnly={lector} maxLength={6000} rows={9}
-          className="w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-fg" />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-muted">{texto.length} / 6000
-            {m.contexto_docente ? ` · revisión ${m.contexto_docente.revision}` : ' · sin contexto propio'}</span>
-          {!lector && <Button size="sm" onClick={guardar} loading={guardando} disabled={!cambiado}>Validar y guardar</Button>}
-        </div>
-        {m.contexto_docente && <div className="flex flex-wrap gap-1">
-          {m.contexto_docente.verificaciones.map(v => <Badge key={v} tone="success">✓ {v}</Badge>)}
-        </div>}
-        {aviso && <Alert tone={aviso.tono} role="status">{aviso.texto}</Alert>}
-      </div>
+      <SilaboMomento momento={m} />
+      <ContextoDocente aid={aid} momento={m} lector={lector} onCambio={onCambio} onError={onError} />
     </div>
 
     <div className="rounded-lg border border-line p-4 space-y-2">
@@ -291,6 +248,64 @@ function TarjetaMomento({ aid, momento: m, lector, plan, onCambio, onError, onEl
 
     <ClasesMomento momento={m} semanas={semanas} lector={lector} onElegir={onElegir} />
   </section>;
+}
+
+/** Lo que trae el sílabo para el momento. */
+export function SilaboMomento({ momento: m }: { momento: MomentoDetalle }) {
+  return <div className="space-y-3">
+    <h3 className="font-bold">Lo que trae el sílabo</h3>
+    <div>
+      <p className="text-sm font-semibold">Resultados de aprendizaje</p>
+      <ul className="text-sm list-disc pl-5">{m.ra.map(r => <li key={r.id}><b>{r.id}</b>: {r.texto}</li>)}</ul>
+    </div>
+    <div>
+      <p className="text-sm font-semibold">Sesiones</p>
+      <ul className="text-sm space-y-1">{m.sesiones.map(s => <li key={s.id}>
+        <b>Sesión {s.numero}</b>{s.fecha ? ` (${fechaCorta(s.fecha)})` : ''}: {s.contenidos.join(' · ')}
+      </li>)}</ul>
+    </div>
+    {m.evidencia && <div><p className="text-sm font-semibold">Evidencia</p><p className="text-sm">{m.evidencia}</p></div>}
+  </div>;
+}
+
+/** Contexto propio del docente para el momento; se valida en la API al guardar. */
+export function ContextoDocente({ aid, momento: m, lector, onCambio, onError }: { aid: string; momento: MomentoDetalle;
+  lector: boolean; onCambio: (m: MomentoDetalle) => void; onError: (e: unknown) => void }) {
+  const [texto, setTexto] = useState(m.contexto_docente?.texto ?? '');
+  const [guardando, setGuardando] = useState(false);
+  const [aviso, setAviso] = useState<{ tono: 'success' | 'danger'; texto: string } | null>(null);
+  const cambiado = texto.trim() !== (m.contexto_docente?.texto ?? '');
+
+  const guardar = async () => {
+    setGuardando(true); setAviso(null);
+    try {
+      const nuevo = await guardarContexto(aid, m.numero, m.contexto_docente?.revision ?? 0, texto);
+      setTexto(nuevo.contexto_docente?.texto ?? texto);
+      onCambio(nuevo);
+      setAviso({ tono: 'success', texto: 'Contexto validado y guardado. La guía y las herramientas generadas antes quedan por regenerar.' });
+    } catch (e) {
+      if (e instanceof ErrorApi && e.estado === 401) return onError(e);
+      setAviso({ tono: 'danger', texto: mensaje(e) });
+    } finally { setGuardando(false); }
+  };
+
+  return <div className="space-y-2">
+    <h3 className="font-bold">Contexto del docente</h3>
+    <p className="text-xs text-muted">Complementa el sílabo para generar la guía y las herramientas de este momento.
+      Se valida al guardar: sin datos personales, sin órdenes al sistema y sin pedir que se resuelva la evidencia.</p>
+    <textarea aria-label={`Contexto del momento ${m.numero}`} value={texto} onChange={e => setTexto(e.target.value)}
+      readOnly={lector} maxLength={6000} rows={9}
+      className="w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-fg" />
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className="text-xs text-muted">{texto.length} / 6000
+        {m.contexto_docente ? ` · revisión ${m.contexto_docente.revision}` : ' · sin contexto propio'}</span>
+      {!lector && <Button size="sm" onClick={guardar} loading={guardando} disabled={!cambiado}>Validar y guardar</Button>}
+    </div>
+    {m.contexto_docente && <div className="flex flex-wrap gap-1">
+      {m.contexto_docente.verificaciones.map(v => <Badge key={v} tone="success">✓ {v}</Badge>)}
+    </div>}
+    {aviso && <Alert tone={aviso.tono} role="status">{aviso.texto}</Alert>}
+  </div>;
 }
 
 /** Las clases del momento por semana; cada una abre sus herramientas (antes, una pantalla aparte). */
@@ -342,12 +357,15 @@ function Descarga({ aid, resumen }: { aid: string; resumen: ResumenDescarga }) {
     <h2 id="descarga" className="text-lg font-bold">Descargar el perfil docente</h2>
     <p className="text-sm text-muted">Se descarga una carpeta <b className="break-all">{resumen.carpeta}</b> con lo validado, ordenado por momento.</p>
     <table className="w-full text-sm">
-      <thead><tr className="text-left text-muted"><th className="py-1">Momento</th><th>Guía</th><th>Validadas</th><th>Por regenerar</th></tr></thead>
+      <thead><tr className="text-left text-muted"><th className="py-1">Momento</th><th>Guía</th><th>Validadas</th><th>Por regenerar</th><th><span className="sr-only">Descargar</span></th></tr></thead>
       <tbody>{resumen.momentos.map(m => <tr key={m.numero} className="border-t border-line">
         <td className="py-1">M{m.numero} · {m.fase}</td>
         <td>{m.guia_validada ? '✓' : '—'}</td>
         <td>{m.validados} de {m.total}</td>
         <td>{m.por_regenerar || '—'}</td>
+        <td className="text-right">{m.validados > 0 && <a href={urlDescarga(aid, m.numero)} download aria-label={`Descargar momento ${m.numero} (ZIP)`}
+          className="inline-flex items-center gap-1 font-semibold underline-offset-2 hover:underline">
+          <Download aria-hidden="true" className="h-4 w-4" />ZIP</a>}</td>
       </tr>)}</tbody>
     </table>
     {(pendientes > 0 || regenerar > 0) && <Alert tone="warning">

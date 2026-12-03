@@ -115,7 +115,7 @@ export function NormaModalidad({ plan, aid, lector = true, onPlan, onError, onGe
 }
 
 const redondear = (n: number) => Math.round(n * 100) / 100;
-const dolares = (n: number) => `US$ ${n.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 3 })}`;
+export const dolares = (n: number) => `US$ ${n.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 3 })}`;
 
 /** V5-1: encola de una vez las herramientas de las evaluaciones de un bloque, mostrando antes cuánto cuesta. */
 export function PrepararParcial({ plan, aid, onGenerado, onError, lateral = false }: { plan: Plan; aid: string;
@@ -155,6 +155,8 @@ export function PrepararParcial({ plan, aid, onGenerado, onError, lateral = fals
           <p className="text-sm">Se encolan <b>{lote.herramientas.length}</b> herramientas de {lote.nombre}{' '}
             ({lote.con_ia} con IA). Costo estimado: <b>{dolares(lote.costo_usd)}</b> en horario de descuento,
             hasta {dolares(lote.costo_usd_horario_normal)} en horario normal.</p>
+          <p className="text-xs text-muted">Conviene validar antes la guía de cada momento: lo generado sin ella queda por
+            regenerar cuando la valides.</p>
           {lote.ya_generadas > 0 && <p className="text-xs text-muted">{lote.ya_generadas} ya están generadas o en curso y
             no se repiten.</p>}
           {lote.fuera_del_tope > 0 && <p className="text-xs text-warning">Hay {lote.fuera_del_tope} más; se encolan

@@ -97,10 +97,10 @@ Para crear el entorno, desde la raíz del repositorio (`.venv-ciencia/` no se ve
 ```text
 python -m venv .venv-ciencia
 .venv-ciencia/Scripts/python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-.venv-ciencia/Scripts/python.exe -m pip install -e "backend[ciencia,dev]"
+.venv-ciencia/Scripts/python.exe -m pip install -c backend/requirements.lock -e "backend[ciencia,dev]"
 ```
 
-Las versiones no están fijadas. Cada modelo guarda en `metadatos.json`, bajo `versiones`, las de `torch` y `onnxruntime` y el opset con que se exportó; para repetir una exportación, instale esas mismas.
+Con `-c backend/requirements.lock`, lo que también va a producción queda en su misma versión. Las de entrenamiento (`torch`, `sentence-transformers`, `onnx`) no están fijadas. Cada modelo guarda en `metadatos.json`, bajo `versiones`, las de `torch` y `onnxruntime` y el opset con que se exportó; para repetir una exportación, instale esas mismas.
 
 ```text
 cd backend

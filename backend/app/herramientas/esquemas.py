@@ -6,7 +6,7 @@ el modelo: lo asigna el código según el plan.
 """
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 Nivel = Literal["receptivo", "resolutivo", "reflexivo", "critico"]
 NIVELES = ["receptivo", "resolutivo", "reflexivo", "critico"]
@@ -344,6 +344,16 @@ class ApartadoGuia(_Cerrado):
     titulo: str = Field(min_length=3, max_length=160)
     desarrollo: str = Field(min_length=900)
     puntos_clave: list[str] = Field(min_length=2, max_length=6)
+    # No lo pide el esquema del modelo: aparece al unir temas repetidos sin perder lo nuevo del segundo.
+    para_profundizar: str | None = Field(default=None, min_length=100)
+
+    @model_serializer(mode="wrap")
+    def _sin_profundizar_vacio(self, serializar):
+        # Las guías que no lo tienen se guardan igual que estaban: editarlas no les agrega el campo.
+        datos = serializar(self)
+        if datos.get("para_profundizar") is None:
+            datos.pop("para_profundizar", None)
+        return datos
 
 
 class GuiaDesarrollo(_Cerrado):

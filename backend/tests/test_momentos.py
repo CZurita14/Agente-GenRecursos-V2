@@ -8,13 +8,13 @@ from psycopg.types.json import Jsonb
 
 from app.agentes.coordinador import Coordinador
 from app.agentes.mensajes import Encargo, EstiloFacultad
-from app.agentes.verificador import MIN_PALABRAS_GUIA_TOTAL, palabras_guia, verificar_guia_estudio
-from app.agentes.workers.guia_estudio import WorkerGuiaEstudio
+from app.agentes.verificador import MIN_PALABRAS_GUIA_TOTAL, palabras_guia, temas_repetidos, verificar_guia_estudio
+from app.agentes.workers.guia_estudio import WorkerGuiaEstudio, _pedido_desarrollo, _temas
 from app.cola.trabajos import Ambito, encolar, tomar_siguiente
 from app.llm.cliente import ClienteSimulado
 from app.llm.prompts import Sello, construir_prompt
 from app.momentos.contexto import ContextoInvalido, armar_material, resumen_guia, validar_contexto
-from app.momentos.servicio import slug
+from app.momentos.servicio import _ruta_zip, _titulo_corto, slug
 from app.momentos.trazabilidad import fase, numero_momento
 from app.silabo.contexto import contexto_momento
 from tests.test_generacion_api import HEADERS, entorno, generar  # noqa: F401
@@ -34,7 +34,7 @@ def _seccion(n: int) -> dict:
                 "ruta_del_momento": ["Sesión 1: bases", "Sesión 2: práctica"],
                 "glosario": [{"termino": f"Término {k}", "definicion": _parrafo(30, "def")} for k in range(8)]}
     if n in (2, 3):
-        return {"apartados": [{"titulo": f"Tema {n}.{k}", "desarrollo": _parrafo(900, "teoria"),
+        return {"apartados": [{"titulo": f"Tema {n}.{k}", "desarrollo": _parrafo(900, f"teoria{'abcd'[2 * (n - 2) + k] * 6}"[6:]),
                                "puntos_clave": ["clave a", "clave b"]} for k in range(2)]}
     return {"vinculacion_practica": _parrafo(400, "vinc"), "sintesis": _parrafo(300, "sint"),
             "ejemplos": [{"titulo": f"Ejemplo {k}", "situacion": _parrafo(40, "sit"), "desarrollo": _parrafo(200, "des")}
@@ -128,6 +128,53 @@ def test_verificador_exige_extension(silabo):
         assert "copia" in " ".join(verificar_guia_estudio(copia, ctx))
 
 
+GIT = ("Fundamentos del control de versiones; repositorios locales (clonar; iniciar) y remotos; configuración y "
+       "flujo básico de Git; commits e historial de cambios.")
+
+
+def test_temas_separa_solo_cuando_el_silabo_da_pocas_lineas():
+    assert _temas([GIT]) == ["Fundamentos del control de versiones", "repositorios locales (clonar; iniciar) y remotos",
+                             "configuración y flujo básico de Git", "commits e historial de cambios"]
+    assert _temas(["DISTRIBUCIONES ESTADÍSTICAS"]) == ["DISTRIBUCIONES ESTADÍSTICAS"]
+    cuatro = ["a; b", "c", "d", "e"]
+    assert _temas(cuatro) == cuatro
+
+
+def test_la_segunda_seccion_sube_de_nivel_y_no_repite():
+    uno, dos = _pedido_desarrollo(2, [GIT]), _pedido_desarrollo(3, [GIT])
+    assert "Temas de esta sección: Fundamentos del control de versiones; repositorios" in uno
+    assert "Temas de esta sección: configuración y flujo básico de Git; commits e historial de cambios." in dos
+    assert "comprender y aplicar" in uno and "analizar, evaluar y proponer" in dos and "no se repiten: Fundamentos" in dos
+    assert "de 850 a 1100 palabras" in uno  # Dos apartados deben llegar a las 1 600 palabras de la sección.
+    unico = _pedido_desarrollo(3, ["DISTRIBUCIONES ESTADÍSTICAS"])
+    assert "no repitas definiciones" in unico and "divídelo en subtemas" in unico
+    assert "de 400 a 700 palabras" in _pedido_desarrollo(2, list("abcdefgh"))
+
+
+def test_para_profundizar_es_opcional_y_se_muestra(silabo):
+    from app.exportar.presentacion import presentar
+    from app.herramientas.esquemas import GuiaDesarrollo
+    simple = _seccion(2)
+    assert GuiaDesarrollo.model_validate(simple).model_dump(mode="json") == simple
+    simple["apartados"][0]["para_profundizar"] = "Compara dos formas de hacerlo y justifica cuál conviene en cada caso. " * 2
+    guia = {"introduccion": _seccion(1), "desarrollo_1": GuiaDesarrollo.model_validate(simple).model_dump(mode="json"),
+            "desarrollo_2": _seccion(3), "aplicacion": _seccion(4)}
+    assert guia["desarrollo_1"] == simple and "justifica cuál conviene" in resumen_guia(guia)
+    temas = [b for b in presentar("guia_estudio", guia) if b["tipo"] == "grupo"][:2]
+    assert [b["titulo"] for b in temas[0]["bloques"]] == ["Desarrollo", "Para profundizar", "Puntos clave"]
+    assert [b["titulo"] for b in temas[1]["bloques"]] == ["Desarrollo", "Puntos clave"]
+
+
+def test_avisa_si_dos_temas_dicen_lo_mismo(silabo):
+    ctx = contexto_momento(silabo, "M2")
+    guia = {"introduccion": _seccion(1), "desarrollo_1": _seccion(2), "desarrollo_2": _seccion(3), "aplicacion": _seccion(4)}
+    assert temas_repetidos(guia) == []
+    otra = {**guia, "desarrollo_2": {"apartados": [
+        _seccion(3)["apartados"][0], {**_seccion(2)["apartados"][1], "titulo": "Otro título"}]}}
+    assert [(i, j) for i, j, _ in temas_repetidos(otra)] == [(2, 4)]
+    assert "2 y 4 (" in " ".join(verificar_guia_estudio(otra, ctx))
+
+
 def test_guia_de_estudio_en_cuatro_secciones(conn, silabo):
     ctx = contexto_momento(silabo, "M2")
     aid = conn.execute("insert into asignatura (dueno,codigo_pf,version_silabo,agente,silabo) "
@@ -213,9 +260,49 @@ def test_descarga_del_perfil_docente(entorno, conn):
     assert z.status_code == 200 and z.headers["content-type"] == "application/zip"
     assert f'{resumen["carpeta"]}.zip' in z.headers["content-disposition"]
     nombres = zipfile.ZipFile(io.BytesIO(z.content)).namelist()
-    assert f"{resumen['carpeta']}/LEEME.txt" in nombres
+    assert "LEEME.txt" in nombres
     docx = [n for n in nombres if n.endswith(".docx")]
-    assert len(docx) == 1 and docx[0].startswith(f"{resumen['carpeta']}/02 Momento 2 - ")
+    assert len(docx) == 1 and docx[0].startswith("02 Momento 2 - ")
+
+
+def test_descarga_de_un_solo_momento(entorno, conn):
+    _, _, d, aid, _ = entorno
+    sin_validar = d.get(f"/asignaturas/{aid}/descarga?momento=2")
+    assert sin_validar.status_code == 409 and "momento 2" in sin_validar.json()["detail"]
+    for n in (2, 3):
+        r = generar(d, aid, ambito={"tipo": "momento", "id": f"M{n}"}, herramientas=["rubrica_momento"])
+        assert r.status_code == 202, r.text
+        rid = r.json()["trabajos"][0]["recurso_id"]
+        revision = d.get(f"/asignaturas/{aid}/recursos/{rid}").json()["revision"]
+        assert d.post(f"/asignaturas/{aid}/recursos/{rid}/validar", json={"revision": revision},
+                      headers=HEADERS).status_code == 200
+    raiz = d.get(f"/asignaturas/{aid}/descarga/resumen").json()["carpeta"]
+
+    z = d.get(f"/asignaturas/{aid}/descarga?momento=2")
+    assert z.status_code == 200 and f"{raiz}_momento_2.zip" in z.headers["content-disposition"]
+    comprimido = zipfile.ZipFile(io.BytesIO(z.content))
+    docx = [n for n in comprimido.namelist() if n.endswith(".docx")]
+    assert len(docx) == 1 and docx[0].startswith("02 Momento 2 - ")
+    leeme = comprimido.read("LEEME.txt").decode("utf8")
+    assert "- Momento 2 ·" in leeme and "- Momento 3 ·" not in leeme
+
+    # Sin el parámetro se descarga todo, como antes.
+    todo = zipfile.ZipFile(io.BytesIO(d.get(f"/asignaturas/{aid}/descarga").content)).namelist()
+    assert sum(n.endswith(".docx") for n in todo) == 2 and "LEEME.txt" in todo
+    assert d.get(f"/asignaturas/{aid}/descarga?momento=19").status_code == 404
+    assert d.get(f"/asignaturas/{aid}/descarga?momento=0").status_code == 422
+
+
+def test_las_rutas_del_zip_caben_en_windows():
+    raiz = "d" * 30 + "_" + "p" * 30 + "_momento_12"
+    destino = "12 Momento 12 - " + "t" * 30 + "/Clases/Respuestas del docente"
+    nombre = "Respuestas - Cuestionario - Momento 12, sesión 3 - " + "Nombre largo " * 12 + ".docx"
+    ruta = _ruta_zip(raiz, destino, nombre)
+    assert 40 + len(raiz) + 1 + len(ruta) <= 259
+    assert ruta.startswith(f"{destino}/Respuestas - Cuestionario - Momento 12, sesión 3") and ruta.endswith(".docx")
+    assert _ruta_zip("d_p", "01 Momento 1", "Guía.docx") == "01 Momento 1/Guía.docx"
+    assert _titulo_corto("Sensibilización, contextualización y conceptualización") == "Sensibilización"
+    assert _titulo_corto("Diseño web") == "Diseño web" and _titulo_corto("x" * 50) == "x" * 30
 
 
 def test_slug():

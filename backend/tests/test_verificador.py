@@ -106,7 +106,7 @@ def test_nivel_distinto_al_plan(ctx):
 
 def test_a7_otra_asignatura(ctx):
     res = _verificar(ctx, [_item(ctx, "i1"), _item(ctx, "i2")], entrega=uuid4(), trabajo=ASIG)
-    assert all(f == ["entrega de otra asignatura"] for f in res.values())
+    assert all(f == ["entrega de otro Proyecto Formativo"] for f in res.values())
 
 
 def test_distribucion_fuera_de_tolerancia(ctx):

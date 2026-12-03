@@ -36,6 +36,25 @@ def carpeta(texto: str, largo: int = 70) -> str:
     return " ".join(limpio.split())[:largo].strip(" .") or "Sin nombre"
 
 
+# Windows no extrae rutas de más de 259 caracteres. «Extraer todo» ya crea una carpeta con el nombre del ZIP, así que
+# dentro no se repite; se reservan 40 caracteres para la ubicación (C:\Users\nombre\Downloads\).
+_RUTA_WINDOWS, _UBICACION = 259, 40
+
+
+def _titulo_corto(titulo: str, largo: int = 30) -> str:
+    """Título del momento para su carpeta, cortado en una palabra completa."""
+    limpio = carpeta(titulo, 1000)
+    corto = limpio if len(limpio) <= largo else limpio[:largo + 1].rpartition(" ")[0] or limpio[:largo]
+    return corto.strip(" .,:;-")
+
+
+def _ruta_zip(raiz: str, destino: str, nombre: str) -> str:
+    """Ruta dentro del ZIP: si no cabe en Windows, acorta el final del nombre sin perder la extensión."""
+    base, punto, ext = carpeta(nombre, 1000).rpartition(".")
+    libre = _RUTA_WINDOWS - _UBICACION - len(raiz) - len(destino) - len(punto + ext) - 2
+    return f"{destino}/{base[:libre].strip(' .')}{punto}{ext}"
+
+
 def _iso(valor):
     return valor.isoformat() if valor is not None else None
 
@@ -187,10 +206,13 @@ class ServicioMomentos:
     # Tope de herramientas por parcial: un pedido no puede encolar más que esto (costo y abuso acotados).
     MAX_LOTE = 40
 
-    def lote_parcial(self, aid, correo, bloque: int):
+    def lote_parcial(self, aid, correo, bloque: int, momento: int | None = None):
         """V5-1: lo que «Preparar el parcial» encolaría: las herramientas de las evaluaciones del bloque que aún
         no existen ni están en curso, con su costo estimado. Sale del mismo plan, así que respeta §9.4, los
-        requisitos del sílabo y las dependencias; nunca confía en una lista enviada por el navegador."""
+        requisitos del sílabo y las dependencias; nunca confía en una lista enviada por el navegador.
+
+        Con `momento`, solo las de las evaluaciones de ese momento: la validación en secuencia las encola al validar
+        su guía. Se filtra después de quitar repetidos, así los momentos suman exactamente el lote del bloque."""
         from app.evaluacion.costos import FACTOR_HORARIO_NORMAL, costo_estimado
         from app.exportar.html import NOMBRES as NOMBRES_HERRAMIENTA
 
@@ -214,6 +236,8 @@ class ServicioMomentos:
                 if clave in vistos:
                     continue
                 vistos.add(clave)
+                if momento is not None and a["momento"] != momento:
+                    continue
                 if clave in existentes:
                     ya += 1
                     continue
@@ -225,9 +249,10 @@ class ServicioMomentos:
         return {"bloque": bloque, "nombre": nombre, "herramientas": pedidos, "ya_generadas": ya,
                 "fuera_del_tope": max(fuera, 0), "costo_usd": costo,
                 "costo_usd_horario_normal": round(costo * FACTOR_HORARIO_NORMAL, 3),
-                "con_ia": sum(p["costo_usd"] > 0 for p in pedidos)}
+                "con_ia": sum(p["costo_usd"] > 0 for p in pedidos),
+                "costo_guia_usd": costo_estimado("guia_estudio")}
 
-    def preparar_parcial(self, aid, correo, bloque: int):
+    def preparar_parcial(self, aid, correo, bloque: int, momento: int | None = None):
         """Encola el lote del bloque por la misma vía que cada botón: permisos de edición, §9.4 y deduplicación de lo
         que ya está en curso. Agrupa por ámbito e indicaciones; las herramientas sin IA salen al instante."""
         from app.cola.trabajos import Ambito
@@ -241,7 +266,7 @@ class ServicioMomentos:
                                    (f"lote:{aid}",)).fetchone()["ok"]:
                 raise HTTPException(409, "Ya se está preparando un parcial de este Proyecto Formativo; espera un momento.")
             try:
-                lote = self.lote_parcial(aid, correo, bloque)
+                lote = self.lote_parcial(aid, correo, bloque, momento)
                 grupos: dict[tuple, list[str]] = {}
                 for h in lote["herramientas"]:
                     sin_ia = h["herramienta"] in HERRAMIENTAS_SIN_IA
@@ -335,7 +360,7 @@ class ServicioMomentos:
                 momentos = self._momentos(conn, aid, a)
         nombre = docente["nombre"] if docente and docente["nombre"].strip() else a["dueno"].split("@")[0]
         silabo = SilaboUTI.model_validate(a["silabo"])
-        raiz = f"{slug(nombre)}_{slug(silabo.proyecto_formativo.nombre)}"
+        raiz = f"{slug(nombre, 30)}_{slug(silabo.proyecto_formativo.nombre, 30)}"
         return silabo, rol, filas, raiz, momentos
 
     def resumen_descarga(self, aid, correo):
@@ -346,20 +371,28 @@ class ServicioMomentos:
                               **m["resumen"], "guia_validada": bool(m["guia"] and m["guia"]["validado"])}
                              for m in momentos]}
 
-    def descarga(self, aid, correo):
+    def descarga(self, aid, correo, momento=None):
+        """ZIP con lo validado: todo el Proyecto Formativo o, con `momento`, solo ese momento."""
         silabo, rol, filas, raiz, momentos = self._validados(aid, correo)
+        if momento is not None:
+            momentos = [m for m in momentos if m["numero"] == momento]
+            if not momentos:
+                raise HTTPException(404, "Momento inexistente en este Proyecto Formativo")
+            filas = [f for f in filas if numero_momento(f["ambito_id"]) == momento]
+            raiz = f"{raiz}_momento_{momento}"
         if not filas:
-            raise HTTPException(409, "No hay herramientas validadas para descargar")
+            raise HTTPException(409, "No hay herramientas validadas para descargar"
+                                + (f" en el momento {momento}" if momento is not None else ""))
         titulos = {m["numero"]: m for m in momentos}
         buffer, fallidos, incluidos = io.BytesIO(), [], 0
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
             for f in sorted(filas, key=lambda x: (x["ambito_id"], x["herramienta"] != "guia_estudio", x["herramienta"])):
                 n = numero_momento(f["ambito_id"])
                 if n is None:
-                    destino = f"{raiz}/00 Proyecto formativo"
+                    destino = "00 Proyecto formativo"
                 else:
                     m = titulos.get(n)
-                    destino = f"{raiz}/{n:02d} Momento {n} - {carpeta(m['titulo'] if m else '')}"
+                    destino = f"{n:02d} Momento {n} - {_titulo_corto(m['titulo'] if m else '')}"
                     if f["ambito_id"] != f"M{n}":
                         destino += "/Clases"
                 versiones = [("pptx" if f["herramienta"] == "presentacion" else "docx", "estudiante")]
@@ -372,7 +405,7 @@ class ServicioMomentos:
                         fallidos.append(f"{NOMBRES.get(f['herramienta'], f['herramienta'])} ({f['ambito_id']})")
                         continue
                     sub = "/Respuestas del docente" if version == "docente" else ""
-                    z.writestr(f"{destino}{sub}/{carpeta(nombre, 150)}", contenido)
+                    z.writestr(_ruta_zip(raiz, f"{destino}{sub}", nombre), contenido)
                     incluidos += 1
             lineas = [f"Proyecto Formativo: {silabo.proyecto_formativo.nombre}",
                       f"Archivos incluidos: {incluidos} (solo herramientas validadas por el docente).", "",
@@ -384,5 +417,5 @@ class ServicioMomentos:
                               + (f", {r['por_regenerar']} por regenerar" if r["por_regenerar"] else ""))
             if fallidos:
                 lineas += ["", "No se pudieron exportar (revíselas en el sistema):", *[f"- {x}" for x in fallidos]]
-            z.writestr(f"{raiz}/LEEME.txt", "\r\n".join(lineas) + "\r\n")
+            z.writestr("LEEME.txt", "\r\n".join(lineas) + "\r\n")
         return f"{raiz}.zip", buffer.getvalue()

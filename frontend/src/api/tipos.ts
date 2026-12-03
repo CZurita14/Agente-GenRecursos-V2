@@ -216,6 +216,8 @@ export interface ActividadPlan {
 export interface LoteParcial {
   bloque: number; nombre: string; ya_generadas: number; fuera_del_tope: number; con_ia: number;
   costo_usd: number; costo_usd_horario_normal: number;
+  /** Costo estimado de una guía de estudio (la validación en secuencia las genera antes que las herramientas). */
+  costo_guia_usd?: number;
   herramientas: { herramienta: string; nombre: string; sesion: string; ambito: Ambito; costo_usd: number }[];
 }
 

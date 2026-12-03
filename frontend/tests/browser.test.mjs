@@ -138,8 +138,8 @@ test('ingreso con usuario y clave del SGA lleva al menú y no guarda la clave', 
   const { context, page, estado } = await abrir({ sesion: false });
   const clave = page.getByLabel('Clave del SGA');
   assert.equal(await clave.getAttribute('type'), 'password');
-  assert.equal(await clave.getAttribute('autocomplete'), 'current-password');
-  assert.equal(await page.getByLabel('Correo del SGA').getAttribute('autocomplete'), 'username');
+  assert.equal(await clave.getAttribute('autocomplete'), 'new-password');
+  assert.equal(await page.getByLabel('Correo del SGA').getAttribute('autocomplete'), 'off');
   await page.getByLabel('Correo del SGA').fill('docente@uti.edu.ec');
   await clave.fill('secreta-123');
   await page.getByRole('button', { name: 'Ingresar' }).click();
@@ -195,6 +195,7 @@ test('Empezar lista las materias del SGA y abrir una lleva a su menú', async ()
   assert.equal(await lista.getByRole('listitem').count(), 4);
   assert.equal(await page.locator('input[type="file"]').count(), 0);
   await lista.getByRole('button', { name: /ANALISIS DE DATOS/ }).click();
+  await page.getByRole('button', { name: 'Vista por momentos' }).click();
   await page.getByText('DISTRIBUCIONES').first().waitFor();
   await context.close();
 });
@@ -212,6 +213,7 @@ test('materias no disponibles o inválidas: sin asignatura desactivadas, con asi
   const anterior = lista.getByRole('button', { name: /CALCULO/ });
   await anterior.getByText('Se usa la última versión importada').waitFor();
   await anterior.click();
+  await page.getByRole('button', { name: 'Vista por momentos' }).click();
   await page.getByText('DISTRIBUCIONES').first().waitFor();
   await context.close();
 });
@@ -257,6 +259,8 @@ async function abrirAsignatura(page, { movil = false } = {}) {
   } else await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button', { name: 'Proyecto Formativo', exact: true }).click();
   await page.getByRole('button', { name: 'Abrir ANALISIS DE DATOS' }).click();
   await page.getByRole('heading', { name: 'ANALISIS DE DATOS' }).waitFor();
+  // Abre en la validación en secuencia (tests/secuencia.browser.test.mjs); estas pruebas son de la vista por momentos.
+  await page.getByRole('button', { name: 'Vista por momentos' }).click();
 }
 
 /** Abre la pestaña de un momento en la pantalla principal del Proyecto Formativo. */
