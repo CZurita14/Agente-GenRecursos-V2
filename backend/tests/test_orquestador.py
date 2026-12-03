@@ -39,7 +39,7 @@ def cliente_sano(silabos, barrera=None):
     def worker(mensajes):
         texto = mensajes[-1]["content"]
         sello = mensajes[0]["content"].split("\n")[0]
-        codigo = re.search(r"Asignatura (.+?) ·", sello)[1]
+        codigo = re.search(r"Proyecto Formativo (.+?) ·", sello)[1]
         ctx = contextos[codigo]
         if barrera:
             with cerrojo:

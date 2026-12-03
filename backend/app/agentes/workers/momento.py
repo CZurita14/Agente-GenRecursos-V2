@@ -115,7 +115,7 @@ def _esquema_final(c: ContextoClase) -> dict:
 
 GUIA_PRODUCTO_FINAL = WorkerSeccion(
     "guia_producto_final",
-    REGLAS_COMUNES + " Preparas la guía de preparación del producto final de la asignatura: cómo "
+    REGLAS_COMUNES + " Preparas la guía de preparación del producto final del Proyecto Formativo: cómo "
     "aporta cada momento y cómo prepararse para cada criterio de su rúbrica, SIN resolverlo." + NO_RESOLVER,
     _Seccion(GuiaProductoFinal, _esquema_final, lambda t: (
         "Guía del producto final (el primer entregable de la lista; las evidencias de cada momento "

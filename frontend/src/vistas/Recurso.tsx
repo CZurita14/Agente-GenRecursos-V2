@@ -14,6 +14,24 @@ interface RecursoProps {
   onVolver: () => void;
   onSesionVencida: () => void;
   onTrabajos?: (ids: string[]) => void;
+  secuencia?: EnSecuencia;
+}
+
+/** Cómo se muestra el recurso dentro de la validación en secuencia: sin «Volver» y con sus acciones en una barra fija. */
+export interface EnSecuencia {
+  rotulo: string;
+  textoValidar: (alertas: number) => string;
+  ocupado: boolean;
+  onValidado: () => void;
+  onCambio: () => void;
+  onEditando: (editando: boolean) => void;
+  /** Hay un panel a la derecha: la barra no necesita dejar sitio al botón de consumo. */
+  conPanel: boolean;
+  ia: boolean;
+  onIa: () => void;
+  aviso?: ReactNode;
+  onDespues?: () => void;
+  onSiguiente?: () => void;
 }
 
 interface Item { item_id: string; pregunta: string; contexto?: string; correcta: number; opciones: { texto: string; justificacion?: string }[] }
@@ -120,7 +138,7 @@ function EditorItem({ item, n, ed }: { item: Item; n: number; ed: Editor }) {
 }
 
 /** Pasos 4 y 5: revisar con las alertas, corregir, validar y descargar el HTML para Canvas. */
-export function Recurso({ aid, rid, puedeValidar, onVolver, onSesionVencida, onTrabajos }: RecursoProps) {
+export function Recurso({ aid, rid, puedeValidar, onVolver, onSesionVencida, onTrabajos, secuencia }: RecursoProps) {
   const [r, setR] = useState<TipoRecurso | null>(null);
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
@@ -132,6 +150,8 @@ export function Recurso({ aid, rid, puedeValidar, onVolver, onSesionVencida, onT
   const edicionActiva = useRef(false);
   const carga = useRef(0);
   const vigente = useRef(true);
+  const chat = useRef<HTMLDivElement>(null);
+  const [chatAbierto, setChatAbierto] = useState(false);
 
   const manejar = (e: unknown) => {
     if (e instanceof ErrorApi && e.estado === 401) return onSesionVencida();
@@ -144,6 +164,20 @@ export function Recurso({ aid, rid, puedeValidar, onVolver, onSesionVencida, onT
     }).catch(e => { if (vigente.current && turno === carga.current) manejar(e); });
   };
   useEffect(() => { vigente.current = true; void recargar(); return () => { vigente.current = false; carga.current++; }; }, [aid, rid]);
+
+  // El chat queda montado tras abrirlo: cerrarlo no interrumpe el seguimiento de un ajuste en curso.
+  useEffect(() => {
+    if (!secuencia?.ia) return;
+    if (!chatAbierto) setChatAbierto(true);
+    else chat.current?.scrollIntoView({ block: 'center' });
+  }, [secuencia?.ia, chatAbierto]);
+  const avisarEdicion = useRef(secuencia?.onEditando);
+  avisarEdicion.current = secuencia?.onEditando;
+  const hayBorrador = borrador !== null;
+  useEffect(() => {
+    avisarEdicion.current?.(hayBorrador);
+    return () => avisarEdicion.current?.(false);
+  }, [hayBorrador]);
 
   if (!r) return error ? <Alert tone="danger" role="alert">{error}</Alert> : <p className="text-muted" role="status">Cargando el recurso…</p>;
 
@@ -159,7 +193,9 @@ export function Recurso({ aid, rid, puedeValidar, onVolver, onSesionVencida, onT
     setValidando(true);
     setError('');
     try {
-      setR(await validar(aid, r.id, r.revision));
+      const nuevo = await validar(aid, r.id, r.revision);
+      setR(nuevo);
+      secuencia?.onValidado();
     } catch (e) {
       if (e instanceof ErrorApi && e.estado === 409) { setError(e.message); await recargar(); } else manejar(e);
     } finally {
@@ -178,6 +214,7 @@ export function Recurso({ aid, rid, puedeValidar, onVolver, onSesionVencida, onT
       setBorrador(null);
       edicionActiva.current = false;
       setRevisionEdicion(null);
+      if (cambio) secuencia?.onCambio();
       setAviso(cambio ? 'Cambios guardados. El recurso volvió a «Por validar»: revísalo y valídalo de nuevo.' : 'No había cambios que guardar.');
     } catch (e) {
       if (e instanceof ErrorApi && e.estado === 409) setError(`${e.message}. Tu borrador se conserva; cópialo antes de cancelar y cargar la versión actual.`);
@@ -190,10 +227,19 @@ export function Recurso({ aid, rid, puedeValidar, onVolver, onSesionVencida, onT
 
   const items = editando && esItems(borrador) ? borrador : esItems(r.contenido) ? r.contenido : null;
 
+  const accionesEdicion = <>
+    <Button onClick={guardar} loading={guardando}>Guardar cambios</Button>
+    <Button variant="secondary" onClick={() => { edicionActiva.current = false; setRevisionEdicion(null); setBorrador(null); setError(''); void recargar(); }} disabled={guardando}>Cancelar</Button>
+  </>;
+  const botonEditar = <Button variant="secondary" icon={<Pencil aria-hidden="true" className="w-4 h-4" />}
+    onClick={() => { edicionActiva.current = true; setRevisionEdicion(r.revision); setBorrador(structuredClone(r.contenido)); setAviso(''); setError(''); }}>Editar</Button>;
+
   return <>
     <div>
-      <Button variant="ghost" size="sm" onClick={onVolver}>← Volver</Button>
-      <h1 className="text-2xl font-bold mt-2">{nombreHerramienta(r.herramienta)}</h1>
+      {secuencia ? <p className="text-xs font-bold uppercase tracking-wide text-action-ink">{secuencia.rotulo}</p>
+        : <Button variant="ghost" size="sm" onClick={onVolver}>← Volver</Button>}
+      {secuencia ? <h2 className="text-xl font-bold mt-1">{nombreHerramienta(r.herramienta)}</h2>
+        : <h1 className="text-2xl font-bold mt-2">{nombreHerramienta(r.herramienta)}</h1>}
       <div className="flex flex-wrap items-center gap-2 mt-2">
         <Badge tone="brand">{nombreAmbito(r.ambito_id)}</Badge>
         {r.revision > 0 && <Badge tone="neutral">Editado por el docente</Badge>}
@@ -209,12 +255,10 @@ export function Recurso({ aid, rid, puedeValidar, onVolver, onSesionVencida, onT
       ? 'El ajuste con IA volvió a verificar el contenido y revisó el alcance indicado en el pedido. Revisa las alertas antes de validar.'
       : 'Las alertas son las comprobaciones de tu última edición; el revisor de IA no vuelve a revisar los cambios.'}</Alert>}
 
-    <Card title="Paso 4 · Revisa el contenido">
-      {editable && <div className="flex flex-wrap gap-2 mb-4">{editando ? <>
-        <Button onClick={guardar} loading={guardando}>Guardar cambios</Button>
-        <Button variant="secondary" onClick={() => { edicionActiva.current = false; setRevisionEdicion(null); setBorrador(null); setError(''); void recargar(); }} disabled={guardando}>Cancelar</Button>
-      </> : <Button variant="secondary" icon={<Pencil aria-hidden="true" className="w-4 h-4" />}
-        onClick={() => { edicionActiva.current = true; setRevisionEdicion(r.revision); setBorrador(structuredClone(r.contenido)); setAviso(''); setError(''); }}>Editar</Button>}</div>}
+    {secuencia?.aviso}
+
+    <Card title={secuencia ? 'Revisa el contenido' : 'Paso 4 · Revisa el contenido'}>
+      {editable && !secuencia && <div className="flex flex-wrap gap-2 mb-4">{editando ? accionesEdicion : botonEditar}</div>}
       {items ? <ol className="space-y-4">{items.map((item, n) => <li key={item.item_id}
         className={`rounded-lg border p-4 ${avisos[item.item_id] ? 'border-warning bg-warning-soft' : 'border-line'}`}>
         <div className="flex items-center justify-between gap-2">
@@ -230,10 +274,12 @@ export function Recurso({ aid, rid, puedeValidar, onVolver, onSesionVencida, onT
       </>}
     </Card>
 
-    {editable && <ChatAjustes aid={aid} rid={r.id} revision={r.revision} deshabilitado={editando || guardando}
-      onActualizado={() => { void recargar(); }} onSesionVencida={onSesionVencida} onTrabajos={onTrabajos} />}
+    {editable && (!secuencia || chatAbierto) && <div ref={chat} hidden={!!secuencia && !secuencia.ia}>
+      <ChatAjustes aid={aid} rid={r.id} revision={r.revision} deshabilitado={editando || guardando}
+        onActualizado={() => { void recargar(); secuencia?.onCambio(); }} onSesionVencida={onSesionVencida} onTrabajos={onTrabajos} />
+    </div>}
 
-    <Card title="Paso 5 · Valida y descarga para Canvas" icon={<ShieldCheck aria-hidden="true" />}>
+    {(!secuencia || (r.validado && !editando)) && <Card title={secuencia ? 'Descarga para Canvas' : 'Paso 5 · Valida y descarga para Canvas'} icon={<ShieldCheck aria-hidden="true" />}>
       {editando ? <p className="text-sm text-muted">Guarda o cancela la edición antes de validar.</p> : r.validado ? <div className="space-y-3">
         <Alert tone="success">Validado por {r.validado_por}. Ya puedes descargarlo y subirlo a Canvas.</Alert>
         {/* Las diapositivas se descargan primero en PowerPoint; el resto, en HTML institucional para Canvas. */}
@@ -262,7 +308,21 @@ export function Recurso({ aid, rid, puedeValidar, onVolver, onSesionVencida, onT
             : 'La descarga se habilita cuando validas el recurso: confirma que lo revisaste.'}</p>
           <Button onClick={() => cantidad > 0 ? setConfirmar(true) : validarRecurso()} loading={validando}>Validar recurso</Button>
         </div>}
-    </Card>
+    </Card>}
+
+    {/* A la derecha (en el teléfono, abajo) queda libre el sitio del botón flotante de consumo. */}
+    {secuencia && <div role="group" aria-label="Acciones de la pieza"
+      className={`sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-t-xl border border-line bg-surface px-4 pt-3 pb-16 shadow-sm sm:pb-3 sm:pr-48 ${secuencia.conPanel ? 'xl:pr-4' : ''}`}>
+      {editando ? <div className="flex flex-wrap gap-2">{accionesEdicion}</div> : <>
+        <div className="flex flex-wrap gap-2">{editable && <>{botonEditar}
+          <Button variant="secondary" aria-expanded={secuencia.ia} onClick={secuencia.onIa}>Ajustar con IA</Button></>}</div>
+        <div className="flex flex-wrap gap-2">
+          {!r.validado && secuencia.onDespues && <Button variant="ghost" onClick={secuencia.onDespues}>Dejar para después</Button>}
+          {!r.validado ? <Button onClick={validarRecurso} loading={validando || secuencia.ocupado}>{secuencia.textoValidar(cantidad)}</Button>
+            : secuencia.onSiguiente && <Button onClick={secuencia.onSiguiente} loading={secuencia.ocupado}>Siguiente por validar →</Button>}
+        </div>
+      </>}
+    </div>}
 
     <Modal isOpen={confirmar} onClose={() => setConfirmar(false)} title="¿Validar con alertas pendientes?"
       footer={<div className="flex gap-2 justify-end">

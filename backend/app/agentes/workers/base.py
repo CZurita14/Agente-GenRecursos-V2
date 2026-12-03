@@ -11,12 +11,17 @@ from app.llm.prompts import Sello, construir_prompt, limite_contexto
 SALIDA_WORKER = 3500  # tokens máximos de salida por lote (spec §5.3)
 TEMPERATURA_WORKER = 0.4  # spec §5.2
 
+# Terminología de la UTI: la unidad académica es el Proyecto Formativo; «asignatura» no se usa en ningún texto.
+TERMINO_PF = (" Nunca escribas \"asignatura\" ni \"asignaturas\": di \"Proyecto Formativo\" (en plural, "
+              "\"Proyectos Formativos\"), salvo dentro del título literal de una fuente bibliográfica.")
+
 REGLAS_COMUNES = (
     "Eres un docente universitario que prepara herramientas de estudio para estudiantes "
     "a partir del sílabo de la clase. Usa solo los contenidos, actividades y resultados "
     "de aprendizaje del sílabo; no inventes temas ni cites fuentes que no estén en él. "
     "Los datos de los casos son ficticios y se declaran como tales. Escribe en español. "
     "Nunca uses las opciones \"todas las anteriores\" ni \"ninguna de las anteriores\"."
+    + TERMINO_PF
 )
 
 
@@ -44,17 +49,18 @@ def bloque_comun(tarea: TareaLote) -> list[str]:
 
 
 def pedir(tarea: TareaLote, cliente: ClienteLLM, *, instrucciones: str, pedido: str,
-          modelo: type[BaseModel], esquema: dict) -> tuple[BaseModel, tuple[int, int]]:
+          modelo: type[BaseModel], esquema: dict, fuentes: str = "",
+          salida_max: int = SALIDA_WORKER, timeout_s: float | None = None) -> tuple[BaseModel, tuple[int, int]]:
     """Arma el prompt con el constructor único y pide la salida guiada por esquema."""
     mensajes = construir_prompt(
         sello=sello_de(tarea), instrucciones=instrucciones, contexto=tarea.contexto,
         estilo=tarea.estilo, ya_generado=tarea.ya_generado, pedido=pedido,
-        indicaciones_docente=tarea.instrucciones,
-        salida_max=SALIDA_WORKER, contar=cliente.contar_tokens, contexto_max=limite_contexto(cliente),
+        indicaciones_docente=tarea.instrucciones, material_momento=tarea.material_momento, fuentes=fuentes,
+        salida_max=salida_max, contar=cliente.contar_tokens, contexto_max=limite_contexto(cliente),
     )
     salida, respuesta = pedir_json(
         cliente, mensajes, modelo, esquema, rol="worker", temperatura=TEMPERATURA_WORKER,
-        max_tokens=SALIDA_WORKER, pensar=False,
+        max_tokens=salida_max, pensar=False, **({"timeout_s": timeout_s} if timeout_s else {}),
         trabajo_id=tarea.trabajo_id, asignatura_id=tarea.asignatura_id,
     )
     return salida, (respuesta.tokens_entrada, respuesta.tokens_salida)

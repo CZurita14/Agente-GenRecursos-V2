@@ -84,83 +84,53 @@ def _bloques_documento(recurso, contexto, docente):
 def exportar_documento(recurso, contexto, formato, docente=False):
     if formato not in ('pdf', 'docx'):
         raise ValueError('Formato no soportado')
-    return _docx(list(bloques_documento(recurso, contexto, docente))) if formato == 'docx' else _pdf(list(bloques_documento(recurso, contexto, docente)))
+    bloques = list(bloques_documento(recurso, contexto, docente))
+    if formato == 'docx':
+        from app.exportar.word import exportar_word
+        return exportar_word(bloques, contexto, recurso['herramienta'], docente, _fragmentos)
+    return _pdf(bloques)
 
 
-def _docx(bloques):
-    from docx import Document
-    from docx.shared import Inches, Cm, Pt, RGBColor
-    d = Document()
-    d.sections[0].page_width, d.sections[0].page_height = Cm(21), Cm(29.7)
-    d.sections[0].top_margin = d.sections[0].bottom_margin = Cm(2)
-    for nombre in ('Normal', 'List Paragraph', 'List Bullet', 'Heading 1', 'Heading 2', 'Heading 3'):
-        estilo = d.styles[nombre]
-        estilo.font.name = 'Arial'
-        estilo.font.size = Pt(11 if not nombre.startswith('Heading') else 14)
-        estilo.font.color.rgb = RGBColor(0, 0, 0)
-        estilo.paragraph_format.space_after = Pt(6)
-        estilo.paragraph_format.space_before = Pt(8 if nombre.startswith('Heading') else 0)
-        estilo.paragraph_format.keep_together = True
-    def texto(p, valor):
-        for parte, tam in _fragmentos(valor):
-            if tam:
-                run = p.add_run()
-                imagen = run.add_picture(parte, width=Inches(min(tam[0]/130, 6)))
-                imagen._inline.docPr.set('descr', 'Fórmula matemática: ' + str(valor))
-            else:
-                p.add_run(parte)
-    def bloque(b, nivel=1):
-        if b['tipo'] == 'salto':
-            d.add_page_break()
-            return
-        if b.get('titulo'):
-            texto(d.add_heading('', min(nivel, 9)), b['titulo'])
-        if b['tipo'] == 'imagen':
-            b = {'tipo': 'texto', 'titulo': '', 'texto': b['credito']}
-        if b['tipo'] == 'texto':
-            texto(d.add_paragraph(), b['texto'])
-        elif b['tipo'] == 'lista':
-            for i, x in enumerate(b['items'], 1):
-                texto(d.add_paragraph(style='List Paragraph' if b.get('numerada') else 'List Bullet'), f'{i}. {x}' if b.get('numerada') else x)
-        elif b['tipo'] == 'tabla':
-            from docx.oxml import OxmlElement
-            t = d.add_table(rows=1, cols=len(b['columnas']))
-            t.style = 'Table Grid'
-            t.rows[0]._tr.get_or_add_trPr().append(OxmlElement('w:tblHeader'))
-            for c, x in zip(t.rows[0].cells, b['columnas']):
-                texto(c.paragraphs[0], x)
-            for fila in b['filas']:
-                for c, x in zip(t.add_row().cells, fila):
-                    texto(c.paragraphs[0], x)
-        elif b['tipo'] == 'grupo':
-            inicio = len(d.paragraphs)
-            for hijo in b['bloques']:
-                bloque(hijo, nivel+1)
-            if b.get('mantener'):
-                for p in d.paragraphs[inicio:-1]:
-                    p.paragraph_format.keep_with_next = True
-    for b in bloques:
-        bloque(b)
-    salida = BytesIO()
-    d.save(salida)
-    return salida.getvalue()
+_MORADO, _LINEA, _FONDO = '#3a1467', '#e2d9ee', '#f4f0f9'  # Los del HTML institucional.
+_ANCHO_PDF, _ALTO_FILA = 495, 640  # Útiles en A4: con márgenes de 50 pt y descontando la cabecera de la tabla.
+
+
+def _anchos(filas, fuente, tam, total=_ANCHO_PDF):
+    """Cada columna recibe al menos su palabra más larga; el resto se reparte según cuánto texto tiene."""
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    columnas = list(zip(*filas))
+    minimos = [min(total / 2, 14 + max((stringWidth(p, fuente, tam) for x in c for p in str(x).split()), default=0)) for c in columnas]
+    if sum(minimos) >= total:
+        return [m * total / sum(minimos) for m in minimos]
+    pesos = [max(len(str(x)) for x in c) ** .5 + 1 for c in columnas]
+    return [m + (total - sum(minimos)) * p / sum(pesos) for m, p in zip(minimos, pesos)]
 
 
 def _pdf(bloques):
     from matplotlib import get_data_path
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
-    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.pagesizes import A4
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Image, Table, TableStyle, PageBreak, KeepTogether
     with _lock:
         if 'Recurso' not in pdfmetrics.getRegisteredFontNames():
             pdfmetrics.registerFont(TTFont('Recurso', str(Path(get_data_path()) / 'fonts/ttf/DejaVuSans.ttf')))
+            pdfmetrics.registerFont(TTFont('Recurso-Negrita', str(Path(get_data_path()) / 'fonts/ttf/DejaVuSans-Bold.ttf')))
     estilos = getSampleStyleSheet()
     for estilo in estilos.byName.values():
         estilo.fontName = 'Recurso'
+    estilos['BodyText'].fontSize, estilos['BodyText'].leading = 9.5, 14
+    for n, tam in ((1, 13), (2, 11.5), (3, 10.5)):
+        e = estilos[f'Heading{n}']
+        e.fontName, e.fontSize, e.leading, e.textColor = 'Recurso-Negrita', tam, tam * 1.3, _MORADO
+        e.spaceBefore, e.spaceAfter, e.keepWithNext = 12, 4, 1
+    estilos.add(ParagraphStyle('Portada', parent=estilos['Heading1'], fontSize=18, leading=23, spaceBefore=0))
+    for nombre, tam in (('Celda', 8.5), ('CeldaChica', 7)):
+        estilos.add(ParagraphStyle(nombre, parent=estilos['BodyText'], fontSize=tam, leading=tam * 1.35, spaceBefore=0))
+        estilos.add(ParagraphStyle(nombre + 'Titulo', parent=estilos[nombre], fontName='Recurso-Negrita', textColor='#ffffff'))
     historia = []
-    def texto(valor, estilo='BodyText', ancho=450):
+    def texto(valor, estilo='BodyText', ancho=_ANCHO_PDF):
         partes = []
         for parte, tam in _fragmentos(valor):
             if tam:
@@ -174,7 +144,7 @@ def _pdf(bloques):
             historia.append(PageBreak())
             return
         if b.get('titulo'):
-            historia.extend(texto(b['titulo'], f'Heading{min(nivel, 3)}'))
+            historia.extend(texto(b['titulo'], f'Heading{min(nivel, 3)}' if historia else 'Portada'))
         if b['tipo'] == 'imagen':
             b = {'tipo': 'texto', 'titulo': '', 'texto': b['credito']}
         if b['tipo'] == 'texto':
@@ -183,9 +153,16 @@ def _pdf(bloques):
             for i, x in enumerate(b['items'], 1):
                 historia.extend(texto((f'{i}. ' if b.get('numerada') else '• ') + x))
         elif b['tipo'] == 'tabla':
-            filas = [[texto(x, ancho=450/len(b['columnas'])-12) for x in f] for f in [b['columnas'], *b['filas']]]
-            t = Table(filas, colWidths=[450/len(b['columnas'])]*len(b['columnas']), repeatRows=1, splitInRow=1)
-            t.setStyle(TableStyle([('GRID', (0,0), (-1,-1), .5, '#888888'), ('VALIGN', (0,0), (-1,-1), 'TOP'), ('BACKGROUND', (0,0), (-1,0), '#eeeeee')]))
+            celda = 'CeldaChica' if len(b['columnas']) > 5 else 'Celda'  # Rúbrica de 5 niveles.
+            crudas = [b['columnas'], *b['filas']]
+            anchos = _anchos(crudas, 'Recurso-Negrita', estilos[celda].fontSize)
+            filas = [[texto(x, celda + ('' if n else 'Titulo'), a - 12) for x, a in zip(f, anchos)] for n, f in enumerate(crudas)]
+            t = Table(filas, colWidths=anchos, repeatRows=1)
+            t.wrap(_ANCHO_PDF, _ALTO_FILA)
+            # Las filas pasan enteras a la página siguiente; solo se parte la que no cabe en ninguna.
+            t = Table(filas, colWidths=anchos, repeatRows=1, splitInRow=int(max(t._rowHeights) > _ALTO_FILA))
+            t.setStyle(TableStyle([('GRID', (0,0), (-1,-1), .5, _LINEA), ('VALIGN', (0,0), (-1,-1), 'TOP'),
+                                   ('BACKGROUND', (0,0), (-1,0), _MORADO), ('BACKGROUND', (0,1), (0,-1), _FONDO)]))
             historia.append(t)
         elif b['tipo'] == 'grupo':
             inicio = len(historia)
@@ -197,5 +174,13 @@ def _pdf(bloques):
     for b in bloques:
         bloque(b)
     salida = BytesIO()
-    SimpleDocTemplate(salida, pagesize=A4, leftMargin=60, rightMargin=60).build(historia)
+    def pagina(lienzo, doc):
+        lienzo.saveState()
+        lienzo.setFillColor(_MORADO)
+        lienzo.rect(0, A4[1] - 8, A4[0], 8, stroke=0, fill=1)
+        lienzo.setFont('Recurso', 8)
+        lienzo.drawRightString(A4[0] - 50, 28, f'Página {doc.page}')
+        lienzo.restoreState()
+    SimpleDocTemplate(salida, pagesize=A4, leftMargin=44, rightMargin=44, topMargin=44, bottomMargin=50).build(
+        historia, onFirstPage=pagina, onLaterPages=pagina)
     return salida.getvalue()

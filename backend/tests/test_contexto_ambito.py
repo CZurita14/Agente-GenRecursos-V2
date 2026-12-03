@@ -71,7 +71,7 @@ def test_prompt_dice_momento_y_asignatura(silabo):
     momento = _prompt(contexto_momento(silabo, "M2"))
     assert "Momento M2" in momento[1]["content"] and "Clase M2" not in momento[1]["content"]
     asignatura = _prompt(contexto_asignatura(silabo))
-    assert "Asignatura" in asignatura[1]["content"]
+    assert "Proyecto Formativo" in asignatura[1]["content"]
 
 
 FIXTURES = Path(__file__).parent / "fixtures"

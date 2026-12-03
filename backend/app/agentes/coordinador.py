@@ -63,7 +63,7 @@ class Coordinador:
             raise ValueError("clase o agente ajeno al trabajo")
         asignatura = conn.execute("select codigo_pf,silabo from asignatura where id=%s", (trabajo.asignatura_id,)).fetchone()
         if asignatura is None or asignatura["codigo_pf"] != contexto.codigo_pf:
-            raise ValueError("contexto ajeno a la asignatura persistida")
+            raise ValueError("contexto ajeno al Proyecto Formativo guardado")
         fuente = SilaboUTI.model_validate(trabajo.parametros.get("silabo", asignatura["silabo"]))
         if contexto_ambito(fuente, trabajo.ambito) != contexto:
             raise ValueError("el contexto no corresponde al sílabo del trabajo")
@@ -150,7 +150,7 @@ class Coordinador:
 
         def verificar(entrega, plan):
             if (entrega.trabajo_id, entrega.asignatura_id) != (trabajo.id, trabajo.asignatura_id):
-                raise ValueError("entrega de otro trabajo o asignatura")
+                raise ValueError("entrega de otro trabajo o Proyecto Formativo")
             if es_quiz:
                 items = [ItemCuestionario.model_validate(i) for i in entrega.contenido]
                 if [i.item_id for i in items] != [p.item_id for p in plan]:
@@ -164,7 +164,8 @@ class Coordinador:
             tarea = TareaLote(**ids, lote=lote, ronda=ronda, contexto=contexto, estilo=estilo,
                               plan=plan, ya_generado=[i["pregunta"] for k, i in contenido.items()
                                                      if k not in {p.item_id for p in plan}],
-                              devoluciones=devoluciones, instrucciones=encargo.instrucciones)
+                              devoluciones=devoluciones, instrucciones=encargo.instrucciones,
+                              material_momento=encargo.material_momento, fuentes=encargo.fuentes)
             persistir([tarea], estado="generando")
             comprobar()
             entrega = worker.generar(tarea, cliente)

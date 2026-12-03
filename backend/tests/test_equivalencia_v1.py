@@ -11,7 +11,7 @@ import pytest
 
 from app.agentes.facultades import cargar_catalogo, cargar_perfiles, enrutar, estilo_para
 from app.agentes.planificador import perfil_por_nivel, planificar
-from app.agentes.workers.base import REGLAS_COMUNES
+from app.agentes.workers.base import REGLAS_COMUNES, TERMINO_PF
 from app.agentes.workers.definiciones import DEFINICIONES
 from app.herramientas.sin_ia import HERRAMIENTAS_SIN_IA, generar_sin_ia
 from app.llm.prompts import Sello, construir_prompt
@@ -38,8 +38,19 @@ def ambitos(s: SilaboUTI):
 # Campos que la V2 agrega al contexto (JSON de trabajo: PIS, sesión y actividades por tipo). La V1 no los
 # tiene: la huella los quita y así compara la lógica común. Las pruebas de la V2 cubren los campos nuevos.
 # Herramientas que solo existen en la V2: la V1 no tiene requisitos que comparar.
-HERRAMIENTAS_V2 = {"practica_guiada", "tarjetas", "guia_autonoma", "guion_clase", "presentacion"}
+HERRAMIENTAS_V2 = {"practica_guiada", "tarjetas", "guia_autonoma", "guion_clase", "presentacion", "guia_estudio",
+                   # V3-6: herramientas del plan de evaluación.
+                   "guia_practica", "ficha_foro", "guia_tarea", "prueba_diagnostica", "guia_entrega",
+                   "insumo_respaldo"}
 CAMPOS_V2 = ("pis", "sesion_numero", "semana", "actividad_docente", "actividad_practica", "actividad_autonoma")
+
+
+def _terminos_v1(texto: str) -> str:
+    """La V2 dice «Proyecto Formativo» donde la V1 decía «Asignatura» (sello y ámbito): se vuelve al término
+    de la V1 para comparar la lógica, no la terminología institucional."""
+    texto = texto.replace(TERMINO_PF, "").replace("[Proyecto Formativo ", "[Asignatura ", 1)
+    texto = texto.replace("\n## Proyecto Formativo · ", "\n## Asignatura · ")
+    return texto.replace(" · Proyecto Formativo · ", " · Asignatura · ")
 
 
 def huellas(s: SilaboUTI) -> dict:
@@ -52,7 +63,7 @@ def huellas(s: SilaboUTI) -> dict:
         msgs = construir_prompt(sello=Sello(c.codigo_pf, c.clase_id, c.fecha), instrucciones=REGLAS_COMUNES,
                                 contexto=c, estilo=estilo, ya_generado=[], pedido="(pedido)",
                                 salida_max=3500, contar=lambda m: 0)
-        out["prompt"][a] = [m["content"] for m in msgs]
+        out["prompt"][a] = [_terminos_v1(m["content"]) for m in msgs]
         tipo = "asignatura" if a == "asignatura" else "momento" if a.startswith("M") and "-" not in a else "clase"
         for h, dfn in DEFINICIONES.items():
             if dfn.ambito == tipo and h not in HERRAMIENTAS_V2:

@@ -12,7 +12,7 @@ PERSONAL = re.compile(r"[\w.]+@[\w.]+|\+?\d[\d\s-]{8,}|ORCID|\d{4}-\d{4}-\d{4}-\
 
 
 SELLO_ESTRICTO = re.compile(
-    r"^\[Asignatura [A-Z0-9]+(?:-[A-Z0-9]+)* · Clase M\d+-S\d+ · \d{2}/\d{2}/\d{4}\]$"
+    r"^\[Proyecto Formativo [A-Z0-9]+(?:-[A-Z0-9]+)* · Clase M\d+-S\d+ · \d{2}/\d{2}/\d{4}\]$"
 )
 
 
@@ -39,9 +39,9 @@ def test_sello_primero(silabo):
     msgs = _armar(ctx)
     assert msgs[0]["role"] == "system" and msgs[1]["role"] == "user"
     assert msgs[0]["content"].startswith(
-        f"[Asignatura {ctx.codigo_pf} · Clase M3-S4 · {ctx.fecha:%d/%m/%Y}]"
+        f"[Proyecto Formativo {ctx.codigo_pf} · Clase M3-S4 · {ctx.fecha:%d/%m/%Y}]"
     )
-    assert msgs[0]["content"].startswith("[Asignatura B26-SOFT-3-56146-1727 · Clase M3-S4 · ")
+    assert msgs[0]["content"].startswith("[Proyecto Formativo B26-SOFT-3-56146-1727 · Clase M3-S4 · ")
 
 
 def test_recorta_ya_generado_antes_que_rubrica(silabo):
@@ -175,3 +175,13 @@ def test_politica_ia_y_entregables_en_la_clase(silabo):
     # La clase nunca se recorta: sigue ahí aunque se descarte todo lo demás.
     ya = [f"Enunciado {i}: " + "x" * 60 for i in range(200)]
     assert "Informe de EDA" in _armar(ctx, ya=ya)[1]["content"]
+
+
+def test_ningun_prompt_llama_asignatura_al_proyecto_formativo():
+    """Terminología UTI: el sello, el ámbito y las reglas comunes dicen «Proyecto Formativo»."""
+    from datetime import date
+
+    from app.agentes.workers.base import REGLAS_COMUNES, TERMINO_PF
+    assert TERMINO_PF in REGLAS_COMUNES and "Proyecto Formativo" in TERMINO_PF
+    assert Sello("B26-SOFT-3-56146-1727", "asignatura", date(2026, 10, 1)).linea() == \
+        "[Proyecto Formativo B26-SOFT-3-56146-1727 · Proyecto Formativo · 01/10/2026]"
