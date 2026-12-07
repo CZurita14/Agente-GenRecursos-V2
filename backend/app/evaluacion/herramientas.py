@@ -16,7 +16,9 @@ POR_TIPO: dict[str, tuple[tuple[str, str], ...]] = {
     "cuestionario_autonomo": (("guia_tarea", CLASE), ("cuestionario", CLASE)),
     "foro": (("ficha_foro", CLASE),),
     "estudio_caso": (("estudio_caso", MOMENTO), ("rubrica_momento", MOMENTO)),
-    "practica_experimental": (("guia_practica", CLASE), ("practica_guiada", CLASE)),
+    # Solo la guía de la práctica (la que va al SGA en FOR-GPFM). La práctica guiada es opcional: el docente la pide
+    # desde la sesión si la quiere, así el plan no gasta en ejercicios de apoyo que quizá no use.
+    "practica_experimental": (("guia_practica", CLASE),),
     "proyecto_final": (("guia_producto_final", ASIGNATURA), ("rubrica_final", ASIGNATURA)),
     "exposicion_final": (("guia_producto_final", ASIGNATURA), ("rubrica_final", ASIGNATURA),
                          ("autoevaluacion_final", ASIGNATURA)),
@@ -29,6 +31,11 @@ POR_TIPO: dict[str, tuple[tuple[str, str], ...]] = {
     "entrega_avance": (("guia_entrega", CLASE),),
     "avance": (("practica_guiada", CLASE), ("tarjetas", CLASE), ("guion_clase", CLASE)),
 }
+
+# En posgrado cada columna de avance recibe solo lo que le corresponde: ni tarjetas de memoria ni un guion de clase
+# para el trabajo autónomo.
+AVANCE_POSGRADO = {"docente": "guion_clase", "asincronica": "guion_clase", "practico": "practica_guiada",
+                   "autonomo": "guia_autonoma"}
 
 NOMBRE_TIPO = {
     "diagnostica": "Evaluación diagnóstica", "prueba_sumativa": "Prueba sumativa", "cuestionario": "Cuestionario",
@@ -59,7 +66,8 @@ def rangos_acumulados(sumativas: list[str]) -> dict[str, str]:
     return rangos
 
 
-def herramientas_de(tipo: str, sesion: str, acumulado: str | None = None, dependencia=None) -> list[dict]:
+def herramientas_de(tipo: str, sesion: str, acumulado: str | None = None, dependencia=None, *,
+                     columna: str = "", posgrado: bool = False) -> list[dict]:
     """[{herramienta, ambito: {tipo, id}}] para una actividad de esa sesión («M3-S4»).
 
     `acumulado` es el rango de momentos de la prueba («M1-M2»); sin él, el simulacro es del momento.
@@ -69,8 +77,11 @@ def herramientas_de(tipo: str, sesion: str, acumulado: str | None = None, depend
     momento = sesion.split("-")[0]
     ids = {CLASE: sesion, MOMENTO: momento, ASIGNATURA: "asignatura", ACUMULADO: acumulado or momento}
     tipos = {ACUMULADO: MOMENTO}
+    propias = POR_TIPO.get(tipo, ())
+    if posgrado and tipo == "avance" and columna in AVANCE_POSGRADO:
+        propias = ((AVANCE_POSGRADO[columna], CLASE),)
     salida = [{"herramienta": h, "ambito": {"tipo": tipos.get(ambito, ambito), "id": ids[ambito]}}
-              for h, ambito in POR_TIPO.get(tipo, ())]
+              for h, ambito in propias]
     if dependencia is not None and dependencia.tipo == "complementaria" and tipo in EVALUABLES_CON_TAREA:
         salida.append({"herramienta": "insumo_respaldo", "ambito": {"tipo": CLASE, "id": sesion},
                        "instrucciones": indicacion_insumo(dependencia)})

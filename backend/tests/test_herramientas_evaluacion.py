@@ -367,3 +367,9 @@ def test_al_imprimir_no_se_repite_el_titulo_ni_sale_el_boton(silabo):
     impresion = html.split("@media print")[1]
     assert "main>table>*>tr>*{display:block!important" in impresion
     assert "body>table,button,textarea{display:none!important}" in impresion and "print-color-adjust:exact" in impresion
+
+
+def test_practica_experimental_trae_solo_la_guia_de_la_practica():
+    """La práctica guiada es opcional: el plan ofrece solo la guía que va al SGA (FOR-GPFM)."""
+    from app.evaluacion.herramientas import herramientas_de
+    assert [h["herramienta"] for h in herramientas_de("practica_experimental", "M3-S4")] == ["guia_practica"]

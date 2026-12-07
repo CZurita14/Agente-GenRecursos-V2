@@ -12,6 +12,7 @@ from datetime import date
 from app.agentes.mensajes import EstiloFacultad
 from app.llm.cliente import ContextoExcedido
 from app.silabo.contexto import ContextoClase
+from app.silabo.nivel import es_posgrado
 
 # Presupuesto por parte, en tokens (especificación §5.3). ORIENTATIVO: solo se
 # hace cumplir el límite global (tokens + salida_max + MARGEN <= CONTEXTO_MAX);
@@ -57,6 +58,14 @@ def _ambito(clase_id: str) -> str:
     if re.fullmatch(r"M\d+-M\d+", clase_id):
         return f"Momentos {clase_id}"
     return f"Clase {clase_id}"
+
+
+# La escribe nuestro código (no sale del sílabo): solo acompaña a los programas de posgrado.
+AVISO_POSGRADO = (
+    "Este Proyecto Formativo es de POSGRADO: los estudiantes ya tienen un título profesional y experiencia. "
+    "No expliques lo elemental de la profesión; pide análisis, comparación crítica de fuentes y métodos, "
+    "decisiones justificadas con evidencia y rigor académico, siempre dentro de los contenidos del sílabo."
+)
 
 
 def _limpio(texto: str) -> str:
@@ -171,7 +180,9 @@ def construir_prompt(
     ):
         raise ValueError("el sello no corresponde al contexto de la clase")
 
-    system = {"role": "system", "content": f"{sello.linea()}\n{instrucciones}\n{AVISO_DATOS}"}
+    system = {"role": "system", "content": "\n".join(
+        [sello.linea(), instrucciones]
+        + ([AVISO_POSGRADO] if es_posgrado(contexto.carrera, contexto.codigo_pf) else []) + [AVISO_DATOS])}
     clase = _seccion_clase(contexto)
     perfil = _seccion_perfil(contexto, estilo)
     ya = list(ya_generado)

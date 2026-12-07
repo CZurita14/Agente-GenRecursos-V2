@@ -15,6 +15,7 @@ from app.cola.trabajos import Ambito, encolar, poner_en_espera, renovar_lease, t
 from app.llm.cliente import JsonInvalido, ServidorNoDisponible
 from app.silabo.contexto import contexto_ambito
 from app.silabo.modelo import SilaboUTI
+from app.silabo.nivel import es_posgrado
 
 registro = logging.getLogger(__name__)
 MAX_INTENTOS_RECUPERACION = 5
@@ -119,7 +120,8 @@ def procesar_uno(conn, cliente, perfiles, worker_id: str, lease_s: int, razonado
             trabajo_id=trabajo.id, asignatura_id=trabajo.asignatura_id,
             codigo_pf=ctx.codigo_pf, version_silabo=ctx.version_silabo,
             carrera=ctx.carrera, nivel=ctx.nivel, ambito=trabajo.ambito,
-            herramienta=trabajo.herramienta, perfil_dificultad=trabajo.parametros.get("perfil_dificultad", perfil_por_nivel(ctx.nivel)),
+            herramienta=trabajo.herramienta, perfil_dificultad=trabajo.parametros.get("perfil_dificultad", perfil_por_nivel(
+                ctx.nivel, es_posgrado(ctx.carrera, ctx.codigo_pf))),
             instrucciones=trabajo.parametros.get("instrucciones", ""),
             material_momento=trabajo.parametros.get("material_momento", ""),
             fuentes=_fuentes_guia(conn, trabajo, silabo, ctx, config, perfiles.get(trabajo.agente)) if trabajo.herramienta == "guia_estudio" else {},

@@ -260,7 +260,7 @@ def test_descarga_del_perfil_docente(entorno, conn):
     assert z.status_code == 200 and z.headers["content-type"] == "application/zip"
     assert f'{resumen["carpeta"]}.zip' in z.headers["content-disposition"]
     nombres = zipfile.ZipFile(io.BytesIO(z.content)).namelist()
-    assert "LEEME.txt" in nombres
+    assert "LEEME.txt" not in nombres
     docx = [n for n in nombres if n.endswith(".docx")]
     assert len(docx) == 1 and docx[0].startswith("02 Momento 2 - ")
 
@@ -283,12 +283,11 @@ def test_descarga_de_un_solo_momento(entorno, conn):
     comprimido = zipfile.ZipFile(io.BytesIO(z.content))
     docx = [n for n in comprimido.namelist() if n.endswith(".docx")]
     assert len(docx) == 1 and docx[0].startswith("02 Momento 2 - ")
-    leeme = comprimido.read("LEEME.txt").decode("utf8")
-    assert "- Momento 2 ·" in leeme and "- Momento 3 ·" not in leeme
+    assert comprimido.namelist() == docx  # sin LEEME ni otros textos de relleno
 
     # Sin el parámetro se descarga todo, como antes.
     todo = zipfile.ZipFile(io.BytesIO(d.get(f"/asignaturas/{aid}/descarga").content)).namelist()
-    assert sum(n.endswith(".docx") for n in todo) == 2 and "LEEME.txt" in todo
+    assert sum(n.endswith(".docx") for n in todo) == 2 and "LEEME.txt" not in todo
     assert d.get(f"/asignaturas/{aid}/descarga?momento=19").status_code == 404
     assert d.get(f"/asignaturas/{aid}/descarga?momento=0").status_code == 422
 

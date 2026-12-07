@@ -11,10 +11,11 @@ en presencial, al proyecto integrador (C4). Una columna sin rótulo reconocible 
 """
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.evaluacion.norma import Norma
 from app.silabo.modelo import SilaboUTI
+from app.silabo.nivel import es_posgrado
 
 COLUMNAS = ("docente", "asincronica", "practico", "autonomo")
 
@@ -164,4 +165,8 @@ def clasificar(silabo: SilaboUTI, norma: Norma | None) -> list[Actividad]:
         for sesion in momento.sesiones:
             for columna, texto in _textos(sesion).items():
                 actividades += clasificar_columna(sesion.id, columna, texto, norma)
+    if es_posgrado(silabo.carrera, silabo.proyecto_formativo.codigo):
+        # El posgrado describe la sesión en prosa, sin rótulos institucionales: una palabra como «revisión» o
+        # «taller» no prueba que sea un avance («entregar una versión…», «integrar el protocolo final»). Lo lee la IA.
+        actividades = [replace(a, origen="sin_rotulo") if a.tipo == "avance" else a for a in actividades]
     return sin_duplicados(actividades)

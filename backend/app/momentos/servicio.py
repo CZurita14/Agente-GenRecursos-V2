@@ -21,6 +21,7 @@ from app.exportar.html import CON_RESPUESTAS, NOMBRES
 from app.momentos.contexto import ContextoInvalido, validar_contexto
 from app.momentos.trazabilidad import fase, numero_momento
 from app.silabo.modelo import SilaboUTI
+from app.silabo.nivel import es_posgrado
 
 _NO_VALIDOS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -157,6 +158,7 @@ class ServicioMomentos:
         acumulado = rangos_acumulados([x.sesion for x in actividades if x.tipo == "prueba_sumativa" and x.evaluable])
 
         cache: dict = {}
+        posgrado = es_posgrado(silabo.carrera, silabo.proyecto_formativo.codigo)
         deps = dependencias(silabo)
         sugerencias = dict(plan.sugerencias)
         alertas = plan.alertas + alertas_dependencias(silabo, deps, sugerencias)
@@ -179,7 +181,8 @@ class ServicioMomentos:
                     "agente": act.agente, "origen": act.origen, "bloque": bloque_de.get(act.sesion),
                     "peso_bloque": p.peso_bloque if p else 0, "peso_final": p.peso_final if p else 0,
                     "dependencia": dependencia(d),
-                    "herramientas": disponibles(silabo, herramientas_de(act.tipo, act.sesion, acumulado.get(act.sesion), d),
+                    "herramientas": disponibles(silabo, herramientas_de(act.tipo, act.sesion, acumulado.get(act.sesion), d,
+                                                                  columna=act.columna, posgrado=posgrado),
                                                  cache)}
 
         return {
@@ -373,7 +376,7 @@ class ServicioMomentos:
 
     def descarga(self, aid, correo, momento=None):
         """ZIP con lo validado: todo el Proyecto Formativo o, con `momento`, solo ese momento."""
-        silabo, rol, filas, raiz, momentos = self._validados(aid, correo)
+        _, rol, filas, raiz, momentos = self._validados(aid, correo)
         if momento is not None:
             momentos = [m for m in momentos if m["numero"] == momento]
             if not momentos:
@@ -384,7 +387,7 @@ class ServicioMomentos:
             raise HTTPException(409, "No hay herramientas validadas para descargar"
                                 + (f" en el momento {momento}" if momento is not None else ""))
         titulos = {m["numero"]: m for m in momentos}
-        buffer, fallidos, incluidos = io.BytesIO(), [], 0
+        buffer, fallidos = io.BytesIO(), []
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
             for f in sorted(filas, key=lambda x: (x["ambito_id"], x["herramienta"] != "guia_estudio", x["herramienta"])):
                 n = numero_momento(f["ambito_id"])
@@ -406,16 +409,8 @@ class ServicioMomentos:
                         continue
                     sub = "/Respuestas del docente" if version == "docente" else ""
                     z.writestr(_ruta_zip(raiz, f"{destino}{sub}", nombre), contenido)
-                    incluidos += 1
-            lineas = [f"Proyecto Formativo: {silabo.proyecto_formativo.nombre}",
-                      f"Archivos incluidos: {incluidos} (solo herramientas validadas por el docente).", "",
-                      "Trazabilidad de momentos:"]
-            for m in momentos:
-                r = m["resumen"]
-                lineas.append(f"- Momento {m['numero']} · {m['fase']['nombre']}: {m['titulo']} — "
-                              f"{r['validados']} de {r['total']} validadas"
-                              + (f", {r['por_regenerar']} por regenerar" if r["por_regenerar"] else ""))
+            # Sin LEEME: el docente ya sabe qué generó. Solo se avisa si algo no se pudo exportar.
             if fallidos:
-                lineas += ["", "No se pudieron exportar (revíselas en el sistema):", *[f"- {x}" for x in fallidos]]
-            z.writestr("LEEME.txt", "\r\n".join(lineas) + "\r\n")
+                lineas = ["No se pudieron exportar (revíselas en el sistema):", *[f"- {x}" for x in fallidos]]
+                z.writestr("NO_EXPORTADOS.txt", "\r\n".join(lineas) + "\r\n")
         return f"{raiz}.zip", buffer.getvalue()

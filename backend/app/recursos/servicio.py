@@ -18,6 +18,7 @@ from app.exportar.presentacion import es_quiz, presentar, sin_respuestas
 from app.herramientas.politica import excluye_ia_en_evaluacion
 from app.silabo.contexto import contexto_por_id
 from app.silabo.modelo import SilaboUTI
+from app.silabo.nivel import es_posgrado
 
 
 def _recurso(conn, aid, rid, *, editar=False):
@@ -157,7 +158,9 @@ class ServicioRecursos:
             return {"ambito": ambito, "restringido": motivo is not None, "motivo": motivo,
                     # La detección no es exhaustiva: el docente ve siempre la política para juzgar.
                     "politica_ia": contexto.politica_ia if contexto is not None else None,
-                    "perfil_sugerido": perfil_por_nivel(silabo.proyecto_formativo.nivel),
+                    "perfil_sugerido": perfil_por_nivel(
+                        silabo.proyecto_formativo.nivel,
+                        es_posgrado(silabo.carrera, silabo.proyecto_formativo.codigo)),
                     "herramientas": [{"id": h, "recomendada": h in recomendaciones} for h in orden]}
 
     def generar(self, aid, correo, ambito, herramientas, cantidad, instrucciones, perfil):

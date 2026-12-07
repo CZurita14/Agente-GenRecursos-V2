@@ -71,9 +71,19 @@ _COLUMNA = {"docente": "actividad con el docente", "asincronica": "otras activid
             "practico": "actividad práctico-experimental", "autonomo": "trabajo autónomo"}
 
 
-def _pedido(pf: str, modalidad: str, items: dict[str, str], ya_reconocidas: int) -> str:
+POSGRADO = """Es un programa de POSGRADO: tiene pocas sesiones, cada una abarca varias semanas, y sus textos no
+usan los rótulos de grado. No apliques aquí el mínimo de 10 actividades calificadas. Califica:
+- como entrega_avance, el trabajo que entrega una ficha, matriz, borrador, sección o versión del producto;
+- como proyecto_final, solo el trabajo autónomo que integra la versión final del producto;
+- como practica_experimental, el taller práctico que termina en un producto verificable (matriz, instrumento,
+  mapa de síntesis, lista de verificación aplicada).
+Las sesiones con el docente, las consultas y las tutorías son avance, salvo que el texto pida entregar o exponer."""
+
+
+def _pedido(pf: str, modalidad: str, items: dict[str, str], ya_reconocidas: int, posgrado: bool = False) -> str:
     lineas = [f"Proyecto formativo: {pf}. Modalidad: {modalidad or 'sin dato'}.",
-              f"Actividades calificadas ya reconocidas por su rótulo: {ya_reconocidas}.", "", "Actividades:"]
+              f"Actividades calificadas ya reconocidas por su rótulo: {ya_reconocidas}.",
+              *([POSGRADO] if posgrado else []), "", "Actividades:"]
     for clave, texto in items.items():
         sesion, columna = clave.split("/")
         lineas.append(f"- id={clave} | {sesion} | {_COLUMNA.get(columna, columna)} | {_dato(texto)}")
@@ -116,7 +126,7 @@ def _acotar_practicas(tipos: dict[str, str]) -> dict[str, str]:
     return {k: "avance" if v == "practica_experimental" and k not in quedan else v for k, v in tipos.items()}
 
 
-def clasificar_con_ia(cliente: ClienteLLM, pf: str, modalidad: str, items: dict[str, str], *, ya_reconocidas: int = 0,
+def clasificar_con_ia(cliente: ClienteLLM, pf: str, modalidad: str, items: dict[str, str], *, ya_reconocidas: int = 0, posgrado: bool = False,
                       trabajo_id=None, asignatura_id=None, renovar=lambda: None) -> dict[str, str]:
     """Tipo de cada columna sin rótulo; lo que la IA no devuelva o invente queda como «avance»."""
     tipos: dict[str, str] = {}
@@ -124,7 +134,7 @@ def clasificar_con_ia(cliente: ClienteLLM, pf: str, modalidad: str, items: dict[
     for inicio in range(0, len(claves), LOTE):
         lote = {k: items[k] for k in claves[inicio:inicio + LOTE]}
         mensajes = [{"role": "system", "content": INSTRUCCIONES},
-                    {"role": "user", "content": _pedido(pf, modalidad, lote, ya_reconocidas)}]
+                    {"role": "user", "content": _pedido(pf, modalidad, lote, ya_reconocidas, posgrado)}]
         salida, _ = pedir_json(cliente, mensajes, _Respuesta, ESQUEMA, rol="clasificador", temperatura=0.0,
                                max_tokens=40 * len(lote) + 400, trabajo_id=trabajo_id, asignatura_id=asignatura_id)
         tipos.update({a.id: a.tipo for a in salida.actividades if a.id in lote})

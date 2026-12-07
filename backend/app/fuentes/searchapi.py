@@ -164,12 +164,17 @@ def fuentes_momento(conn, config, asignatura_id, numero: int, contenidos: list[s
     return fuentes
 
 
+# El PDF del SGA escribe «Sin bibliografía básica registrada.» cuando la lista está vacía: no es una fuente.
+_SIN_BIBLIOGRAFIA = re.compile(r"\s*sin bibliograf[ií]a\b.{0,30}\bregistrada\W*", re.I)
+
+
 def bibliografia_silabo(silabo) -> list[dict]:
     """La bibliografía del sílabo con id B1…: la base de la guía, antes que la web."""
     b = silabo.bibliografia
     entradas = [("basica", t) for t in b.basica] + [("complementaria", t) for t in b.complementaria]
     return [{"id": f"B{k}", "tipo": tipo, "texto": " ".join(t.split())[:600]}
-            for k, (tipo, t) in enumerate(((x, t) for x, t in entradas if t.strip()), 1)]
+            for k, (tipo, t) in enumerate(((x, t) for x, t in entradas
+                                                if t.strip() and not _SIN_BIBLIOGRAFIA.fullmatch(t)), 1)]
 
 
 def texto_fuentes(fuentes: dict) -> str:
