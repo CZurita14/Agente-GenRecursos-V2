@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import threading
 import time
 
-from fastapi import HTTPException
+from app.errores import ErrorDominio
 import pytest
 from psycopg.types.json import Jsonb
 
@@ -42,8 +42,8 @@ def test_permiso_se_relee_despues_de_esperar(conn, nueva_conexion, silabo, cambi
                 try:
                     exigir_acceso(c, aid, "editor@uti.edu.ec", editar=editar)
                     return 200
-                except HTTPException as exc:
-                    return exc.status_code
+                except ErrorDominio as exc:
+                    return exc.codigo
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         with conn.transaction():

@@ -7,7 +7,7 @@ import threading
 
 import pytest
 from fastapi.testclient import TestClient
-from fastapi import HTTPException
+from app.errores import ErrorDominio
 
 from tests.acceso import dar_acceso, quitar_acceso
 from app.api.aplicacion import crear_app
@@ -253,8 +253,8 @@ def test_ediciones_concurrentes_no_se_sobrescriben(entorno, nueva_conexion, conn
         try:
             servicio.editar(aid, recurso["id"], "dueno@uti.edu.ec", 0, contenido)
             return 200
-        except HTTPException as exc:
-            return exc.status_code
+        except ErrorDominio as exc:
+            return exc.codigo
 
     servicio.conexion = conexion
     try:

@@ -6,6 +6,7 @@ import psycopg
 
 from app.auth.servicio import AuthError
 from app.control.limites import LimiteExcedido
+from app.errores import ErrorDominio
 from app.llm.cliente import ServidorNoDisponible
 
 
@@ -17,6 +18,11 @@ def registrar_errores(app: FastAPI) -> None:
     @app.exception_handler(AuthError)
     async def auth(request: Request, exc: AuthError):
         headers = {"Retry-After": str(exc.reintentar)} if exc.reintentar else {}
+        return JSONResponse({"detail": exc.mensaje}, status_code=exc.codigo, headers=headers)
+
+    @app.exception_handler(ErrorDominio)
+    async def dominio(request: Request, exc: ErrorDominio):
+        headers = {"Retry-After": str(exc.reintentar)} if exc.reintentar is not None else {}
         return JSONResponse({"detail": exc.mensaje}, status_code=exc.codigo, headers=headers)
 
     @app.exception_handler(psycopg.Error)

@@ -1,5 +1,5 @@
 """Encolado e historial privados. Ninguna llamada al modelo se realiza en HTTP."""
-from fastapi import HTTPException
+from app.errores import ErrorDominio
 from psycopg.types.json import Jsonb
 
 from app.cola.trabajos import Ambito, encolar
@@ -18,7 +18,7 @@ class ServicioChat:
 
     def enviar(self, aid, usuario, peticion_id, mensaje, recurso_id=None, revision=None, accion=None):
         if not mensaje.strip() or len(mensaje) > 2000 or ((recurso_id is None) != (revision is None)):
-            raise HTTPException(422, 'Pedido de ajustes no válido')
+            raise ErrorDominio(422, 'Pedido de ajustes no válido')
         with self.recursos._acceso(aid, usuario, editar=True) as (conn, a):
             # Serializa cuotas y deduplicación de este usuario incluso entre asignaturas.
             conn.execute('select pg_advisory_xact_lock(hashtextextended(%s, 4242))', (usuario,))
@@ -26,25 +26,25 @@ class ServicioChat:
                                   (aid, usuario, peticion_id)).fetchone()
             if previo:
                 if (previo['mensaje'], previo['recurso_id'], previo['revision'], previo['entrada_accion']) != (mensaje, recurso_id, revision, accion):
-                    raise HTTPException(409, 'Este identificador ya corresponde a otro pedido')
+                    raise ErrorDominio(409, 'Este identificador ya corresponde a otro pedido')
                 return publico(previo)
             if conn.execute("select count(*) n from chat_pedido p join trabajo t on t.id=p.trabajo_id "
                             "where p.usuario=%s and t.estado in ('en_cola','en_espera','generando','verificando','revisando')", (usuario,)).fetchone()['n'] >= 3:
-                raise HTTPException(429, 'Espera a que terminen tus ajustes pendientes', headers={'Retry-After': '30'})
+                raise ErrorDominio(429, 'Espera a que terminen tus ajustes pendientes', reintentar=30)
             if conn.execute("select count(*) n from chat_pedido where usuario=%s and creado > now()-interval '1 hour'", (usuario,)).fetchone()['n'] >= 30:
-                raise HTTPException(429, 'Límite de ajustes alcanzado', headers={'Retry-After': '60'})
+                raise ErrorDominio(429, 'Límite de ajustes alcanzado', reintentar=60)
             if recurso_id:
                 r = _recurso(conn, aid, recurso_id)
                 if r['revision'] != revision:
-                    raise HTTPException(409, 'El recurso cambió; recárgalo antes de ajustar')
+                    raise ErrorDominio(409, 'El recurso cambió; recárgalo antes de ajustar')
                 if r['herramienta'] in HERRAMIENTAS_SIN_IA:
-                    raise HTTPException(422, 'Esta herramienta reproduce el sílabo y no se ajusta con IA')
+                    raise ErrorDominio(422, 'Esta herramienta reproduce el sílabo y no se ajusta con IA')
                 _contexto(r, a)
                 tipo = 'asignatura' if r['ambito_id'] == 'asignatura' else ('clase' if '-S' in r['ambito_id'] else 'momento')
                 if motivo := _restriccion(SilaboUTI.model_validate(r['snapshot']['silabo']), tipo, r['ambito_id']):
-                    raise HTTPException(422, motivo)
+                    raise ErrorDominio(422, motivo)
                 if motivo := _restriccion(SilaboUTI.model_validate(a['silabo']), tipo, r['ambito_id']):
-                    raise HTTPException(422, motivo)
+                    raise ErrorDominio(422, motivo)
             fila = conn.execute('insert into chat_pedido (asignatura_id,usuario,peticion_id,mensaje,recurso_id,revision,accion,entrada_accion,silabo) '
                                 'values (%s,%s,%s,%s,%s,%s,%s,%s,%s) returning *',
                                 (aid, usuario, peticion_id, mensaje, recurso_id, revision, Jsonb(accion) if accion else None, Jsonb(accion) if accion else None,Jsonb(a['silabo']))).fetchone()
@@ -73,5 +73,5 @@ class ServicioChat:
             fila = conn.execute('select p.*,t.estado estado_trabajo from chat_pedido p join trabajo t on t.id=p.trabajo_id '
                                 'where p.id=%s and p.asignatura_id=%s and p.usuario=%s', (pedido,aid,usuario)).fetchone()
             if not fila:
-                raise HTTPException(404, 'Pedido inexistente')
+                raise ErrorDominio(404, 'Pedido inexistente')
             return self._estado(fila)

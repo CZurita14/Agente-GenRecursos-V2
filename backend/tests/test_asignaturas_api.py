@@ -3,7 +3,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from fastapi import HTTPException
+from app.errores import ErrorDominio
 
 from app.api.aplicacion import crear_app
 from app.auth.servicio import ServicioAuth
@@ -117,13 +117,13 @@ def test_guardia_de_escritura_deniega_lector_y_permiso_retirado(entorno, conn, d
             assert exigir_acceso(conn, aid, "dueno@uti.edu.ec", editar=True)[1] == "dueno"
             assert exigir_acceso(conn, aid, "editor@uti.edu.ec", editar=True)[1] == "editor"
         for correo in ("lector@uti.edu.ec", "otro@uti.edu.ec"):
-            with pytest.raises(HTTPException) as exc, conn.transaction():
+            with pytest.raises(ErrorDominio) as exc, conn.transaction():
                 exigir_acceso(conn, aid, correo, editar=True)
-            assert exc.value.status_code == 403
+            assert exc.value.codigo == 403
         dar_acceso(conn, aid, "editor@uti.edu.ec", "lector")
-        with pytest.raises(HTTPException) as exc, conn.transaction():
+        with pytest.raises(ErrorDominio) as exc, conn.transaction():
             exigir_acceso(conn, aid, "editor@uti.edu.ec", editar=True)
-        assert exc.value.status_code == 403
+        assert exc.value.codigo == 403
 
 
 def test_nueva_version_devuelve_solo_clases_afectadas(entorno, datos):

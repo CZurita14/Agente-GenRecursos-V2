@@ -2,7 +2,7 @@
 import re
 from contextlib import closing, contextmanager
 
-from fastapi import HTTPException
+from app.errores import ErrorDominio
 from psycopg.types.json import Jsonb
 
 from app.agentes.orquestador import SolicitudGeneracion, crear_trabajos
@@ -28,7 +28,7 @@ def _recurso(conn, aid, rid, *, editar=False):
                         "where r.id=%s and r.asignatura_id=%s" + (" for update of r" if editar else ""),
                         (rid, aid)).fetchone()
     if fila is None:
-        raise HTTPException(404, "Recurso inexistente en este Proyecto Formativo")
+        raise ErrorDominio(404, "Recurso inexistente en este Proyecto Formativo")
     return fila
 
 
@@ -37,11 +37,11 @@ def _contexto(recurso, asignatura):
     if datos is None:
         # El número de versión no garantiza igualdad de contenido. No sustituir
         # una instantánea ausente por el sílabo actual para validar una edición.
-        raise HTTPException(409, "El contexto original del recurso no está disponible")
+        raise ErrorDominio(409, "El contexto original del recurso no está disponible")
     try:
         return contexto_por_id(SilaboUTI.model_validate(datos), recurso["ambito_id"])
     except (ValueError, KeyError):
-        raise HTTPException(409, "El contexto original del recurso no está disponible") from None
+        raise ErrorDominio(409, "El contexto original del recurso no está disponible") from None
 
 
 def _restriccion(silabo: SilaboUTI, tipo: str, ambito_id: str | None) -> str | None:
@@ -88,7 +88,7 @@ def _detalle(recurso, asignatura):
         original = _contexto(recurso, asignatura)
         actual = contexto_por_id(SilaboUTI.model_validate(asignatura["silabo"]), recurso["ambito_id"])
         actualizado = actualizado or original.model_dump(exclude={"version_silabo"}) != actual.model_dump(exclude={"version_silabo"})
-    except (HTTPException, ValueError, KeyError):
+    except (ErrorDominio, ValueError, KeyError):
         actualizado = True
     resultado["silabo_actualizado"] = actualizado
     return resultado
@@ -148,7 +148,7 @@ class ServicioRecursos:
                 except KeyError:
                     contexto = None
                 if contexto is None:
-                    raise HTTPException(404, "Ámbito inexistente en este Proyecto Formativo")
+                    raise ErrorDominio(404, "Ámbito inexistente en este Proyecto Formativo")
             recomendaciones = self.perfiles[a["agente"]].herramientas_recomendadas.get(ambito, [])
             con_ia = [] if motivo else [h for h in WORKERS if h in DEFINICIONES and DEFINICIONES[h].ambito == ambito
                                         and h not in DEL_PLAN and (contexto is None or DEFINICIONES[h].requisitos(contexto) is None)]
@@ -169,7 +169,7 @@ class ServicioRecursos:
                 return self._generar_sin_ia(conn, aid, a, ambito, herramientas)
             motivo = _restriccion(SilaboUTI.model_validate(a["silabo"]), ambito.tipo, ambito.id)
             if motivo:
-                raise HTTPException(422, motivo)
+                raise ErrorDominio(422, motivo)
             # Pedir otra vez lo que ya está en curso no gasta GPU: se sigue el trabajo existente.
             activos = {} if instrucciones else {f["herramienta"]: f for f in conn.execute(
                 "select distinct on (herramienta) id,herramienta,estado from trabajo where asignatura_id=%s "
@@ -181,7 +181,7 @@ class ServicioRecursos:
                 ids = crear_trabajos(conn, SolicitudGeneracion(aid, ambito, nuevas, cantidad=cantidad,
                                      instrucciones=instrucciones, perfil_dificultad=perfil)) if nuevas else []
             except (ValueError, KeyError):
-                raise HTTPException(422, "Selección de generación no válida") from None
+                raise ErrorDominio(422, "Selección de generación no válida") from None
             creados = dict(zip(nuevas, ids))
             return {"trabajos": [{"id": str(activos[h]["id"]), "herramienta": h, "estado": activos[h]["estado"]}
                                  if h in activos else {"id": str(creados[h]), "herramienta": h, "estado": "en_cola"}
@@ -192,12 +192,12 @@ class ServicioRecursos:
         """Al instante y en la transacción del pedido: trabajo ya `listo` + recurso, sin cola ni modelo."""
         if len(set(herramientas)) != len(herramientas) or any(
                 HERRAMIENTAS_SIN_IA.get(h) != ambito.tipo for h in herramientas):
-            raise HTTPException(422, "Selección de generación no válida")
+            raise ErrorDominio(422, "Selección de generación no válida")
         silabo = SilaboUTI.model_validate(asignatura["silabo"])
         try:
             contenidos = [generar_sin_ia(h, silabo, ambito.id) for h in herramientas]
         except ValueError:
-            raise HTTPException(422, "El sílabo no tiene lo necesario para esta herramienta") from None
+            raise ErrorDominio(422, "El sílabo no tiene lo necesario para esta herramienta") from None
         parametros = {"silabo": asignatura["silabo"], "version_silabo": asignatura["version_silabo"]}
         evidencia = {"origen": "silabo", "sin_ia": True, "ambito": {"tipo": ambito.tipo, "id": ambito.id}}
         trabajos = []
@@ -220,14 +220,14 @@ class ServicioRecursos:
         with self._acceso(aid, correo, editar=docente) as (conn, _):
             r = _recurso(conn, aid, rid)
             if r["validado_por"] is None:
-                raise HTTPException(409, "Valida el recurso antes de descargarlo")
+                raise ErrorDominio(409, "Valida el recurso antes de descargarlo")
             contexto = _contexto(r, None)
             if formato not in ("html", "pdf", "docx", "pptx"):
-                raise HTTPException(422, "Formato no soportado")
+                raise ErrorDominio(422, "Formato no soportado")
             if formato == "pptx" and (r["herramienta"] != "presentacion" or docente):
-                raise HTTPException(422, "Solo la presentación se descarga en PowerPoint")
+                raise ErrorDominio(422, "Solo la presentación se descarga en PowerPoint")
             if docente and (formato == "html" or r["herramienta"] not in CON_RESPUESTAS):
-                raise HTTPException(422, "Esta versión no está disponible")
+                raise ErrorDominio(422, "Esta versión no está disponible")
             nombre = nombre_archivo(r["herramienta"], r["ambito_id"], contexto.asignatura, formato, docente)
             imagenes = {}
             if formato == "pptx":
@@ -245,7 +245,7 @@ class ServicioRecursos:
         try:
             return nombre, exportar_documento(r, contexto, formato, docente)
         except FormulaInvalida:
-            raise HTTPException(422, "No se pudo representar una fórmula. Revisa su notación antes de exportar.") from None
+            raise ErrorDominio(422, "No se pudo representar una fórmula. Revisa su notación antes de exportar.") from None
 
     def imagen(self, aid, rid, correo, hash_):
         """Imagen de una diapositiva: solo si este recurso la referencia y el docente tiene acceso."""
@@ -254,7 +254,7 @@ class ServicioRecursos:
             r = _recurso(conn, aid, rid)
             leida = leer(conn, hash_) if hash_ in hashes(r["contenido"]) else None
         if leida is None:
-            raise HTTPException(404, "Imagen inexistente en este recurso")
+            raise ErrorDominio(404, "Imagen inexistente en este recurso")
         return leida
 
     def validar(self, aid, rid, correo, revision):
@@ -262,7 +262,7 @@ class ServicioRecursos:
         with self._acceso(aid, correo, editar=True) as (conn, a):
             r = _recurso(conn, aid, rid, editar=True)
             if r["revision"] != revision:
-                raise HTTPException(409, "El recurso cambió; recárguelo antes de validar")
+                raise ErrorDominio(409, "El recurso cambió; recárguelo antes de validar")
             conn.execute("update recurso set validado_por=%s,validado_en=clock_timestamp() "
                          "where id=%s and asignatura_id=%s", (correo, rid, aid))
             return _detalle(_recurso(conn, aid, rid), a)
@@ -300,14 +300,14 @@ class ServicioRecursos:
             r = _recurso(conn, aid, rid, editar=True)
             if r["herramienta"] in HERRAMIENTAS_SIN_IA:
                 # Reproducen el sílabo: se cambian subiendo una versión nueva del sílabo.
-                raise HTTPException(422, "Esta herramienta reproduce el sílabo y no se edita")
+                raise ErrorDominio(422, "Esta herramienta reproduce el sílabo y no se edita")
             if r["revision"] != revision:
-                raise HTTPException(409, "El recurso cambió; recárguelo antes de editar")
+                raise ErrorDominio(409, "El recurso cambió; recárguelo antes de editar")
             try:
                 canonico, verificaciones = validar_contenido(r["herramienta"], contenido, r["contenido"],
                                                             _contexto(r, a), aid)
             except EdicionInvalida:
-                raise HTTPException(422, "El contenido editado no es válido") from None
+                raise ErrorDominio(422, "El contenido editado no es válido") from None
             if canonico == r["contenido"]:
                 # Guardar sin cambios no crea historia ni invalida la revisión original.
                 return _detalle(r, a)

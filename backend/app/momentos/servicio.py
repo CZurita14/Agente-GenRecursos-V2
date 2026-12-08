@@ -12,7 +12,7 @@ import re
 import unicodedata
 import zipfile
 
-from fastapi import HTTPException
+from app.errores import ErrorDominio
 from psycopg.types.json import Jsonb
 
 from app.agentes.verificador import PALABRAS_POR_PAGINA, palabras_guia
@@ -222,7 +222,7 @@ class ServicioMomentos:
         plan = self.plan_evaluacion(aid, correo)
         numeros = [b["numero"] for b in plan["bloques"]] or [1]
         if bloque not in numeros:
-            raise HTTPException(404, "Bloque inexistente en el plan de este Proyecto Formativo")
+            raise ErrorDominio(404, "Bloque inexistente en el plan de este Proyecto Formativo")
         nombre = next((b["nombre"] for b in plan["bloques"] if b["numero"] == bloque), "Todo el periodo")
         actividades = [a for a in plan["actividades"] if a["evaluable"]
                        and (a["bloque"] == bloque or not plan["bloques"])]
@@ -267,7 +267,7 @@ class ServicioMomentos:
             candado.autocommit = True
             if not candado.execute("select pg_try_advisory_lock(hashtextextended(%s, 0)) as ok",
                                    (f"lote:{aid}",)).fetchone()["ok"]:
-                raise HTTPException(409, "Ya se está preparando un parcial de este Proyecto Formativo; espera un momento.")
+                raise ErrorDominio(409, "Ya se está preparando un parcial de este Proyecto Formativo; espera un momento.")
             try:
                 lote = self.lote_parcial(aid, correo, bloque, momento)
                 grupos: dict[tuple, list[str]] = {}
@@ -296,12 +296,12 @@ class ServicioMomentos:
                 silabo = SilaboUTI.model_validate(a["silabo"])
                 actividades, estado_ia = plan_actividades(conn, aid, silabo)
                 if estado_ia in ("pendiente", "en_curso"):
-                    raise HTTPException(409, "Espera a que termine la clasificación con IA antes de confirmar los pesos.")
+                    raise ErrorDominio(409, "Espera a que termine la clasificación con IA antes de confirmar los pesos.")
                 norma = norma_de(silabo.proyecto_formativo.modalidad)
                 bloques = bloques_de(silabo, norma, [x.sesion for x in actividades if x.tipo == "prueba_sumativa"])
                 pesos = {k: round(float(v), 2) for k, v in pesos.items()}
                 if errores := validar_ajustes(actividades, norma, bloques, pesos):
-                    raise HTTPException(422, " ".join(errores))
+                    raise ErrorDominio(422, " ".join(errores))
                 guardar_pesos(conn, aid, huella(silabo), pesos, correo)
         return self.plan_evaluacion(aid, correo)
 
@@ -319,7 +319,7 @@ class ServicioMomentos:
         try:
             limpio, controles = validar_contexto(texto)
         except ContextoInvalido as e:
-            raise HTTPException(422, "El contexto no pasó la validación: " + " ".join(e.motivos)) from None
+            raise ErrorDominio(422, "El contexto no pasó la validación: " + " ".join(e.motivos)) from None
         with closing(self.conexion()) as conn:
             conn.autocommit = True
             with conn.transaction():
@@ -327,11 +327,11 @@ class ServicioMomentos:
                 a, _ = exigir_acceso(conn, aid, correo, editar=True)
                 silabo = SilaboUTI.model_validate(a["silabo"])
                 if not any(m.numero == numero for m in silabo.momentos):
-                    raise HTTPException(404, "Momento inexistente en este Proyecto Formativo")
+                    raise ErrorDominio(404, "Momento inexistente en este Proyecto Formativo")
                 actual = conn.execute("select texto,revision from momento_contexto where asignatura_id=%s and "
                                       "momento=%s for update", (aid, numero)).fetchone()
                 if (actual["revision"] if actual else 0) != revision:
-                    raise HTTPException(409, "El contexto cambió; recárguelo antes de guardar")
+                    raise ErrorDominio(409, "El contexto cambió; recárguelo antes de guardar")
                 if actual is not None and actual["texto"] == limpio:
                     return self._uno(conn, aid, a, numero)
                 nueva = revision + 1
@@ -380,11 +380,11 @@ class ServicioMomentos:
         if momento is not None:
             momentos = [m for m in momentos if m["numero"] == momento]
             if not momentos:
-                raise HTTPException(404, "Momento inexistente en este Proyecto Formativo")
+                raise ErrorDominio(404, "Momento inexistente en este Proyecto Formativo")
             filas = [f for f in filas if numero_momento(f["ambito_id"]) == momento]
             raiz = f"{raiz}_momento_{momento}"
         if not filas:
-            raise HTTPException(409, "No hay herramientas validadas para descargar"
+            raise ErrorDominio(409, "No hay herramientas validadas para descargar"
                                 + (f" en el momento {momento}" if momento is not None else ""))
         titulos = {m["numero"]: m for m in momentos}
         buffer, fallidos = io.BytesIO(), []
@@ -404,7 +404,7 @@ class ServicioMomentos:
                 for formato, version in versiones:
                     try:
                         nombre, contenido = self.recursos.exportar(aid, f["id"], correo, formato, version)
-                    except HTTPException:
+                    except ErrorDominio:
                         fallidos.append(f"{NOMBRES.get(f['herramienta'], f['herramienta'])} ({f['ambito_id']})")
                         continue
                     sub = "/Respuestas del docente" if version == "docente" else ""

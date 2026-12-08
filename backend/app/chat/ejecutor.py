@@ -1,5 +1,5 @@
 """Despacho de pedidos privados con fencing y publicación atómica de ajustes."""
-from fastapi import HTTPException
+from app.errores import ErrorDominio
 from psycopg.types.json import Jsonb
 
 from app.agentes.coordinador import LeasePerdido, _ClienteConLease
@@ -18,13 +18,13 @@ def _seleccion(conn, p):
     if p['recurso_id']:
         r = _recurso(conn, p['asignatura_id'], p['recurso_id'], editar=True)
         if r['revision'] != p['revision']:
-            raise HTTPException(409, 'El recurso cambió durante el ajuste. No se sobrescribieron los cambios.')
+            raise ErrorDominio(409, 'El recurso cambió durante el ajuste. No se sobrescribieron los cambios.')
         if r['herramienta'] in HERRAMIENTAS_SIN_IA:
-            raise HTTPException(422, 'Esta herramienta reproduce el sílabo')
+            raise ErrorDominio(422, 'Esta herramienta reproduce el sílabo')
         tipo = 'asignatura' if r['ambito_id']=='asignatura' else ('clase' if '-S' in r['ambito_id'] else 'momento')
         for datos in (a['silabo'], r['snapshot']['silabo']):
             if _restriccion(SilaboUTI.model_validate(datos), tipo, r['ambito_id']):
-                raise HTTPException(422, 'La política de IA no permite este ajuste')
+                raise ErrorDominio(422, 'La política de IA no permite este ajuste')
     return a, r
 
 
@@ -104,7 +104,7 @@ def procesar_chat(conn, trabajo, cliente, perfiles, worker_id, lease_s):
                 cercar()
                 actual, _ = _seleccion(conn, p)
                 if actual['silabo'] != version:
-                    raise HTTPException(409, 'El sílabo cambió; vuelve a enviar tu pedido')
+                    raise ErrorDominio(409, 'El sílabo cambió; vuelve a enviar tu pedido')
                 ambito = Ambito(**datos['ambito'])
                 hs = datos['herramientas']
                 if any(h in HERRAMIENTAS_SIN_IA for h in hs):
@@ -112,18 +112,18 @@ def procesar_chat(conn, trabajo, cliente, perfiles, worker_id, lease_s):
                     ids = [x['id'] for x in salida['trabajos']]
                 else:
                     if _restriccion(SilaboUTI.model_validate(actual['silabo']), ambito.tipo, ambito.id):
-                        raise HTTPException(422, 'La política de IA no permite la generación solicitada')
+                        raise ErrorDominio(422, 'La política de IA no permite la generación solicitada')
                     ids = [str(x) for x in crear_trabajos(conn, SolicitudGeneracion(trabajo.asignatura_id, ambito, hs,
                            cantidad=datos['cantidad'], instrucciones=datos['instrucciones']))]
                 cerrar('completado', 'Se crearon los trabajos solicitados; revisa su avance.', trabajos=ids)
             return
         if not r or str(datos['recurso_id']) != str(p['recurso_id']):
-            raise HTTPException(422, 'Selecciona el recurso que deseas ajustar')
+            raise ErrorDominio(422, 'Selecciona el recurso que deseas ajustar')
         if len(datos['items']) != len(set(datos['items'])):
-            raise HTTPException(422, 'Selección de preguntas duplicada')
+            raise ErrorDominio(422, 'Selección de preguntas duplicada')
         permitidas = set(rutas_editables(r)) if not isinstance(r['contenido'], list) else set()
         if (not datos['items'] and not datos['rutas']) or any(tuple(x) not in permitidas for x in datos['rutas']):
-            raise HTTPException(422, 'Selecciona preguntas o textos editables del recurso')
+            raise ErrorDominio(422, 'Selecciona preguntas o textos editables del recurso')
         contenido, verificaciones, revision_ia = regenerar(cliente, recurso=r, contexto=_contexto(r,a),
                        perfil=perfiles[trabajo.agente], accion=datos, trabajo_id=trabajo.id, asignatura_id=trabajo.asignatura_id)
         with conn.transaction():
@@ -145,8 +145,8 @@ def procesar_chat(conn, trabajo, cliente, perfiles, worker_id, lease_s):
                          'verificacion_edicion=%s,actualizado=clock_timestamp() where id=%s and asignatura_id=%s',
                          (Jsonb(contenido),revision,Jsonb(alertas),actual['id'],trabajo.asignatura_id))
             cerrar('completado', 'Ajuste guardado. Revisa las alertas y vuelve a validar el recurso.', revision=revision)
-    except HTTPException as error:
+    except ErrorDominio as error:
         with conn.transaction():
             cercar()
-            cerrar('conflicto' if error.status_code==409 else 'error',
-                   str(error.detail) if error.status_code in (409,422) else 'El permiso de edición ya no está disponible.')
+            cerrar('conflicto' if error.codigo==409 else 'error',
+                   error.mensaje if error.codigo in (409,422) else 'El permiso de edición ya no está disponible.')

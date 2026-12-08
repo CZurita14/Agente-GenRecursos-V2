@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 import pytest
-from fastapi import HTTPException
+from app.errores import ErrorDominio
 
 from app.agentes.facultades import cargar_catalogo, cargar_perfiles
 from app.asignaturas.servicio import ServicioAsignaturas, exigir_acceso
@@ -111,9 +111,9 @@ def test_materia_retirada(conn, servicio, base):
     aid = conn.execute("select id from asignatura where codigo_pf=%s", (PF_B,)).fetchone()["id"]
     sync(conn, servicio, Envoltorio(base, quita={"90003"}))
     assert {f["id_sga"] for f in filas(conn)} == {"90001", "90002"}
-    with pytest.raises(HTTPException) as exc, conn.transaction():
+    with pytest.raises(ErrorDominio) as exc, conn.transaction():
         exigir_acceso(conn, aid, CORREO)
-    assert exc.value.status_code == 404
+    assert exc.value.codigo == 404
     assert [x["codigo_pf"] for x in servicio.listar(CORREO)] == [PF_A]
     # La asignatura (y con ella sus recursos) sigue en la base de datos.
     assert conn.execute("select count(*) n from asignatura where id=%s", (aid,)).fetchone()["n"] == 1

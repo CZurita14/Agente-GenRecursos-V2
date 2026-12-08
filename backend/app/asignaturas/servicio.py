@@ -1,7 +1,7 @@
 """Permisos por UUID de asignatura, comprobados dentro de la transacción."""
 from contextlib import closing
 
-from fastapi import HTTPException
+from app.errores import ErrorDominio
 
 from app.agentes.orquestador import crear_asignatura
 from app.silabo.menu import clases_cambiadas, construir_menu
@@ -15,14 +15,14 @@ def exigir_acceso(conn, aid, correo, *, editar=False):
     """
     fila = conn.execute("select * from asignatura where id=%s for share", (aid,)).fetchone()
     if fila is None or not fila["activa_sga"]:
-        raise HTTPException(404, "Proyecto Formativo inexistente")
+        raise ErrorDominio(404, "Proyecto Formativo inexistente")
     # Nueva sentencia, nueva instantánea READ COMMITTED DESPUÉS de obtener el lock.
     # Un JOIN en la sentencia anterior podía conservar un permiso ya revocado.
     permiso = conn.execute("select rol from asignatura_acceso where asignatura_id=%s and correo=%s",
                            (aid, correo)).fetchone()
     rol = "dueno" if fila["dueno"] == correo else (permiso["rol"] if permiso else None)
     if rol is None or (editar and rol == "lector"):
-        raise HTTPException(403, "Sin permiso sobre el Proyecto Formativo")
+        raise ErrorDominio(403, "Sin permiso sobre el Proyecto Formativo")
     return fila, rol
 
 
