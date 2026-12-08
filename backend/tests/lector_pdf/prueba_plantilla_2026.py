@@ -10,8 +10,8 @@ from ciencia_datos.lector_pdf.momentos import leer_momentos
 from ciencia_datos.lector_pdf.plantilla_2026 import leer_apartados_2026
 from ciencia_datos.lector_pdf.presentacion import leer_cabecera
 from app.sga import contrato_v2
-from tests.lector_pdf.test_momentos import ENCABEZADO, INICIO, _cabecera, _cierre
-from tests.lector_pdf.test_presentacion import PORTADA, TABLAS_II, TABLAS_III
+from tests.lector_pdf.prueba_momentos import ENCABEZADO, INICIO, _cabecera, _cierre
+from tests.lector_pdf.prueba_presentacion import PORTADA, TABLAS_II, TABLAS_III
 
 REQUISITOS = [[["Proyectos formativos previos requeridos (prerrequisitos)"], ["Ninguno"],
                ["Proyectos formativos que se deben cursar paralelamente (correquisitos)"],

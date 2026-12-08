@@ -17,8 +17,8 @@ from app.momentos.contexto import ContextoInvalido, armar_material, resumen_guia
 from app.momentos.servicio import _ruta_zip, _titulo_corto, slug
 from app.momentos.trazabilidad import fase, numero_momento
 from app.silabo.contexto import contexto_momento
-from tests.test_generacion_api import HEADERS, entorno, generar  # noqa: F401
-from tests.test_workers_momento import PERFIL, _revisor
+from tests.prueba_generacion_api import HEADERS, entorno, generar  # noqa: F401
+from tests.prueba_workers_momento import PERFIL, _revisor
 
 CONTEXTO = ("En este momento los estudiantes trabajan con datos de una cooperativa ficticia de la zona y "
             "deben relacionar la teoría con su práctica de laboratorio.")

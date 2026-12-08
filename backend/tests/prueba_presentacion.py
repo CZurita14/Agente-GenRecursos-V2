@@ -46,7 +46,7 @@ CON_IA = {
 def _muestras_v3_6():
     """Herramientas del plan de evaluación (V3-6), con las mismas muestras que sus pruebas."""
     from types import SimpleNamespace
-    from tests.test_herramientas_evaluacion import NUEVAS, _salida
+    from tests.prueba_herramientas_evaluacion import NUEVAS, _salida
     from app.agentes.workers.definiciones import DEFINICIONES
     ctx = SimpleNamespace(ra=[SimpleNamespace(id="RA2")], rubrica=[SimpleNamespace(indicador="Indicador 1")],
                           contenidos=["Contenido 1"])

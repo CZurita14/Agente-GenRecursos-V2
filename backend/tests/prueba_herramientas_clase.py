@@ -101,7 +101,7 @@ def test_trabajo_completo_con_coordinador(herramienta, conn, silabo):
     from app.agentes.facultades import cargar_perfiles
     from app.agentes.mensajes import Encargo
     from app.cola.trabajos import Ambito, encolar, tomar_siguiente
-    from tests.test_coordinador import RAIZ
+    from tests.prueba_coordinador import RAIZ
 
     ctx = contexto_clase(silabo, "M2-S1")
 

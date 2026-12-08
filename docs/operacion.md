@@ -103,4 +103,4 @@ Supervisar disco/volumen y espacio para temporales y respaldos, salud de servici
 
 Rotar secretos y credenciales con ventana coordinada. Cambiar `AUTH_SECRETO` exige recrear API y worker y prever que no haya ingresos en curso; la caducidad/revocación de sesiones debe seguir el mecanismo de autenticación vigente, sin asumir que cambiar este secreto las revoca automáticamente. Cambiar `POSTGRES_PASSWORD` en el archivo no cambia el rol en un volumen ya inicializado: rotar primero de forma coordinada la credencial real y recrear consumidores. Si TI rota la cuenta de servicio del SGA (si el adaptador real la usa), coordinar el cambio con la ventana. Aplicar retención/purga de auditoría según política; no borrar historial académico sin una política aprobada.
 
-Las pruebas unitarias `backend/tests/test_operar_infra.py` sustituyen subprocess y no requieren Docker ni BD. La integración real y la puesta en marcha institucional se verifican por separado.
+Las pruebas unitarias `backend/tests/prueba_operar_infra.py` sustituyen subprocess y no requieren Docker ni BD. La integración real y la puesta en marcha institucional se verifican por separado.

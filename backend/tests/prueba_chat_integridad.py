@@ -5,8 +5,8 @@ import pytest
 
 from app.chat.ajustes import regenerar
 from app.llm.cliente import Respuesta
-from tests.test_chat_ajustes import entorno, _ficha, _accion
-from tests.test_chat_interprete import llamar, cliente_para, AJUSTE
+from tests.prueba_chat_ajustes import entorno, _ficha, _accion
+from tests.prueba_chat_interprete import llamar, cliente_para, AJUSTE
 
 
 def test_regeneracion_sanea_worker_y_revisor_sin_alterar_original(entorno):

@@ -47,7 +47,7 @@ def test_la_etapa_de_pruebas_no_pide_lo_que_no_esta_en_la_imagen():
     backend = (RAIZ/'infra/Dockerfile.backend').read_text(encoding='utf-8')
     assert 'COPY backend/ciencia_datos' not in backend
     pruebas = backend.split(' AS pruebas', 1)[1]
-    assert 'rm -f /app/backend/tests/test_cd_' in pruebas
+    assert 'rm -f /app/backend/tests/prueba_cd_' in pruebas
     assert '"-m", "not servidor and not modelo"' in pruebas
 
 

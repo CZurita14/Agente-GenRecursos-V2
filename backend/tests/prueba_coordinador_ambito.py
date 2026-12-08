@@ -9,7 +9,7 @@ from app.agentes.mensajes import Encargo, EntregaLote
 from app.agentes.workers.definiciones import DEFINICIONES, Definicion
 from app.cola.trabajos import Ambito, encolar, tomar_siguiente
 from app.silabo.contexto import contexto_momento
-from tests.test_coordinador import RAIZ, cliente_revisor
+from tests.prueba_coordinador import RAIZ, cliente_revisor
 
 
 class _Repaso(BaseModel):

@@ -17,8 +17,8 @@ from app.fuentes.searchapi import bibliografia_silabo, buscar, consultas, fuente
 from app.llm.cliente import ClienteSimulado
 from app.recursos.validacion import validar_contenido
 from app.silabo.contexto import contexto_momento
-from tests.test_momentos import _seccion
-from tests.test_workers_momento import PERFIL, _revisor
+from tests.prueba_momentos import _seccion
+from tests.prueba_workers_momento import PERFIL, _revisor
 
 RESULTADOS = {"organic_results": [
     {"title": "Probabilidad y estadística para ingenieros", "link": "https://books.example.org/walpole",

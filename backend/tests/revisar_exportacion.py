@@ -10,7 +10,7 @@ from app.exportar.documento import exportar_documento
 from app.herramientas.sin_ia import generar_sin_ia
 from app.silabo.contexto import contexto_clase, contexto_por_id
 from app.silabo.modelo import SilaboUTI
-from tests.test_exportar_html import _item, _recurso
+from tests.prueba_exportar_html import _item, _recurso
 
 
 def main():

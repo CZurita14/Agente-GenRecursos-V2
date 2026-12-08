@@ -1,6 +1,6 @@
 """P6b T1: el docente valida el recurso; una edición posterior anula la validación."""
 from tests.acceso import dar_acceso
-from tests.test_generacion_api import HEADERS, entorno, guardar  # noqa: F401
+from tests.prueba_generacion_api import HEADERS, entorno, guardar  # noqa: F401
 
 
 def _validar(c, aid, recurso, revision=None):

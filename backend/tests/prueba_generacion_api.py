@@ -15,8 +15,8 @@ from app.auth.servicio import ServicioAuth
 from app.config import Ajustes
 from app.agentes.orquestador import procesar_uno
 from app.agentes.workers import WORKERS
-from tests.test_coordinador import WorkerPrueba, cliente_revisor
-from tests.test_asignaturas_concurrencia import esperar_locks
+from tests.prueba_coordinador import WorkerPrueba, cliente_revisor
+from tests.prueba_asignaturas_concurrencia import esperar_locks
 
 ORIGEN = "https://materiales.example"
 HEADERS = {"Origin": ORIGEN}

@@ -10,7 +10,7 @@ from app.auth.servicio import ServicioAuth
 from app.config import Ajustes
 from app.sga.simulado import ProveedorSimulado
 from app.sga.sincronizar import sincronizar
-from tests.test_sga_sincronizar import CLAVE, Envoltorio
+from tests.prueba_sga_sincronizar import CLAVE, Envoltorio
 
 ORIGEN = "https://materiales.example"
 SGA = Path(__file__).parent / "fixtures" / "sga"

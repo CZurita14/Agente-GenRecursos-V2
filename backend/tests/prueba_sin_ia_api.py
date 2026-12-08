@@ -1,7 +1,7 @@
 """P3a por HTTP: herramientas sin IA generadas al instante, sin cola ni modelo."""
 from app.silabo.modelo import SilaboUTI
 from tests.acceso import dar_acceso
-from tests.test_generacion_api import HEADERS, entorno, generar, guardar  # noqa: F401
+from tests.prueba_generacion_api import HEADERS, entorno, generar, guardar  # noqa: F401
 
 
 def _sin_ia(c, aid, herramientas, tipo, ambito_id):

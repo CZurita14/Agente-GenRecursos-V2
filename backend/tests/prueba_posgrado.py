@@ -14,7 +14,7 @@ from app.llm.prompts import AVISO_POSGRADO, Sello, construir_prompt
 from app.silabo.contexto import contexto_clase
 from app.silabo.modelo import SilaboUTI
 from app.silabo.nivel import es_posgrado
-from tests.test_evaluacion_servicio import _asignatura, _ids
+from tests.prueba_evaluacion_servicio import _asignatura, _ids
 
 
 @pytest.fixture

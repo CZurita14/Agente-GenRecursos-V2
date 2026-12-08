@@ -155,7 +155,7 @@ distintas. Mientras no se alcance, cuestionarios y simulacros se publican como
 
 ## 6. Humo del núcleo con Qwen real (2026-10-27)
 
-Prueba `backend/tests/test_humo_servidor.py` (cuestionario de 4 ítems de M3-S4 y
+Prueba `backend/tests/prueba_humo_servidor.py` (cuestionario de 4 ítems de M3-S4 y
 ficha de M2-S1, Qwen3-8B-AWQ, ~12 min por corrida, ninguna llamada sobre
 8 192 tokens). Las trazas completas, sin prompts ni razonamiento, están en
 `pruebas/resultados/20261027-humo-p1*.json`.
@@ -190,7 +190,7 @@ con las mejoras de §5 (en pausa hasta la plantilla académica).
 
 ## 7. Humo de herramientas de momento y asignatura (P3b, 2026-10-27)
 
-Prueba `test_humo_momento` en `backend/tests/test_humo_servidor.py`, con Qwen3-8B-AWQ
+Prueba `test_humo_momento` en `backend/tests/prueba_humo_servidor.py`, con Qwen3-8B-AWQ
 real y la fixture de Datos. Traza en `pruebas/resultados/20261027-humo-p3b-momento.json`.
 
 | Herramienta | Ámbito | Estado | Revisor de integridad | Verificador |

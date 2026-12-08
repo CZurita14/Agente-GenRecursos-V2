@@ -34,7 +34,7 @@ from app.herramientas.imagenes import Imagen, guardar as guardar_imagen
 from app.momentos.servicio import ServicioMomentos
 from app.recursos.servicio import ServicioRecursos
 from app.sga.simulado import ProveedorSimulado
-from tests.test_coordinador import WorkerPrueba, cliente_revisor
+from tests.prueba_coordinador import WorkerPrueba, cliente_revisor
 
 SGA = Path(__file__).resolve().parent.parent / "fixtures" / "sga"
 SECRETO = "s" * 48

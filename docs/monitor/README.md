@@ -8,7 +8,7 @@ El Generador implementa la API **UTI v1** (contrato `monitor-api-v1.json`, versi
 | `GET /v1/health` | `ready`, `degraded` (más de la mitad de al menos 3 llamadas a la IA fallaron en 15 minutos) o `not_ready` (sin base de datos), con `cpuPercent`, `memoryMb` y `errorRate` cuando se conocen |
 | `GET /v1/events` | Actividad paginada por cursor: inicio del servicio, recursos solicitados, generados, con observaciones o fallidos, chat de ajustes y sílabos importados, inválidos o no disponibles |
 
-Código: `backend/app/api/monitor_uti.py`; pruebas: `backend/tests/test_monitor_uti.py`.
+Código: `backend/app/api/monitor_uti.py`; pruebas: `backend/tests/prueba_monitor_uti.py`.
 
 ## Acceso
 

@@ -43,7 +43,7 @@ El servidor invalida sesiones tras 8 horas sin actividad y siempre a los 7 días
 ## Verificación
 
 ```powershell
-../.venv/Scripts/python.exe -m pytest tests/test_auth.py tests/test_sga_proveedor.py tests/test_sga_sincronizar.py tests/test_materias_api.py tests/test_api.py -q
+../.venv/Scripts/python.exe -m pytest tests/prueba_auth.py tests/prueba_sga_proveedor.py tests/prueba_sga_sincronizar.py tests/prueba_materias_api.py tests/prueba_api.py -q
 ../.venv/Scripts/python.exe -m pytest -m "not servidor and not modelo" -q
 ```
 
@@ -59,7 +59,7 @@ Aplicar también las migraciones `005_asignatura_acceso.sql`, `009_sga.sql` (`ma
 Cada sílabo pasa por el traductor de lista blanca y por la validación de esquema y de las 7 reglas de integridad ([api-silabo/README.md](api-silabo/README.md)). Si su `version` no cambió respecto de la guardada, la materia queda `sin_cambios`; si cambió, se reemplaza la versión conservando el UUID y se informan las clases cuyo contexto cambió (cambiar solo el número de versión no marca clases). Los trabajos existentes conservan su instantánea del sílabo y los recursos previos mantienen su versión. Cada materia se procesa en su propia transacción: una falla no deshace las demás. Los mensajes de fallo nombran rutas de campo, nunca valores del sílabo.
 
 ```powershell
-../.venv/Scripts/python.exe -m pytest tests/test_asignaturas_api.py tests/test_asignaturas_concurrencia.py tests/test_sga_sincronizar.py tests/test_equivalencia_v1.py -q
+../.venv/Scripts/python.exe -m pytest tests/prueba_asignaturas_api.py tests/prueba_asignaturas_concurrencia.py tests/prueba_sga_sincronizar.py tests/prueba_equivalencia_v1.py -q
 ```
 
 ## Generación y recursos (A4)
@@ -88,7 +88,7 @@ El trabajo conserva su estado de cierre original; los campos `recurso_estado` y 
 El cuerpo JSON tiene máximo 1 MiB y recepción de 30 s, antes de su decodificación. Las preguntas editadas tienen 25–1000 caracteres para acotar la comparación de duplicados; la validación no compara textos gigantes. El historial operativo tiene `uso_mejora=false`: no alimenta automáticamente reglas ni entrenamiento.
 
 ```powershell
-../.venv/Scripts/python.exe -m pytest tests/test_generacion_api.py tests/test_edicion_validacion.py tests/test_cuerpo_json.py -q
+../.venv/Scripts/python.exe -m pytest tests/prueba_generacion_api.py tests/prueba_edicion_validacion.py tests/prueba_cuerpo_json.py -q
 ```
 
 ## Cuotas, acceso administrativo y privacidad (A5)
@@ -135,7 +135,7 @@ No se ejecuta automáticamente al iniciar. TI debe programarlo y supervisarlo en
 `GET /privacidad`, con sesión, devuelve únicamente una vista del [borrador técnico](privacidad-borrador.md), con `estado=borrador`. La institución debe completar responsable, base aplicable, canales y conservación del material académico antes de aprobarlo. P6 deberá presentar el texto institucional aprobado antes del ingreso; esta ruta no representa aceptación ni amplía las rutas API públicas.
 
 ```powershell
-../.venv/Scripts/python.exe -m pytest tests/test_control_api.py tests/test_control_identidad.py tests/test_limites.py tests/test_mantenimiento_control.py -q
+../.venv/Scripts/python.exe -m pytest tests/prueba_control_api.py tests/prueba_control_identidad.py tests/prueba_limites.py tests/prueba_mantenimiento_control.py -q
 ```
 
 P4 queda implementado; siguen pendientes el SGA real (B-SGA1), administradores institucionales, aprobación del aviso, y despliegue P7 con HTTPS, proxy y mantenimiento. Las migraciones de desarrollo se prueban en esquemas temporales: aplicar explícitamente a la BD de aplicación al preparar el entorno.

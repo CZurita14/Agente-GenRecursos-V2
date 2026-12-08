@@ -6,9 +6,9 @@ import pytest
 from app.agentes.orquestador import procesar_uno
 from app.llm.cliente import ClienteSimulado
 from app.silabo.modelo import SilaboUTI
-from tests.test_coordinador import WorkerPrueba
-from tests.test_generacion_api import HEADERS, entorno, generar, guardar  # noqa: F401
-from tests.test_workers_momento import _respuestas, _revisor
+from tests.prueba_coordinador import WorkerPrueba
+from tests.prueba_generacion_api import HEADERS, entorno, generar, guardar  # noqa: F401
+from tests.prueba_workers_momento import _respuestas, _revisor
 
 RESTRICTIVA = "La evaluación individual se desarrolla sin asistencia de IA."
 
@@ -30,7 +30,7 @@ def test_generar_simulacro_encola(entorno, conn, monkeypatch):
     monkeypatch.setitem(WORKERS, "simulacro", WorkerPrueba("simulacro"))
     r = _momento(d, aid, ["simulacro"])
     assert r.status_code == 202 and r.json()["trabajos"][0]["estado"] == "en_cola"
-    from tests.test_coordinador import cliente_revisor
+    from tests.prueba_coordinador import cliente_revisor
     assert procesar_uno(conn, cliente_revisor(), app.state.perfiles, "w", 360)
     recurso = d.get(f"/asignaturas/{aid}/recursos").json()[0]
     assert (recurso["herramienta"], recurso["ambito_id"], recurso["estado"]) == ("simulacro", "M3", "listo")

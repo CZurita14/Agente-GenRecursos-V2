@@ -15,7 +15,7 @@ from app.cola.trabajos import Ambito, encolar, tomar_siguiente
 from app.herramientas.esquemas import EstudioCaso, GuiaEvidencia, RepasoMomento
 from app.llm.cliente import ClienteSimulado
 from app.silabo.contexto import contexto_momento
-from tests.test_coordinador import RAIZ
+from tests.prueba_coordinador import RAIZ
 
 PERFIL = cargar_perfiles(RAIZ / "agentes")["ingenierias"]
 LARGO = "Una distribuidora ficticia registra los tiempos de entrega de sus pedidos durante seis semanas. " * 4

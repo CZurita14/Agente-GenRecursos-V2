@@ -5,8 +5,8 @@ import pytest
 
 from app.agentes.orquestador import procesar_uno
 from tests.acceso import dar_acceso, quitar_acceso
-from tests.test_generacion_api import HEADERS, entorno
-from tests.test_coordinador import cliente_revisor
+from tests.prueba_generacion_api import HEADERS, entorno
+from tests.prueba_coordinador import cliente_revisor
 
 
 def enviar(d, aid, recurso=None, **extra):
@@ -114,7 +114,7 @@ def test_recorrido_interprete_worker_y_revisor(entorno,conn,monkeypatch):
     import json
     from app.llm.cliente import Respuesta
     from app.agentes.workers import WORKERS
-    from tests.test_coordinador import WorkerPrueba
+    from tests.prueba_coordinador import WorkerPrueba
     app, _, d, aid, producir = entorno
     r = producir()
     objetivo = r['contenido'][2]['item_id']

@@ -6,10 +6,10 @@ import pytest
 
 from app.exportar.documento import exportar_documento, FormulaInvalida
 from app.silabo.contexto import contexto_clase
-from tests.test_exportar_html import _item, _recurso
-from tests.test_exportar_html import entorno  # noqa: F401
+from tests.prueba_exportar_html import _item, _recurso
+from tests.prueba_exportar_html import entorno  # noqa: F401
 from tests.acceso import dar_acceso
-from tests.test_generacion_api import HEADERS
+from tests.prueba_generacion_api import HEADERS
 
 
 @pytest.mark.parametrize('formato', ['pdf', 'docx'])

@@ -18,7 +18,7 @@ from ciencia_datos.migrar_v2 import migrar  # noqa: E402
 from ciencia_datos.migrar_validador import desde_v2  # noqa: E402
 from app.sga.traductor import a_contrato  # noqa: E402
 from app.silabo.integridad import SilaboInvalido, cargar_silabo  # noqa: E402
-from tests.test_equivalencia_v1 import huellas, normalizar  # noqa: E402
+from tests.prueba_equivalencia_v1 import huellas, normalizar  # noqa: E402
 
 
 def planos(d, ruta=""):

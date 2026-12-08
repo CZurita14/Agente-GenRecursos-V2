@@ -9,7 +9,7 @@ from app.agentes.workers import WORKERS, WorkerSimulacro
 from app.agentes.workers.definiciones import DEFINICIONES
 from app.cola.trabajos import Ambito, encolar, tomar_siguiente
 from app.silabo.contexto import contexto_momento
-from tests.test_coordinador import RAIZ, WorkerPrueba, cliente_revisor
+from tests.prueba_coordinador import RAIZ, WorkerPrueba, cliente_revisor
 
 
 def test_registro():

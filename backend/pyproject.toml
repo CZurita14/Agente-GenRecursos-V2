@@ -41,6 +41,7 @@ include = ["app*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+python_files = ["prueba_*.py"]
 pythonpath = ["."]
 markers = [
     "servidor: requiere el servidor de IA real",

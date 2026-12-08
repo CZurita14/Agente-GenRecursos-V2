@@ -159,7 +159,7 @@ def test_el_pedido_informa_cuantas_ya_reconoce_el_rotulo():
 
 # --- API: GET /asignaturas/{aid}/plan-evaluacion -------------------------------------------------
 
-from tests.test_generacion_api import entorno  # noqa: E402,F401
+from tests.prueba_generacion_api import entorno  # noqa: E402,F401
 
 
 def test_plan_de_evaluacion_por_api(entorno, conn):
@@ -188,7 +188,7 @@ def test_plan_de_evaluacion_por_api(entorno, conn):
 
 # --- V4-4: el docente confirma o ajusta los pesos ------------------------------------------------
 
-from tests.test_generacion_api import HEADERS  # noqa: E402
+from tests.prueba_generacion_api import HEADERS  # noqa: E402
 
 def _sin_ia_pendiente(conn, d, aid):
     """La clasificación con IA queda lista (sin cambios) para poder confirmar los pesos."""

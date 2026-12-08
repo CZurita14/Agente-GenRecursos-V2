@@ -7,7 +7,7 @@ import pytest
 from app.exportar.html import PIE, cabecera_descarga, exportar_html, nombre_archivo
 from app.herramientas.sin_ia import generar_sin_ia
 from app.silabo.contexto import contexto_clase, contexto_por_id
-from tests.test_generacion_api import HEADERS, entorno  # noqa: F401
+from tests.prueba_generacion_api import HEADERS, entorno  # noqa: F401
 
 MALICIOSO = '<script>alert(1)</script>"><img src=x onerror=alert(2)>'
 
