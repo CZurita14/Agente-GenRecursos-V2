@@ -52,7 +52,7 @@
     "recientes": [
       {
         "ambito_id": "M2-S1",
-        "creado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+        "creado": "<FECHA_HORA.6+00:00>",
         "estado": "listo",
         "herramienta": "presentacion",
         "segundos": "<float>",
@@ -60,7 +60,7 @@
       },
       {
         "ambito_id": "M2-S1",
-        "creado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+        "creado": "<FECHA_HORA.6+00:00>",
         "estado": "listo",
         "herramienta": "ficha_clase",
         "segundos": "<float>",
@@ -68,7 +68,7 @@
       },
       {
         "ambito_id": "M2-S1",
-        "creado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+        "creado": "<FECHA_HORA.6+00:00>",
         "estado": "listo",
         "herramienta": "cuestionario",
         "segundos": "<float>",

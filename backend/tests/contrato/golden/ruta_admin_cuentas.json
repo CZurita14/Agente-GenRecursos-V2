@@ -9,7 +9,7 @@
       "activa": true,
       "cambiar_clave": true,
       "correo": "cuenta.local@uti.edu.ec",
-      "creada": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "creada": "<FECHA_HORA.6+00:00>",
       "creada_por": "admin@uti.edu.ec",
       "materias": 0,
       "nombre": "Cuenta Local de Prueba",

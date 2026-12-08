@@ -6,11 +6,13 @@
 """
 from __future__ import annotations
 
+from datetime import UTC, datetime
 import difflib
 import json
 import os
 from pathlib import Path
 import re
+import time
 
 GOLDEN = Path(__file__).resolve().parent / "golden"
 IMPLEMENTACIONES = ("fastapi", "django")
@@ -74,11 +76,50 @@ def tumbar_base(cliente) -> None:
                                 "hacer fallar ensure_connection")
 
 
+INICIO_FIJO = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def fijar_inicio_servicio(monkeypatch) -> None:
+    """Fija el instante de `servicio.iniciado` de /v1/events antes de sembrar el escenario.
+
+    FastAPI lo toma al importar `app.api.monitor_uti` (`INICIO_SERVICIO`). Según qué prueba importe
+    primero el módulo, el evento quedaba antes o después de lo sembrado y cambiaba de lugar en el golden.
+    La versión Django tendrá que fijar su instante de inicio igual (anterior a cualquier dato sembrado).
+    """
+    if api_impl() == "fastapi":
+        from app.api import monitor_uti
+        monkeypatch.setattr(monitor_uti, "INICIO_SERVICIO", INICIO_FIJO)
+    # Django (pendiente): fijar aquí el instante de inicio que use su vista de /v1/events.
+
+
+def esperar_minuto_holgado(margen_s: float = 3.0) -> None:
+    """Las cuotas cuentan en ventanas fijas alineadas al minuto (control/limites.py). Si faltan menos de
+    `margen_s` segundos para el siguiente minuto, espera a que cambie: así dos solicitudes seguidas caen
+    en la misma ventana. Sirve para cualquier implementación."""
+    resto = 60 - time.time() % 60
+    if resto < margen_s:
+        time.sleep(resto + 0.2)
+
+
+def variables_de_ajustes() -> set[str]:
+    """Nombres de las variables de entorno que lee `Ajustes`, sacados del propio modelo."""
+    from app.config import Ajustes
+    prefijo = Ajustes.model_config.get("env_prefix", "") or ""
+    nombres = set()
+    for nombre, campo in Ajustes.model_fields.items():
+        for alias in (nombre, campo.alias, campo.validation_alias):
+            if isinstance(alias, str):
+                nombres.add((prefijo + alias).upper())
+    return nombres
+
+
 # --- Normalización ------------------------------------------------------------------------------
 
 _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
-# La fecha se reemplaza por su forma; el sufijo de zona (+00:00, Z, …) queda tal cual y se compara.
-_FECHA_HORA = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?")
+# La fecha y hora se reemplaza por un marcador que conserva cuántos dígitos fraccionarios trae y su sufijo
+# de zona tal cual: `<FECHA_HORA.6+00:00>`. Así fallan tanto `Z` en lugar de `+00:00` como recortar los
+# microsegundos a milisegundos (`<FECHA_HORA.3+00:00>`, lo que hace `DjangoJSONEncoder`).
+_FECHA_HORA = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?")
 _FECHA = re.compile(r"(?<![\dA-Za-z])\d{4}-\d{2}-\d{2}(?![\dA-Za-z])")
 _EPOCA_US = re.compile(r"(?<![\d.])1\d{15}(?![\d.])")  # microsegundos desde 1970 (ids de eventos del monitor)
 _FECHA_HTTP = re.compile(r"[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT")
@@ -89,7 +130,7 @@ VOLATILES = frozenset({"nextCursor", "cpuPercent", "memoryMb", "durationMs", "se
 
 def _texto(valor: str) -> str:
     valor = _UUID.sub("<uuid>", valor)
-    valor = _FECHA_HORA.sub("AAAA-MM-DDTHH:MM:SS[.ffffff]", valor)
+    valor = _FECHA_HORA.sub(lambda m: f"<FECHA_HORA.{len(m.group(1) or '')}{m.group(2) or ''}>", valor)
     valor = _EPOCA_US.sub("<epoca-us>", valor)
     return _FECHA.sub("AAAA-MM-DD", valor)
 

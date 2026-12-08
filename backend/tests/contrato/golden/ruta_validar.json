@@ -5,7 +5,7 @@
     "content-type": "application/json"
   },
   "cuerpo": {
-    "actualizado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+    "actualizado": "<FECHA_HORA.6+00:00>",
     "ambito_id": "M2-S1",
     "asignatura_id": "<uuid>",
     "contenido": {
@@ -35,7 +35,7 @@
         "relacion_ra": "RA1"
       }
     },
-    "creado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+    "creado": "<FECHA_HORA.6+00:00>",
     "estado": "listo",
     "evidencia": {
       "agente": "ingenierias",
@@ -164,7 +164,7 @@
     "silabo_actualizado": false,
     "trabajo_id": "<uuid>",
     "validado": true,
-    "validado_en": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+    "validado_en": "<FECHA_HORA.6+00:00>",
     "validado_por": "docente.uno@uti.edu.ec",
     "verificacion_edicion": null,
     "version_esquema": 1,

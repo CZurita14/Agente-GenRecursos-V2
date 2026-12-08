@@ -5,7 +5,8 @@ import re
 
 from tests.contrato.escenario import CLAVE_CONSUMO, config_cuentas_locales, config_sga
 
-FECHA_UTC = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?\+00:00")
+# Microsegundos completos (6 dígitos) u omitidos si valen cero, como `isoformat()`; nunca milisegundos.
+FECHA_UTC = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{6})?\+00:00")
 
 
 def _llamadas(conn, aid):

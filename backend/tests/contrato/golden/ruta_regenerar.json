@@ -5,7 +5,7 @@
     "content-type": "application/json"
   },
   "cuerpo": {
-    "creado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+    "creado": "<FECHA_HORA.6+00:00>",
     "estado": "en_cola",
     "id": "<uuid>",
     "mensaje": "Más precisión",

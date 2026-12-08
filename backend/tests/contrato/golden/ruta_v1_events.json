@@ -9,11 +9,11 @@
     "events": [
       {
         "agentId": "generador-recursos-uti",
-        "id": "servicio:AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+        "id": "servicio:<FECHA_HORA.0+00:00>",
         "message": "Servicio del Generador de Recursos iniciado.",
         "severity": "info",
         "status": "ok",
-        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "timestamp": "<FECHA_HORA.0Z>",
         "type": "servicio.iniciado"
       },
       {
@@ -22,7 +22,7 @@
         "message": "Sílabo de la materia S91-SIMU-3-90001-9001 importado del SGA.",
         "severity": "info",
         "status": "ok",
-        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "timestamp": "<FECHA_HORA.6Z>",
         "type": "silabo.importado"
       },
       {
@@ -31,7 +31,7 @@
         "message": "Sílabo de la materia S91-SIMU-3-90002-9002 importado del SGA.",
         "severity": "info",
         "status": "ok",
-        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "timestamp": "<FECHA_HORA.6Z>",
         "type": "silabo.importado"
       },
       {
@@ -41,7 +41,7 @@
         "message": "Se solicitó Cuestionario (Momento 2, sesión 1).",
         "severity": "info",
         "status": "queued",
-        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "timestamp": "<FECHA_HORA.6Z>",
         "type": "recurso.solicitado"
       },
       {
@@ -56,7 +56,7 @@
         },
         "severity": "info",
         "status": "ok",
-        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "timestamp": "<FECHA_HORA.6Z>",
         "type": "recurso.generado"
       },
       {
@@ -66,7 +66,7 @@
         "message": "Se solicitó Ficha de clase (Momento 2, sesión 1).",
         "severity": "info",
         "status": "queued",
-        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "timestamp": "<FECHA_HORA.6Z>",
         "type": "recurso.solicitado"
       },
       {
@@ -81,7 +81,7 @@
         },
         "severity": "info",
         "status": "ok",
-        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "timestamp": "<FECHA_HORA.6Z>",
         "type": "recurso.generado"
       },
       {
@@ -96,7 +96,7 @@
         },
         "severity": "info",
         "status": "ok",
-        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "timestamp": "<FECHA_HORA.6Z>",
         "type": "recurso.generado"
       },
       {
@@ -106,7 +106,7 @@
         "message": "Se solicitó Presentación (PowerPoint) (Momento 2, sesión 1).",
         "severity": "info",
         "status": "queued",
-        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "timestamp": "<FECHA_HORA.6Z>",
         "type": "recurso.solicitado"
       }
     ],

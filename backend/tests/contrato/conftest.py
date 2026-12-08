@@ -4,9 +4,26 @@ from contextlib import ExitStack
 import pytest
 from starlette.testclient import TestClient
 
-from tests.contrato.apoyo import ImplementacionAusente, construir_app
+from app.config import ajustes
+from tests.contrato.apoyo import (ImplementacionAusente, construir_app, fijar_inicio_servicio,
+                                  variables_de_ajustes)
 from tests.contrato.escenario import (BASE_URL, FabricaConexiones, TransporteIA, config_cuentas_locales,
                                       config_sga, escenario_completo)
+
+
+@pytest.fixture(autouse=True)
+def _entorno_aislado(monkeypatch):
+    """Las configuraciones del contrato no leen el entorno de la shell ni el `.env`.
+
+    Quita todas las variables que lee `Ajustes` (recorridas desde el modelo): con `SEARCHAPI_KEY` o un
+    `LIMITE_*` exportados cambiarían los golden y saldría una llamada real a la red. Antes se deja en
+    caché `ajustes()`, que solo usa `conectar()` para llegar a la base de pruebas (la limpia el conftest raíz).
+    Fija además el instante de inicio del servicio que muestra /v1/events.
+    """
+    ajustes()
+    for nombre in variables_de_ajustes():
+        monkeypatch.delenv(nombre, raising=False)
+    fijar_inicio_servicio(monkeypatch)
 
 
 @pytest.fixture

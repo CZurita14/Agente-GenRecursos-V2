@@ -1086,7 +1086,7 @@
       }
     },
     "pesos": {
-      "confirmado_en": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "confirmado_en": "<FECHA_HORA.6+00:00>",
       "confirmado_por": "docente.uno@uti.edu.ec",
       "desactualizados": false,
       "origen": "docente"

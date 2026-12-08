@@ -7,7 +7,7 @@
   "cuerpo": {
     "pedidos": [
       {
-        "creado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+        "creado": "<FECHA_HORA.6+00:00>",
         "estado": "en_cola",
         "id": "<uuid>",
         "mensaje": "Haz más precisa la pregunta 1",

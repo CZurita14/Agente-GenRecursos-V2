@@ -6,10 +6,10 @@
   },
   "cuerpo": [
     {
-      "actualizado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "actualizado": "<FECHA_HORA.6+00:00>",
       "ambito_id": "M2-S1",
       "ambito_tipo": "clase",
-      "creado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "creado": "<FECHA_HORA.6+00:00>",
       "error": null,
       "estado": "listo",
       "herramienta": "presentacion",
@@ -24,10 +24,10 @@
       "tokens_salida": 0
     },
     {
-      "actualizado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "actualizado": "<FECHA_HORA.6+00:00>",
       "ambito_id": "M2-S1",
       "ambito_tipo": "clase",
-      "creado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "creado": "<FECHA_HORA.6+00:00>",
       "error": null,
       "estado": "listo",
       "herramienta": "ficha_clase",
@@ -42,10 +42,10 @@
       "tokens_salida": 20
     },
     {
-      "actualizado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "actualizado": "<FECHA_HORA.6+00:00>",
       "ambito_id": "M2-S1",
       "ambito_tipo": "clase",
-      "creado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "creado": "<FECHA_HORA.6+00:00>",
       "error": null,
       "estado": "listo",
       "herramienta": "cuestionario",

@@ -1,0 +1,15 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "detail": "El contexto cambió; recárguelo antes de guardar"
+  },
+  "estado": 409,
+  "solicitud": {
+    "metodo": "PUT",
+    "ruta": "/asignaturas/{asig}/momentos/{numero}/contexto"
+  }
+}

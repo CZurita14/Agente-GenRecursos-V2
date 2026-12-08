@@ -11,7 +11,7 @@ import pytest
 
 from app.llm.cliente import ServidorNoDisponible
 from app.recursos.servicio import ServicioRecursos
-from tests.contrato.apoyo import tumbar_base
+from tests.contrato.apoyo import esperar_minuto_holgado, tumbar_base
 from tests.contrato.escenario import (CLAVE_SGA, CUENTA_LOCAL, MODELO, TOKEN_MONITOR, USUARIO_SGA,
                                       config_cuentas_locales, config_sga)
 
@@ -128,6 +128,7 @@ def test_v1_no_acepta_la_sesion_ni_el_token_abre_otras_rutas(escenario, abrir_cl
 
 def test_sondas_no_consumen_cuota(escenario, abrir_cliente):
     c = abrir_cliente(config_sga(limite_ip_minuto=1), escenario.sesion_docente)
+    esperar_minuto_holgado(5)  # 20 sondas y dos solicitudes en la misma ventana de un minuto.
     for _ in range(5):
         for metodo in ("GET", "HEAD"):
             assert c.request(metodo, "/salud/vivo").status_code == 200
@@ -141,6 +142,7 @@ def test_sondas_no_consumen_cuota(escenario, abrir_cliente):
 
 def test_sondas_no_consumen_cuota_de_usuario(escenario, abrir_cliente):
     c = abrir_cliente(config_sga(limite_usuario_minuto=1), escenario.sesion_docente)
+    esperar_minuto_holgado()
     for _ in range(3):
         assert c.get("/salud/vivo").status_code == 200 and c.get("/salud/listo").status_code == 200
     assert c.get("/auth/yo").status_code == 200
@@ -148,6 +150,7 @@ def test_sondas_no_consumen_cuota_de_usuario(escenario, abrir_cliente):
 
 def test_cuota_excedida_429_con_retry_after(escenario, abrir_cliente):
     c = abrir_cliente(config_sga(limite_usuario_minuto=1), escenario.sesion_docente)
+    esperar_minuto_holgado()
     assert c.get("/auth/yo").status_code == 200
     r = c.get("/auth/yo")
     assert (r.status_code, r.json()) == (429, {"detail": "Demasiadas solicitudes"})
@@ -157,6 +160,7 @@ def test_cuota_excedida_429_con_retry_after(escenario, abrir_cliente):
 
 def test_cuota_por_ip_429_con_retry_after(abrir_cliente):
     c = abrir_cliente(config_sga(limite_ip_minuto=1))
+    esperar_minuto_holgado()
     assert c.get("/auth/modo").status_code == 200
     r = c.get("/auth/modo")
     assert (r.status_code, r.json()) == (429, {"detail": "Demasiadas solicitudes"})
@@ -459,6 +463,7 @@ def test_respuesta_simple_lleva_cors(escenario, abrir_cliente):
 
 # --- Cookies ------------------------------------------------------------------------------------
 
+# Django: cambio aceptado — Django agrega expires junto a max_age
 COOKIE_SESION = re.compile(r'sesion=[^;"]+; HttpOnly; Max-Age=604800; Path=/; SameSite=lax; Secure')
 COOKIE_BORRADA = re.compile(r'sesion=""; expires=[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT; '
                             r'HttpOnly; Max-Age=0; Path=/; SameSite=lax; Secure')

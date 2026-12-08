@@ -6,7 +6,7 @@
   },
   "cuerpo": {
     "contexto_docente": {
-      "actualizado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "actualizado": "<FECHA_HORA.6+00:00>",
       "revision": 1,
       "texto": "En este momento los estudiantes trabajan con datos de una cooperativa ficticia de la zona y deben relacionar la teoría con su práctica de laboratorio.",
       "verificaciones": [
