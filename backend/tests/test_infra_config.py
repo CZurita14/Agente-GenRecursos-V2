@@ -140,14 +140,19 @@ def test_la_imagen_de_produccion_no_lleva_torch_y_el_lock_es_completo():
     """El lock se instala con --no-deps: debe traer las dependencias del razonador y cerrar sus requisitos."""
     import re
     from importlib import metadata
-    from packaging.markers import default_environment
+    from packaging.markers import Marker, default_environment
     from packaging.requirements import Requirement
-    lock = (RAIZ/'backend/requirements.lock').read_text(encoding='utf-8').splitlines()
-    fijados = {l.split('==')[0].lower().replace('_', '-'): l.split('==')[1] for l in lock if '==' in l}
-    assert not {'torch', 'sentence-transformers', 'onnx', 'onnxscript', 'transformers'} & set(fijados)
-    assert {'numpy', 'scikit-learn', 'onnxruntime', 'tokenizers'} <= set(fijados)
     entorno = {**default_environment(), 'sys_platform': 'linux', 'platform_system': 'Linux', 'os_name': 'posix',
                'extra': ''}
+    lock = (RAIZ/'backend/requirements.lock').read_text(encoding='utf-8').splitlines()
+    # Solo cuentan las líneas cuyo marcador aplica a la imagen (Linux): colorama (win32) o httpx2-jsfetch
+    # (emscripten) no se instalan allí y no deben exigirse.
+    aplicables = [l for l in lock if '==' in l and not l.lstrip().startswith('#')
+                  and (';' not in l or Marker(l.split(';', 1)[1].strip()).evaluate(entorno))]
+    fijados = {l.split(';')[0].split('==')[0].strip().lower().replace('_', '-'): l.split(';')[0].split('==')[1].strip()
+               for l in aplicables}
+    assert not {'torch', 'sentence-transformers', 'onnx', 'onnxscript', 'transformers'} & set(fijados)
+    assert {'numpy', 'scikit-learn', 'onnxruntime', 'tokenizers'} <= set(fijados)
     for nombre in sorted(fijados):
         # Un paquete del lock que no está instalado impediría comprobar sus requisitos: falla.
         requisitos = metadata.requires(nombre) or []
