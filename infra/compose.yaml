@@ -28,6 +28,11 @@ x-backend: &backend
     API_ORIGEN: ${API_ORIGEN:?Configura API_ORIGEN}
     ENTORNO: ${ENTORNO:-produccion}
     AUTH_SECRETO: ${AUTH_SECRETO:?Configura AUTH_SECRETO}
+    # Django: SECRET_KEY y la clave del JWT de la sesión; validar_configuracion las exige en producción.
+    DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Configura DJANGO_SECRET_KEY}
+    JWT_CLAVE: ${JWT_CLAVE:?Configura JWT_CLAVE}
+    # ALLOWED_HOSTS de Django: nginx reenvía con Host ${DOMINIO}.
+    DOMINIO: ${DOMINIO:?Configura DOMINIO}
     ADMINISTRADORES: ${ADMINISTRADORES:-[]}
     PROXIES_CONFIABLES: '["${IP_PROXY:-172.31.250.2}/32"]'
     # Los sílabos llegan del SGA al ingresar. En producción solo vale "real": el validador de Ajustes

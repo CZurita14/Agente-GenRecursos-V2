@@ -157,7 +157,8 @@ def test_worker_carga_una_vez_y_entrega_la_instancia_a_los_consumidores(monkeypa
 
 def test_produccion_rechaza_el_sga_simulado():
     produccion = dict(BASE, api_origen="https://materiales.example", entorno="produccion",
-                      auth_secreto="abcdefgh" * 5, administradores=["admin@uti.edu.ec"])
+                      auth_secreto="abcdefgh" * 5, administradores=["admin@uti.edu.ec"],
+                      django_secret_key="ijklmnop" * 7, jwt_clave="qrstuvwx" * 5)
     with pytest.raises(ValueError, match="simulado"):
         validar_configuracion(Ajustes(**produccion, sga_proveedor="simulado"))
     validar_configuracion(Ajustes(**produccion, sga_proveedor="real"))

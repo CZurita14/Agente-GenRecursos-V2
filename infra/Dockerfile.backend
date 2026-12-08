@@ -6,6 +6,8 @@ COPY backend/requirements.lock /app/backend/requirements.lock
 RUN pip install --no-cache-dir --no-deps -r /app/backend/requirements.lock && pip check \
     && groupadd --gid 10001 recurso && useradd --uid 10001 --gid 10001 --no-create-home recurso
 COPY backend/app /app/backend/app
+COPY backend/config /app/backend/config
+COPY backend/manage.py /app/backend/manage.py
 COPY backend/worker.py /app/backend/worker.py
 COPY agentes /app/agentes
 COPY kb/catalogo.yaml /app/kb/catalogo.yaml
@@ -16,10 +18,17 @@ CMD ["uvicorn", "app.api.aplicacion:crear_app", "--factory", "--host", "0.0.0.0"
 
 FROM runtime AS pruebas
 USER root
+# El grupo dev (pytest, pytest-django, pdfplumber, starlette, factory-boy) sale del mismo uv.lock que la API.
 # pdfplumber solo lo usan las pruebas de exportación para leer el PDF generado; la API ya no lee PDF.
-RUN pip install --no-cache-dir pytest==9.1.1 pdfplumber==0.11.10
-# ciencia_datos y PyTorch no entran en la imagen: tampoco sus pruebas ni la marca modelo.
+COPY backend/pyproject.toml backend/uv.lock /app/backend/
+RUN pip install --no-cache-dir uv==0.10.11     && uv export --project /app/backend --frozen --only-group dev --no-hashes --no-emit-project -o /tmp/dev.lock     && pip install --no-cache-dir --no-deps -r /tmp/dev.lock && pip uninstall -y uv && rm /tmp/dev.lock && pip check
+# Los ejemplos del contrato del sílabo: las pruebas del contrato y de la norma de evaluación los leen.
+COPY docs/api-silabo/*.json /app/docs/api-silabo/
+# ciencia_datos y PyTorch no entran en la imagen: tampoco sus pruebas ni la marca modelo. Además de
+# prueba_cd_*, estas importan ciencia_datos al cargarse (el lector de PDF, el piloto, el validador y la
+# equivalencia con V1, que pasa por ciencia_datos.corpus).
 COPY backend/tests /app/backend/tests
-RUN rm -f /app/backend/tests/prueba_cd_*.py
+RUN rm -f /app/backend/tests/prueba_cd_*.py     && cd /app/backend/tests && rm prueba_cargar_piloto.py prueba_contrato_validador.py prueba_equivalencia_v1.py     && cd lector_pdf && rm prueba_cierre.py prueba_entrada.py prueba_momentos.py prueba_plantilla_2026.py        prueba_presentacion.py prueba_reales.py prueba_texto.py
 USER 10001:10001
-CMD ["python", "-m", "pytest", "-q", "-m", "not servidor and not modelo", "-o", "cache_dir=/tmp/pytest-cache", "-o", "python_files=prueba_*.py"]
+# pyproject.toml (copiado arriba) fija python_files = prueba_*.py y DJANGO_SETTINGS_MODULE para pytest-django.
+CMD ["python", "-m", "pytest", "-q", "-m", "not servidor and not modelo", "-o", "cache_dir=/tmp/pytest-cache"]

@@ -4,7 +4,12 @@
 !backend/app/
 !backend/app/**
 !backend/worker.py
+!backend/manage.py
+!backend/config/
+!backend/config/**
 !backend/requirements.lock
+!backend/pyproject.toml
+!backend/uv.lock
 !backend/tests/
 !backend/tests/**
 !frontend/
@@ -24,6 +29,8 @@
 !kb/catalogo.yaml
 !docs/
 !docs/privacidad-borrador.md
+!docs/api-silabo/
+!docs/api-silabo/*.json
 !infra/
 !infra/Dockerfile.backend
 !infra/Dockerfile.web

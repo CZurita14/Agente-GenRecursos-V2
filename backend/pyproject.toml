@@ -1,18 +1,32 @@
-[build-system]
-requires = ["setuptools>=68"]
-build-backend = "setuptools.build_meta"
-
 [project]
 name = "genrecursos-backend"
 version = "0.1.0"
 requires-python = ">=3.14"
+# Primero el stack institucional (sin quitar nada); después, las dependencias propias del sistema.
 dependencies = [
+    "cryptography>=50.0.2",
+    "defusedxml>=0.7.1",
+    "django==6.1.2",
+    "django-cors-headers>=4.9.0",
+    "django-environ>=0.14.0",
+    "django-filter>=26.2",
+    "djangorestframework>=3.18.3",
+    "djangorestframework-simplejwt>=5.5.1",
+    "djangorestframework-stubs>=3.18.1",
+    "drf-spectacular>=0.30.0",
+    "httpx2>=2.16.0",
+    "markdown>=3.11.2",
+    "msal>=1.39.0",
+    "psycopg[binary]>=3.3.6",
+    "redis>=8.1.0",
+    "uvicorn[standard]>=0.54.0",
+    "whitenoise>=6.12.0",
+    # Propias del sistema.
+    "psycopg[pool]>=3.3.6",
     "fastapi>=0.115,<1",
-    "uvicorn>=0.30,<1",
     "anyio>=4,<5",
     "pydantic>=2.12",
     "pydantic-settings>=2.11",
-    "psycopg[binary]>=3.2.10",
     "openai>=1.100",
     "httpx>=0.28",
     "PyYAML>=6.0.2",
@@ -27,8 +41,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# pdfplumber: las pruebas de exportación leen el PDF generado (la API ya no lee PDF).
-dev = ["pytest>=8.4", "pdfplumber>=0.11"]
 ciencia = [
     "sentence-transformers>=3",
     "torch",
@@ -36,10 +48,22 @@ ciencia = [
     "onnxscript",
 ]
 
-[tool.setuptools.packages.find]
-include = ["app*"]
+[tool.uv]
+package = false
+
+[dependency-groups]
+# pdfplumber: las pruebas de exportación leen el PDF generado (la API ya no lee PDF).
+# starlette: el TestClient del contrato HTTP.
+dev = [
+    "factory-boy>=3.3.3",
+    "pytest>=9.1.1",
+    "pytest-django>=4.14.0",
+    "pdfplumber>=0.11",
+    "starlette>=1.10",
+]
 
 [tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
 testpaths = ["tests"]
 python_files = ["prueba_*.py"]
 pythonpath = ["."]

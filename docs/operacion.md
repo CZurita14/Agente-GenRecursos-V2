@@ -39,6 +39,8 @@ Partir de `infra/.env.example`, guardar la copia fuera del repositorio y restrin
 - `LIMITE_*` y `AUDITORIA_RETENCION_DIAS` (opcionales): enteros entre 1 y 100000 (retención: 1 a 365), los mismos rangos que la API. Si faltan, se usan los valores por defecto de `app/config.py`. Con NAT institucional subir `LIMITE_IP_MINUTO`.
 - `DOMINIO`: hostname sin esquema, puerto ni ruta. `TLS_DIR`: directorio con `fullchain.pem` y `privkey.pem`.
 
+`DJANGO_SECRET_KEY` (al menos 50 caracteres aleatorios) y `JWT_CLAVE` (al menos 32, firma el JWT de la sesión) son obligatorias para el backend Django: Compose no arranca sin ellas y, en producción, `validar_configuracion` (al iniciar el worker) rechaza valores ausentes, cortos o poco variados. `validar` todavía no las comprueba. Generarlas por separado, por ejemplo con `secrets.token_urlsafe(48)`, distintas de `AUTH_SECRETO`, y conservarlas en el gestor de secretos institucional. Cuando Django sirva la API, cambiar `JWT_CLAVE` invalidará las sesiones abiertas. `DOMINIO` también llega a la API: Django solo acepta ese `Host` (más `127.0.0.1` y `localhost` para la sonda interna).
+
 La validación local no certifica fortaleza criptográfica, vigencia de certificados, conectividad con la IA ni con el SGA, DNS ni el ingreso de un docente real. Revisarlos durante la entrega a TI.
 
 ## HTTPS y publicación

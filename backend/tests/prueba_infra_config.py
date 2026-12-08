@@ -48,7 +48,29 @@ def test_la_etapa_de_pruebas_no_pide_lo_que_no_esta_en_la_imagen():
     assert 'COPY backend/ciencia_datos' not in backend
     pruebas = backend.split(' AS pruebas', 1)[1]
     assert 'rm -f /app/backend/tests/prueba_cd_' in pruebas
+    # Las demás pruebas que importan ciencia_datos al cargarse también salen (0 errores de colección).
+    for nombre in ('prueba_cargar_piloto.py', 'prueba_contrato_validador.py', 'prueba_equivalencia_v1.py',
+                   'prueba_cierre.py', 'prueba_entrada.py', 'prueba_momentos.py', 'prueba_plantilla_2026.py',
+                   'prueba_presentacion.py', 'prueba_reales.py', 'prueba_texto.py'):
+        assert nombre in pruebas, nombre
     assert '"-m", "not servidor and not modelo"' in pruebas
+
+
+def test_la_imagen_de_pruebas_recoge_prueba_py_y_carga_django():
+    """Sin pyproject.toml (ni `-o python_files=…`) pytest buscaría test_*.py y la imagen no correría nada."""
+    import re
+    import tomllib
+    backend = (RAIZ/'infra/Dockerfile.backend').read_text(encoding='utf-8')
+    runtime, pruebas = backend.split(' AS pruebas', 1)
+    opciones = tomllib.loads((RAIZ/'backend/pyproject.toml').read_text(encoding='utf-8'))['tool']['pytest']['ini_options']
+    copia_pyproject = re.search(r'^COPY [^\n]*backend/pyproject\.toml[^\n]* /app/backend/', pruebas, re.M)
+    assert (copia_pyproject and opciones['python_files'] == ['prueba_*.py']) or 'python_files=prueba_*.py' in pruebas
+    # pytest-django lee DJANGO_SETTINGS_MODULE del pyproject: config/ y manage.py van en la imagen.
+    assert copia_pyproject and opciones['DJANGO_SETTINGS_MODULE'] == 'config.settings'
+    assert 'COPY backend/config /app/backend/config' in runtime
+    assert 'COPY backend/manage.py /app/backend/manage.py' in runtime
+    # El grupo dev se instala desde el lock, no con versiones sueltas.
+    assert '--only-group dev' in pruebas and 'backend/uv.lock' in pruebas
 
 
 def test_tmpfs_es_una_sola_entrada_por_servicio():
@@ -153,7 +175,16 @@ def test_la_imagen_de_produccion_no_lleva_torch_y_el_lock_es_completo():
                for l in aplicables}
     assert not {'torch', 'sentence-transformers', 'onnx', 'onnxscript', 'transformers'} & set(fijados)
     assert {'numpy', 'scikit-learn', 'onnxruntime', 'tokenizers'} <= set(fijados)
+    # Paquetes solo de Linux (uvloop, de uvicorn[standard]): fuera de Linux no se instalan y sus requisitos
+    # los comprueba `pip check` al construir la imagen.
+    solo_linux = {l.split(';')[0].split('==')[0].strip().lower().replace('_', '-') for l in aplicables
+                  if ';' in l and not Marker(l.split(';', 1)[1].strip()).evaluate()}
     for nombre in sorted(fijados):
+        if nombre in solo_linux:
+            try:
+                metadata.distribution(nombre)
+            except metadata.PackageNotFoundError:
+                continue
         # Un paquete del lock que no está instalado impediría comprobar sus requisitos: falla.
         requisitos = metadata.requires(nombre) or []
         for texto in requisitos:

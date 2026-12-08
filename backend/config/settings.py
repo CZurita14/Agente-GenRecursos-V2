@@ -1,0 +1,130 @@
+"""Settings de Django: el stack institucional conviviendo con la API FastAPI.
+
+Lee con django-environ las mismas variables que `app/config.py` (el entorno del proceso y el `.env` de la
+raíz, con prioridad del entorno) y dos nuevas: `DJANGO_SECRET_KEY` y `JWT_CLAVE`. Sin ellas solo arranca
+con `DEBUG` (en desarrollo) o bajo pytest, con valores de desarrollo; en producción `validar_configuracion`
+las exige.
+
+`construir(entorno, pruebas=...)` arma los settings desde un diccionario: las pruebas lo llaman sin tocar
+el `.env` ni el entorno del proceso.
+"""
+import os
+import sys
+from collections.abc import Mapping
+from pathlib import Path
+
+import environ
+from django.core.exceptions import ImproperlyConfigured
+
+BASE_DIR = Path(__file__).resolve().parents[1]
+RAIZ = BASE_DIR.parent
+
+# Valores de desarrollo: solo con DEBUG o bajo pytest. Nunca sirven en producción.
+_SECRETO_DESARROLLO = "django-inseguro-solo-desarrollo-y-pruebas-no-usar-en-produccion"
+_JWT_DESARROLLO = "jwt-inseguro-solo-desarrollo-y-pruebas-no-usar-en-produccion"
+_URL_DESARROLLO = "postgresql://localhost:5432/genrecursos"
+
+
+def leer_entorno(archivo: Path) -> dict[str, str]:
+    """Entorno del proceso más el `.env`, sin escribir en `os.environ` (el entorno gana)."""
+    class _Lector(environ.Env):
+        ENVIRON: dict[str, str] = {}
+
+    _Lector.ENVIRON = dict(os.environ)
+    if archivo.is_file():
+        _Lector.read_env(archivo)
+    return _Lector.ENVIRON
+
+
+def _obligatorio(env: environ.Env, nombre: str, desarrollo: str, permitido: bool) -> str:
+    valor = env.str(nombre, default="")
+    if valor:
+        return valor
+    if permitido:
+        return desarrollo
+    raise ImproperlyConfigured(f"Configura {nombre}")
+
+
+def construir(entorno: Mapping[str, str], *, pruebas: bool) -> dict:
+    env = environ.Env()
+    env.ENVIRON = dict(entorno)
+
+    debug = env.bool("DEBUG", default=False)
+    if debug and env.str("ENTORNO", default="produccion") != "desarrollo":
+        raise ImproperlyConfigured("DEBUG solo se permite con ENTORNO=desarrollo")
+    permitido = debug or pruebas
+
+    base = env.db_url_config(_obligatorio(env, "DATABASE_URL", _URL_DESARROLLO, permitido))
+    opciones = base.pop("OPTIONS", {})
+    # El pool de psycopg exige conexiones no persistentes (CONN_MAX_AGE = 0).
+    default = {**base, "CONN_MAX_AGE": 0, "OPTIONS": {**opciones, "pool": {"min_size": 1, "max_size": 10}}}
+    # Misma base en autocommit, fuera de la transacción del llamador (bitácoras). En pruebas, la misma
+    # base de pruebas que `default`.
+    independiente = {**base, "CONN_MAX_AGE": 0, "AUTOCOMMIT": True, "ATOMIC_REQUESTS": False,
+                     "OPTIONS": {**opciones, "pool": {"min_size": 1, "max_size": 2}},
+                     "TEST": {"MIRROR": "default"}}
+
+    dominio = env.str("DOMINIO", default="").strip()
+    api_origen = env.str("API_ORIGEN", default="https://localhost:5173")
+    nulo = {"class": "logging.NullHandler"}
+
+    return {
+        "BASE_DIR": BASE_DIR,
+        "DEBUG": debug,
+        "SECRET_KEY": _obligatorio(env, "DJANGO_SECRET_KEY", _SECRETO_DESARROLLO, permitido),
+        "ALLOWED_HOSTS": [h for h in (dominio,) if h] + ["127.0.0.1", "localhost", "api.test"],
+        "INSTALLED_APPS": [
+            "django.contrib.contenttypes",
+            "django.contrib.auth",
+            "rest_framework",
+            "drf_spectacular",
+            "corsheaders",
+            "app.nucleo",
+        ],
+        # Sin sesiones ni CSRF: la API valida el Origin y la cookie de sesión por su cuenta.
+        "MIDDLEWARE": [
+            "corsheaders.middleware.CorsMiddleware",
+            "django.middleware.security.SecurityMiddleware",
+            "django.middleware.common.CommonMiddleware",
+        ],
+        "ROOT_URLCONF": "config.urls",
+        "ASGI_APPLICATION": "config.asgi.application",
+        "APPEND_SLASH": False,
+        "USE_TZ": True,
+        "TIME_ZONE": "UTC",
+        "LANGUAGE_CODE": "es",
+        "DEFAULT_AUTO_FIELD": "django.db.models.BigAutoField",
+        # El límite del cuerpo JSON lo aplica la API (API_JSON_MAX_BYTES), no Django.
+        "DATA_UPLOAD_MAX_MEMORY_SIZE": None,
+        "DATABASES": {"default": default, "independiente": independiente},
+        "CORS_ALLOWED_ORIGINS": [api_origen],
+        "CORS_ALLOW_CREDENTIALS": True,
+        "CORS_ALLOW_METHODS": ["GET", "POST", "PUT", "DELETE"],
+        "CORS_ALLOW_HEADERS": ["Content-Type"],
+        "REST_FRAMEWORK": {
+            "DEFAULT_AUTHENTICATION_CLASSES": [],
+            "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
+            "DEFAULT_METADATA_CLASS": None,
+            "DEFAULT_PARSER_CLASSES": ["app.web.codificacion.ParserJSON"],
+            "DEFAULT_RENDERER_CLASSES": ["app.web.codificacion.RenderizadorJSON"],
+            "EXCEPTION_HANDLER": "app.web.excepciones.manejador_drf",
+            "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+        },
+        "SIMPLE_JWT": {
+            "SIGNING_KEY": _obligatorio(env, "JWT_CLAVE", _JWT_DESARROLLO, permitido),
+            "ALGORITHM": "HS256",
+        },
+        # Las rutas llevan correos: ni django.request ni django.server registran nada.
+        "LOGGING": {
+            "version": 1,
+            "disable_existing_loggers": False,
+            "handlers": {"nulo": nulo},
+            "loggers": {
+                "django.request": {"handlers": ["nulo"], "level": "CRITICAL", "propagate": False},
+                "django.server": {"handlers": ["nulo"], "level": "CRITICAL", "propagate": False},
+            },
+        },
+    }
+
+
+globals().update(construir(leer_entorno(RAIZ / ".env"), pruebas="pytest" in sys.modules))

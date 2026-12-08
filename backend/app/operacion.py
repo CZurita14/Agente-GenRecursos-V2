@@ -28,8 +28,13 @@ def validar_configuracion(config):
         raise ValueError('RAZONADOR_RUTA no es una carpeta')
     if config.entorno != 'produccion':
         return
-    secreto = config.auth_secreto.get_secret_value() if config.auth_secreto else ''
+    def valor(campo):
+        return campo.get_secret_value() if campo else ''
+
+    secreto, django, jwt = valor(config.auth_secreto), valor(config.django_secret_key), valor(config.jwt_clave)
     if (len(secreto) < 32 or len(set(secreto)) < 8
+            or len(django) < 50 or len(set(django)) < 8
+            or len(jwt) < 32 or len(set(jwt)) < 8
             or not config.api_origen.startswith('https://')
             or not config.administradores):
         raise ValueError('Configuración de producción incompleta')

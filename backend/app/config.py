@@ -40,6 +40,10 @@ class Ajustes(BaseSettings):
     razonador_ruta: Path | None = None
     api_origen: str = "https://localhost:5173"
     auth_secreto: SecretStr | None = Field(default=None, min_length=32)
+    # Django (config/settings.py): SECRET_KEY y la clave que firma el JWT de la sesión. Producción las
+    # exige (validar_configuracion); en desarrollo y en pruebas los settings usan valores de desarrollo.
+    django_secret_key: SecretStr | None = None
+    jwt_clave: SecretStr | None = None
     entorno: Literal["desarrollo", "produccion"] = "produccion"
     # Entrar sin autenticar contra el SGA (solo desarrollo); el ingreso normal usa el SGA.
     acceso_prueba: bool = False
