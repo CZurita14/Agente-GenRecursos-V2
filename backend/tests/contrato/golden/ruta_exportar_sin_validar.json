@@ -1,0 +1,15 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "detail": "Valida el recurso antes de descargarlo"
+  },
+  "estado": 409,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/asignaturas/{asig}/recursos/{rid}/exportar"
+  }
+}

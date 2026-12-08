@@ -1,0 +1,21 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "trabajos": [
+      {
+        "estado": "en_cola",
+        "herramienta": "cuestionario",
+        "id": "<uuid>"
+      }
+    ]
+  },
+  "estado": 202,
+  "solicitud": {
+    "metodo": "POST",
+    "ruta": "/asignaturas/{asig}/generar"
+  }
+}

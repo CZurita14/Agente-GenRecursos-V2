@@ -1,0 +1,1107 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "actividades": [
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M2-S1/docente/avance",
+        "columna": "docente",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M2-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M2-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M2-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 2,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "sin_rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M2-S1",
+        "texto": "modelando distribuciones",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M2-S1/asincronica/avance",
+        "columna": "asincronica",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M2-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M2-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M2-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 2,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "sin_rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M2-S1",
+        "texto": "asincrónicas.",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M2-S1/practico/avance",
+        "columna": "practico",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M2-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M2-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M2-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 2,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "sin_rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M2-S1",
+        "texto": "Uso intensivo de Numiqo para resolver problemas de probabilidad discreta y continua.",
+        "tipo": "avance"
+      },
+      {
+        "agente": "heteroevaluacion",
+        "bloque": 1,
+        "calificacion": "C3_formativa",
+        "clave": "M2-S1/autonomo/cuestionario",
+        "columna": "autonomo",
+        "dependencia": null,
+        "evaluable": true,
+        "finalidad": "formativa",
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M2-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "cuestionario"
+          },
+          {
+            "ambito": {
+              "id": "M2-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          }
+        ],
+        "instrumento": "prueba_objetiva",
+        "momento": 2,
+        "nombre_tipo": "Cuestionario",
+        "origen": "rotulo",
+        "peso_bloque": 5.0,
+        "peso_final": 5.0,
+        "sesion": "M2-S1",
+        "texto": "Resolución de la primera mitad del cuestionario de probabilidad",
+        "tipo": "cuestionario"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M2-S2/docente/avance",
+        "columna": "docente",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M2-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M2-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M2-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 2,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M2-S2",
+        "texto": "sobre análisis de datos multidimensionales y Teorema de Bayes",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M2-S2/asincronica/avance",
+        "columna": "asincronica",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M2-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M2-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M2-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 2,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "sin_rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M2-S2",
+        "texto": "asincrónicas",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M2-S2/practico/avance",
+        "columna": "practico",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M2-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M2-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M2-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 2,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "sin_rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M2-S2",
+        "texto": "Uso de JASP para generar gráficos de dispersión multivariantes y matrices de correlación visual.",
+        "tipo": "avance"
+      },
+      {
+        "agente": "heteroevaluacion",
+        "bloque": 1,
+        "calificacion": "C3_formativa",
+        "clave": "M2-S2/autonomo/cuestionario",
+        "columna": "autonomo",
+        "dependencia": null,
+        "evaluable": true,
+        "finalidad": "formativa",
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M2-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "cuestionario"
+          },
+          {
+            "ambito": {
+              "id": "M2-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          }
+        ],
+        "instrumento": "prueba_objetiva",
+        "momento": 2,
+        "nombre_tipo": "Cuestionario",
+        "origen": "rotulo",
+        "peso_bloque": 5.0,
+        "peso_final": 5.0,
+        "sesion": "M2-S2",
+        "texto": "Resolución del cuestionario de probabilidad utilizando exclusivamente Numiqo.",
+        "tipo": "cuestionario"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M3-S1/docente/avance",
+        "columna": "docente",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M3-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M3-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M3-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 3,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "sin_rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M3-S1",
+        "texto": "sobre la lógica del muestreo",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M3-S1/asincronica/avance",
+        "columna": "asincronica",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M3-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M3-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M3-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 3,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "sin_rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M3-S1",
+        "texto": "de tutoría asincrónica.",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M3-S1/practico/avance",
+        "columna": "practico",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M3-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M3-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M3-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 3,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M3-S1",
+        "texto": "Cálculo de intervalos de confianza paso a paso usando las funciones de distribución de Numiqo para entender el error estándar.",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M3-S1/autonomo/avance",
+        "columna": "autonomo",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M3-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M3-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M3-S1",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 3,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M3-S1",
+        "texto": "Estructuración preliminar del diseño muestral del proyecto integrador.",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M3-S2/docente/avance",
+        "columna": "docente",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M3-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M3-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M3-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 3,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "sin_rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M3-S2",
+        "texto": "sobre estimación de parámetros",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M3-S2/asincronica/avance",
+        "columna": "asincronica",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M3-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M3-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M3-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 3,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "sin_rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M3-S2",
+        "texto": "de tutoría asincrónica.",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M3-S2/practico/avance",
+        "columna": "practico",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M3-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M3-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M3-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 3,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "sin_rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M3-S2",
+        "texto": "Automatización del proceso en JASP para estimar parámetros poblacionales desde una base de datos de software",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M3-S2/autonomo/avance",
+        "columna": "autonomo",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M3-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M3-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M3-S2",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 3,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M3-S2",
+        "texto": "Redacción final del diseño muestral.",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M3-S3/docente/avance",
+        "columna": "docente",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M3-S3",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M3-S3",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M3-S3",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 3,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "sin_rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M3-S3",
+        "texto": "formulando $H_0/H_1$ y analizando el valor $p$",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M3-S3/asincronica/avance",
+        "columna": "asincronica",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M3-S3",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M3-S3",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M3-S3",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 3,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "sin_rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M3-S3",
+        "texto": "asincrónicas.",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M3-S3/practico/avance",
+        "columna": "practico",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M3-S3",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M3-S3",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M3-S3",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 3,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M3-S3",
+        "texto": "Verificación de supuestos previos (Shapiro-Wilk, Levene) en JASP.",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M3-S3/autonomo/avance",
+        "columna": "autonomo",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M3-S3",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M3-S3",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M3-S3",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 3,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M3-S3",
+        "texto": "Organización de las variables para el reporte metodológico.",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M3-S4/docente/avance",
+        "columna": "docente",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M3-S4",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M3-S4",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M3-S4",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 3,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M3-S4",
+        "texto": "sobre Pruebas de hipótesis y Análisis de varianza (ANOVA)",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M3-S4/asincronica/avance",
+        "columna": "asincronica",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M3-S4",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M3-S4",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M3-S4",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 3,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "sin_rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M3-S4",
+        "texto": "asincrónicas.",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M3-S4/practico/avance",
+        "columna": "practico",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M3-S4",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M3-S4",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M3-S4",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 3,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M3-S4",
+        "texto": "Ejecución de Pruebas T y ANOVA clásicas en JASP. Uso de Numiqo para verificar estadísticos críticos ($Z$ o $F$) de forma manual.",
+        "tipo": "avance"
+      },
+      {
+        "agente": null,
+        "bloque": 1,
+        "calificacion": null,
+        "clave": "M3-S4/autonomo/avance",
+        "columna": "autonomo",
+        "dependencia": null,
+        "evaluable": false,
+        "finalidad": null,
+        "herramientas": [
+          {
+            "ambito": {
+              "id": "M3-S4",
+              "tipo": "clase"
+            },
+            "herramienta": "practica_guiada"
+          },
+          {
+            "ambito": {
+              "id": "M3-S4",
+              "tipo": "clase"
+            },
+            "herramienta": "tarjetas"
+          },
+          {
+            "ambito": {
+              "id": "M3-S4",
+              "tipo": "clase"
+            },
+            "herramienta": "guion_clase"
+          }
+        ],
+        "instrumento": null,
+        "momento": 3,
+        "nombre_tipo": "Actividad de avance",
+        "origen": "rotulo",
+        "peso_bloque": 0,
+        "peso_final": 0,
+        "sesion": "M3-S4",
+        "texto": "Redacción del reporte argumentando la elección de las pruebas estadísticas.",
+        "tipo": "avance"
+      }
+    ],
+    "alertas": [
+      "Bloque único: falta una actividad de «Actividades en contacto con el docente» (5 %).",
+      "Bloque único: falta una actividad de «Evaluación de resultados de aprendizaje (sumativa)» (40 %).",
+      "Bloque único: falta una actividad de «Actividades prácticas» (20 %).",
+      "Bloque único: falta una actividad de «Actividades autónomas» (5 %).",
+      "Bloque único: falta una actividad de «Proyecto integrador» (20 %).",
+      "No hay evaluación diagnóstica al inicio del proyecto formativo."
+    ],
+    "avisos": [
+      {
+        "sugerencia": "Agrega en Momento 3, sesión 1 (otras actividades con el docente) una actividad evaluable con un rótulo como «Foro virtual sobre [tema del momento]: cada estudiante analiza [caso o decisión del proyecto] y comenta con fundamentos el aporte de 2 compañeros». Así Bloque único completa «Actividades en contacto con el docente».",
+        "texto": "Bloque único: falta una actividad de «Actividades en contacto con el docente» (5 %)."
+      },
+      {
+        "sugerencia": "Agrega en Momento 3, sesión 4 (con el docente) una actividad evaluable con un rótulo como «Prueba acumulativa del periodo sobre [contenidos del bloque]». Así Bloque único completa «Evaluación de resultados de aprendizaje (sumativa)».",
+        "texto": "Bloque único: falta una actividad de «Evaluación de resultados de aprendizaje (sumativa)» (40 %)."
+      },
+      {
+        "sugerencia": "Agrega en Momento 3, sesión 1 (práctico-experimental) una actividad evaluable con un rótulo como «Práctica de aprendizaje experimental 1: [actividad] con registro de resultados». Así Bloque único completa «Actividades prácticas».",
+        "texto": "Bloque único: falta una actividad de «Actividades prácticas» (20 %)."
+      },
+      {
+        "sugerencia": "Agrega en Momento 3, sesión 1 (trabajo autónomo) una actividad evaluable con un rótulo como «Ensayo de [N] palabras sobre [tema], con [criterios de la rúbrica] y declaración del uso de IA». Así Bloque único completa «Actividades autónomas».",
+        "texto": "Bloque único: falta una actividad de «Actividades autónomas» (5 %)."
+      },
+      {
+        "sugerencia": "Agrega en Momento 3, sesión 1 (trabajo autónomo) una actividad evaluable con un rótulo como «Entrega de la versión [n] del [producto del momento] con [lo que se verifica]». Así Bloque único completa «Proyecto integrador».",
+        "texto": "Bloque único: falta una actividad de «Proyecto integrador» (20 %)."
+      },
+      {
+        "sugerencia": "Agrega en Momento 1, sesión 1 (con el docente) una actividad con el rótulo «Aplicación de la evaluación diagnóstica sobre [conocimientos previos que el proyecto necesita]». Vale 0 %.",
+        "texto": "No hay evaluación diagnóstica al inicio del proyecto formativo."
+      }
+    ],
+    "bloques": [
+      {
+        "fin": "AAAA-MM-DD",
+        "inicio": "AAAA-MM-DD",
+        "nombre": "Bloque único",
+        "numero": 1,
+        "sesiones": [
+          "M2-S1",
+          "M2-S2",
+          "M3-S1",
+          "M3-S2",
+          "M3-S3",
+          "M3-S4"
+        ]
+      }
+    ],
+    "clasificacion_ia": "lista",
+    "grupos": [
+      {
+        "bloque": 1,
+        "calificacion": "C3_formativa",
+        "claves": [
+          "M2-S1/autonomo/cuestionario",
+          "M2-S2/autonomo/cuestionario"
+        ],
+        "peso": 10.0
+      }
+    ],
+    "ia_restringida": {},
+    "modalidad": "EN LINEA",
+    "norma": {
+      "bloques": "unico",
+      "c4": "avances_del_proyecto",
+      "c5": "prueba_y_proyecto_final",
+      "componentes": {
+        "autonomo": 25.0,
+        "contacto": 55.0,
+        "practico": 20.0
+      },
+      "estado": "definida",
+      "modalidad": "en_linea",
+      "pesos": {
+        "C1_autonoma": 5.0,
+        "C1_contacto": 5.0,
+        "C2_practicas": 20.0,
+        "C3_formativa": 10.0,
+        "C4_proyecto": 20.0,
+        "C5_sumativa": 40.0
+      }
+    },
+    "pesos": {
+      "confirmado_en": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "confirmado_por": "docente.uno@uti.edu.ec",
+      "desactualizados": false,
+      "origen": "docente"
+    },
+    "por_bloque": {
+      "1": 10.0
+    },
+    "por_momento": {
+      "2": 10.0
+    },
+    "rol": "dueno"
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "PUT",
+    "ruta": "/asignaturas/{asig}/plan-evaluacion/pesos"
+  }
+}

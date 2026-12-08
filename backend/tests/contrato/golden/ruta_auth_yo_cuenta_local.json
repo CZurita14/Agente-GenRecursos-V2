@@ -1,0 +1,19 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "http://localhost:5173",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "cambiar_clave": true,
+    "correo": "cuenta.local@uti.edu.ec",
+    "cuenta_local": true,
+    "cuentas_locales": true,
+    "rol": "docente"
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/auth/yo"
+  }
+}

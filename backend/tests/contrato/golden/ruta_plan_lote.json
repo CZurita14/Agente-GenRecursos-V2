@@ -1,0 +1,54 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "bloque": 1,
+    "con_ia": 3,
+    "costo_guia_usd": 0.04,
+    "costo_usd": 0.138,
+    "costo_usd_horario_normal": 0.25,
+    "fuera_del_tope": 0,
+    "herramientas": [
+      {
+        "ambito": {
+          "id": "M2-S1",
+          "tipo": "clase"
+        },
+        "costo_usd": 0.009,
+        "herramienta": "tarjetas",
+        "nombre": "Tarjetas de estudio",
+        "sesion": "M2-S1"
+      },
+      {
+        "ambito": {
+          "id": "M2-S2",
+          "tipo": "clase"
+        },
+        "costo_usd": 0.12,
+        "herramienta": "cuestionario",
+        "nombre": "Cuestionario",
+        "sesion": "M2-S2"
+      },
+      {
+        "ambito": {
+          "id": "M2-S2",
+          "tipo": "clase"
+        },
+        "costo_usd": 0.009,
+        "herramienta": "tarjetas",
+        "nombre": "Tarjetas de estudio",
+        "sesion": "M2-S2"
+      }
+    ],
+    "nombre": "Bloque único",
+    "ya_generadas": 1
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/asignaturas/{asig}/plan-evaluacion/lote"
+  }
+}

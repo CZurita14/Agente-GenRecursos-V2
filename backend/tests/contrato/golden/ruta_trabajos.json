@@ -1,0 +1,68 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": [
+    {
+      "actualizado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "ambito_id": "M2-S1",
+      "ambito_tipo": "clase",
+      "creado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "error": null,
+      "estado": "listo",
+      "herramienta": "presentacion",
+      "id": "<uuid>",
+      "lotes_hechos": 0,
+      "lotes_total": 0,
+      "recurso_estado": "listo",
+      "recurso_id": "<uuid>",
+      "recurso_revision": 0,
+      "rondas_revision": 0,
+      "tokens_entrada": 0,
+      "tokens_salida": 0
+    },
+    {
+      "actualizado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "ambito_id": "M2-S1",
+      "ambito_tipo": "clase",
+      "creado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "error": null,
+      "estado": "listo",
+      "herramienta": "ficha_clase",
+      "id": "<uuid>",
+      "lotes_hechos": 2,
+      "lotes_total": 2,
+      "recurso_estado": "listo",
+      "recurso_id": "<uuid>",
+      "recurso_revision": 0,
+      "rondas_revision": 0,
+      "tokens_entrada": 2487,
+      "tokens_salida": 20
+    },
+    {
+      "actualizado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "ambito_id": "M2-S1",
+      "ambito_tipo": "clase",
+      "creado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "error": null,
+      "estado": "listo",
+      "herramienta": "cuestionario",
+      "id": "<uuid>",
+      "lotes_hechos": 1,
+      "lotes_total": 1,
+      "recurso_estado": "listo",
+      "recurso_id": "<uuid>",
+      "recurso_revision": 0,
+      "rondas_revision": 0,
+      "tokens_entrada": 10228,
+      "tokens_salida": 312
+    }
+  ],
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/asignaturas/{asig}/trabajos"
+  }
+}

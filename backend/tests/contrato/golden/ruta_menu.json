@@ -1,0 +1,137 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "id": "<uuid>",
+    "menu": [
+      {
+        "cierra_momentos": [
+          2
+        ],
+        "clases": [
+          {
+            "clase_id": "M2-S1",
+            "contenidos": [
+              "DISTRIBUCIONES ESTADÍSTICAS"
+            ],
+            "dia": "mie",
+            "entregables": [],
+            "fecha": "AAAA-MM-DD",
+            "momento": 2,
+            "momento_titulo": "Planeación y Diseño - Modelado Probabilístico de Riesgos y Vulnerabilidades.",
+            "numero_clase": 1,
+            "ra": [
+              "RA2"
+            ]
+          },
+          {
+            "clase_id": "M2-S2",
+            "contenidos": [
+              "DISTRIBUCIONES ESTADÍSTICAS"
+            ],
+            "dia": "jue",
+            "entregables": [],
+            "fecha": "AAAA-MM-DD",
+            "momento": 2,
+            "momento_titulo": "Planeación y Diseño - Modelado Probabilístico de Riesgos y Vulnerabilidades.",
+            "numero_clase": 2,
+            "ra": [
+              "RA2"
+            ]
+          }
+        ],
+        "fin": "AAAA-MM-DD",
+        "inicio": "AAAA-MM-DD",
+        "numero": 2
+      },
+      {
+        "cierra_momentos": [],
+        "clases": [
+          {
+            "clase_id": "M3-S1",
+            "contenidos": [
+              "ESTIMACIÓN DE PARÁMETROS ESTADÍSTICOS"
+            ],
+            "dia": "mie",
+            "entregables": [],
+            "fecha": "AAAA-MM-DD",
+            "momento": 3,
+            "momento_titulo": "Resolución del Problema - Inferencia Estadística para la Detección de Anomalías",
+            "numero_clase": 3,
+            "ra": [
+              "RA3"
+            ]
+          },
+          {
+            "clase_id": "M3-S2",
+            "contenidos": [
+              "PARÁMETROS ESTADÍSTICOS"
+            ],
+            "dia": "jue",
+            "entregables": [],
+            "fecha": "AAAA-MM-DD",
+            "momento": 3,
+            "momento_titulo": "Resolución del Problema - Inferencia Estadística para la Detección de Anomalías",
+            "numero_clase": 4,
+            "ra": [
+              "RA3"
+            ]
+          }
+        ],
+        "fin": "AAAA-MM-DD",
+        "inicio": "AAAA-MM-DD",
+        "numero": 3
+      },
+      {
+        "cierra_momentos": [
+          3
+        ],
+        "clases": [
+          {
+            "clase_id": "M3-S3",
+            "contenidos": [
+              "HIPÓTESIS DE GRUPOS"
+            ],
+            "dia": "mie",
+            "entregables": [],
+            "fecha": "AAAA-MM-DD",
+            "momento": 3,
+            "momento_titulo": "Resolución del Problema - Inferencia Estadística para la Detección de Anomalías",
+            "numero_clase": 5,
+            "ra": [
+              "RA3"
+            ]
+          },
+          {
+            "clase_id": "M3-S4",
+            "contenidos": [
+              "HIPÓTESIS ESTADÍSTICAS"
+            ],
+            "dia": "jue",
+            "entregables": [],
+            "fecha": "AAAA-MM-DD",
+            "momento": 3,
+            "momento_titulo": "Resolución del Problema - Inferencia Estadística para la Detección de Anomalías",
+            "numero_clase": 6,
+            "ra": [
+              "RA3"
+            ]
+          }
+        ],
+        "fin": "AAAA-MM-DD",
+        "inicio": "AAAA-MM-DD",
+        "numero": 4
+      }
+    ],
+    "rol": "dueno",
+    "version_silabo": "1.0"
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/asignaturas/{asig}/menu"
+  }
+}

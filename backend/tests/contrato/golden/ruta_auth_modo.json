@@ -1,0 +1,16 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "acceso_prueba": false,
+    "cuentas_locales": false
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/auth/modo"
+  }
+}

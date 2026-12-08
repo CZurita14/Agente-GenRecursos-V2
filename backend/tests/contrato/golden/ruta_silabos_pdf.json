@@ -1,0 +1,19 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "http://localhost:5173",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "asignatura_id": "<uuid>",
+    "codigo_pf": "S91-SIMU-3-90002-9002",
+    "estado": "importada",
+    "fallos": [],
+    "nombre": "SIMULADO ANALISIS DE DATOS B"
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "POST",
+    "ruta": "/silabos/pdf"
+  }
+}

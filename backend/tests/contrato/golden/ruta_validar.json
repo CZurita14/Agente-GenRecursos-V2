@@ -1,0 +1,178 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "actualizado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+    "ambito_id": "M2-S1",
+    "asignatura_id": "<uuid>",
+    "contenido": {
+      "aplicacion": {
+        "autocomprobacion": [
+          "a",
+          "b",
+          "c"
+        ],
+        "ejemplo": {
+          "enunciado": "x",
+          "pasos": [
+            "paso"
+          ],
+          "resultado": "y"
+        }
+      },
+      "conceptual": {
+        "errores_frecuentes": [
+          "error"
+        ],
+        "ideas_clave": [
+          "a",
+          "b",
+          "c"
+        ],
+        "relacion_ra": "RA1"
+      }
+    },
+    "creado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+    "estado": "listo",
+    "evidencia": {
+      "agente": "ingenierias",
+      "borrador": false,
+      "clase_id": "M2-S1",
+      "contenidos": [
+        "DISTRIBUCIONES ESTADÍSTICAS"
+      ],
+      "devoluciones": 0,
+      "momento": "Planeación y Diseño - Modelado Probabilístico de Riesgos y Vulnerabilidades.",
+      "motivos_revision": [],
+      "perfil_dificultad": "fundamentacion",
+      "ra": [
+        "RA2"
+      ],
+      "razonador_version": null,
+      "tabla_planificada": {},
+      "tabla_real": {},
+      "tokens": [
+        2487,
+        20
+      ],
+      "veredictos": {
+        "ficha": "ok"
+      },
+      "verificaciones": {
+        "ficha": []
+      }
+    },
+    "evidencia_vigente": true,
+    "herramienta": "ficha_clase",
+    "id": "<uuid>",
+    "presentacion": [
+      {
+        "items": [
+          "a",
+          "b",
+          "c"
+        ],
+        "numerada": false,
+        "ruta": [
+          "conceptual",
+          "ideas_clave"
+        ],
+        "tipo": "lista",
+        "titulo": "Ideas clave"
+      },
+      {
+        "ruta": [
+          "conceptual",
+          "relacion_ra"
+        ],
+        "texto": "Resultado de aprendizaje 1",
+        "tipo": "texto",
+        "titulo": "Relación con el resultado de aprendizaje"
+      },
+      {
+        "items": [
+          "error"
+        ],
+        "numerada": false,
+        "ruta": [
+          "conceptual",
+          "errores_frecuentes"
+        ],
+        "tipo": "lista",
+        "titulo": "Errores frecuentes"
+      },
+      {
+        "bloques": [
+          {
+            "ruta": [
+              "aplicacion",
+              "ejemplo",
+              "enunciado"
+            ],
+            "texto": "x",
+            "tipo": "texto",
+            "titulo": "Enunciado"
+          },
+          {
+            "items": [
+              "paso"
+            ],
+            "numerada": true,
+            "ruta": [
+              "aplicacion",
+              "ejemplo",
+              "pasos"
+            ],
+            "tipo": "lista",
+            "titulo": "Pasos"
+          },
+          {
+            "ruta": [
+              "aplicacion",
+              "ejemplo",
+              "resultado"
+            ],
+            "texto": "y",
+            "tipo": "texto",
+            "titulo": "Resultado"
+          }
+        ],
+        "tipo": "grupo",
+        "titulo": "Ejemplo resuelto"
+      },
+      {
+        "items": [
+          "a",
+          "b",
+          "c"
+        ],
+        "numerada": true,
+        "ruta": [
+          "aplicacion",
+          "autocomprobacion"
+        ],
+        "tipo": "lista",
+        "titulo": "Autocomprobación"
+      }
+    ],
+    "revision": 0,
+    "revision_claves": {},
+    "revision_ia": null,
+    "silabo_actualizado": false,
+    "trabajo_id": "<uuid>",
+    "validado": true,
+    "validado_en": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+    "validado_por": "docente.uno@uti.edu.ec",
+    "verificacion_edicion": null,
+    "version_esquema": 1,
+    "version_silabo": "1.0"
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "POST",
+    "ruta": "/asignaturas/{asig}/recursos/{rid}/validar"
+  }
+}

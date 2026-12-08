@@ -1,0 +1,121 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "agentId": "generador-recursos-uti",
+    "events": [
+      {
+        "agentId": "generador-recursos-uti",
+        "id": "servicio:AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+        "message": "Servicio del Generador de Recursos iniciado.",
+        "severity": "info",
+        "status": "ok",
+        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "type": "servicio.iniciado"
+      },
+      {
+        "agentId": "generador-recursos-uti",
+        "id": "silabo:bfee154e813a1d0ebeb4bd1381a88f6c:<epoca-us>",
+        "message": "Sílabo de la materia S91-SIMU-3-90001-9001 importado del SGA.",
+        "severity": "info",
+        "status": "ok",
+        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "type": "silabo.importado"
+      },
+      {
+        "agentId": "generador-recursos-uti",
+        "id": "silabo:692229129445510074c11390e6f6af51:<epoca-us>",
+        "message": "Sílabo de la materia S91-SIMU-3-90002-9002 importado del SGA.",
+        "severity": "info",
+        "status": "ok",
+        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "type": "silabo.importado"
+      },
+      {
+        "agentId": "generador-recursos-uti",
+        "executionId": "<uuid>",
+        "id": "trabajo:<uuid>:solicitado",
+        "message": "Se solicitó Cuestionario (Momento 2, sesión 1).",
+        "severity": "info",
+        "status": "queued",
+        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "type": "recurso.solicitado"
+      },
+      {
+        "agentId": "generador-recursos-uti",
+        "executionId": "<uuid>",
+        "id": "trabajo:<uuid>:listo",
+        "message": "Cuestionario generado (Momento 2, sesión 1).",
+        "metadata": {
+          "count": 10540,
+          "durationMs": "<int>",
+          "success": true
+        },
+        "severity": "info",
+        "status": "ok",
+        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "type": "recurso.generado"
+      },
+      {
+        "agentId": "generador-recursos-uti",
+        "executionId": "<uuid>",
+        "id": "trabajo:<uuid>:solicitado",
+        "message": "Se solicitó Ficha de clase (Momento 2, sesión 1).",
+        "severity": "info",
+        "status": "queued",
+        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "type": "recurso.solicitado"
+      },
+      {
+        "agentId": "generador-recursos-uti",
+        "executionId": "<uuid>",
+        "id": "trabajo:<uuid>:listo",
+        "message": "Ficha de clase generado (Momento 2, sesión 1).",
+        "metadata": {
+          "count": 2507,
+          "durationMs": "<int>",
+          "success": true
+        },
+        "severity": "info",
+        "status": "ok",
+        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "type": "recurso.generado"
+      },
+      {
+        "agentId": "generador-recursos-uti",
+        "executionId": "<uuid>",
+        "id": "trabajo:<uuid>:listo",
+        "message": "Presentación (PowerPoint) generado (Momento 2, sesión 1).",
+        "metadata": {
+          "count": 0,
+          "durationMs": "<int>",
+          "success": true
+        },
+        "severity": "info",
+        "status": "ok",
+        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "type": "recurso.generado"
+      },
+      {
+        "agentId": "generador-recursos-uti",
+        "executionId": "<uuid>",
+        "id": "trabajo:<uuid>:solicitado",
+        "message": "Se solicitó Presentación (PowerPoint) (Momento 2, sesión 1).",
+        "severity": "info",
+        "status": "queued",
+        "timestamp": "AAAA-MM-DDTHH:MM:SS[.ffffff]Z",
+        "type": "recurso.solicitado"
+      }
+    ],
+    "hasMore": false,
+    "nextCursor": "<str>"
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/v1/events"
+  }
+}

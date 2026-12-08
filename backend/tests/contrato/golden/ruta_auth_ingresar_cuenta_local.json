@@ -1,0 +1,19 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "http://localhost:5173",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "correo": "cuenta.local@uti.edu.ec",
+    "materias": []
+  },
+  "estado": 200,
+  "set-cookie": [
+    "sesion=<valor>; HttpOnly; Max-Age=604800; Path=/; SameSite=lax; Secure"
+  ],
+  "solicitud": {
+    "metodo": "POST",
+    "ruta": "/auth/ingresar"
+  }
+}

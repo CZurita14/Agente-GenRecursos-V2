@@ -1,0 +1,18 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "mensaje": "Sesión cerrada"
+  },
+  "estado": 200,
+  "set-cookie": [
+    "sesion=\"\"; expires=<fecha-http>; HttpOnly; Max-Age=0; Path=/; SameSite=lax; Secure"
+  ],
+  "solicitud": {
+    "metodo": "POST",
+    "ruta": "/auth/salir"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "costo_usd": 0.138,
+    "trabajos": [
+      {
+        "estado": "en_cola",
+        "herramienta": "tarjetas",
+        "id": "<uuid>"
+      },
+      {
+        "estado": "en_cola",
+        "herramienta": "cuestionario",
+        "id": "<uuid>"
+      },
+      {
+        "estado": "en_cola",
+        "herramienta": "tarjetas",
+        "id": "<uuid>"
+      }
+    ]
+  },
+  "estado": 202,
+  "solicitud": {
+    "metodo": "POST",
+    "ruta": "/asignaturas/{asig}/plan-evaluacion/lote"
+  }
+}

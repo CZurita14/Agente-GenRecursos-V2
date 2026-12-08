@@ -1,0 +1,15 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "http://localhost:5173",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "detail": "El archivo no es un PDF"
+  },
+  "estado": 422,
+  "solicitud": {
+    "metodo": "POST",
+    "ruta": "/silabos/pdf"
+  }
+}

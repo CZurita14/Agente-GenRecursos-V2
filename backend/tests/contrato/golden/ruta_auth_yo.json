@@ -1,0 +1,19 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "cambiar_clave": false,
+    "correo": "docente.uno@uti.edu.ec",
+    "cuenta_local": false,
+    "cuentas_locales": false,
+    "rol": "docente"
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/auth/yo"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "http://localhost:5173",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "acceso_prueba": false,
+    "cuentas_locales": true
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/auth/modo"
+  }
+}

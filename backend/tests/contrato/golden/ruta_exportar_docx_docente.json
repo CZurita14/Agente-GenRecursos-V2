@@ -1,0 +1,19 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "cache-control": "private, no-store",
+    "content-disposition": "attachment; filename=\"Respuestas - Cuestionario - Momento 2, sesion 1 - Simulado analisis de datos a.docx\"; filename*=UTF-8''Respuestas%20-%20Cuestionario%20-%20Momento%202%2C%20sesi%C3%B3n%201%20-%20Simulado%20analisis%20de%20datos%20a.docx",
+    "content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "x-content-type-options": "nosniff"
+  },
+  "cuerpo": {
+    "bytes_iniciales": "504b0304",
+    "vacio": false
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/asignaturas/{asig}/recursos/{rid}/exportar"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "http://localhost:5173",
+    "content-type": "application/json"
+  },
+  "cuerpo": null,
+  "cuerpo_crudo": "",
+  "estado": 204,
+  "solicitud": {
+    "metodo": "POST",
+    "ruta": "/admin/cuentas/{correo}/estado"
+  }
+}

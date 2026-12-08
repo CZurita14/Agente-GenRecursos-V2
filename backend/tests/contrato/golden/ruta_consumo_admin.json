@@ -1,0 +1,46 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "busqueda_web": {
+      "creditos": 0,
+      "fallidas": 0,
+      "momentos": 0,
+      "por_momento": [],
+      "proveedor": "SearchAPI",
+      "saldo": null,
+      "segundos": "<float>"
+    },
+    "chat": {
+      "pedidos": 0,
+      "tokens": 0
+    },
+    "costo_estimado_llamadas": 0,
+    "costo_usd": 0.0,
+    "desde": "AAAA-MM-DD",
+    "hasta": "AAAA-MM-DD",
+    "por_herramienta": [],
+    "proyectos": [],
+    "recientes": [],
+    "tarifa": {
+      "fuente": "https://api-docs.deepseek.com/quick_start/pricing",
+      "vigencia": "AAAA-MM-DD"
+    },
+    "totales": {
+      "fallos": 0,
+      "llamadas": 0,
+      "segundos": "<float>",
+      "tokens_cache": 0,
+      "tokens_entrada": 0,
+      "tokens_salida": 0
+    }
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/consumo"
+  }
+}

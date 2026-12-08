@@ -1,0 +1,15 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "cache-control": "no-store",
+    "content-type": "application/json"
+  },
+  "cuerpo": null,
+  "cuerpo_crudo": "",
+  "estado": 200,
+  "solicitud": {
+    "metodo": "HEAD",
+    "ruta": "/salud/listo"
+  }
+}

@@ -1,0 +1,151 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "momentos": [
+      {
+        "contexto_docente": null,
+        "evidencia": "Matriz Probabilística de Riesgos y Vulnerabilidades: Un esquema analítico de reglas condicionales y probabilidades calculadas (utilizando Numiqo), aplicando el Teorema de Bayes o distribuciones de probabilidad sobre los datos de seguridad. Este esquema define la lógica matemática (condicionales algorítmicas) que alimentará el motor de decisiones y alertas del software de monitoreo.",
+        "fase": {
+          "nombre": "Diagnóstico inicial",
+          "proposito": "levanta y analiza la situación de partida del problema con la teoría del momento 1"
+        },
+        "fecha_fin": "AAAA-MM-DD",
+        "fecha_inicio": "AAAA-MM-DD",
+        "guia": null,
+        "id": "M2",
+        "numero": 2,
+        "politica_ia": "Se autoriza el uso de IA generativa como apoyo heurístico para plantear estructuras lógicas o comprender distribuciones probabilísticas complejas. El estudiante tiene la obligación de auditar críticamente cada sugerencia, validando los cálculos manualmente mediante la calculadora Numiqo para garantizar la exactitud matemática de las reglas de seguridad, asumiendo total autoría sobre la matriz entregada.",
+        "ra": [
+          {
+            "id": "RA2",
+            "texto": "Aplica de manera efectiva y precisa las técnicas de análisis de datos en la resolución de problemas de ingeniería, demostrando un dominio sólido y obteniendo resultados confiables para la toma de decisiones."
+          }
+        ],
+        "recursos": [
+          {
+            "ambito_id": "M2-S1",
+            "estado": "listo",
+            "herramienta": "cuestionario",
+            "id": "<uuid>",
+            "nombre": "Cuestionario",
+            "por_regenerar": false,
+            "validado": true
+          },
+          {
+            "ambito_id": "M2-S1",
+            "estado": "listo",
+            "herramienta": "ficha_clase",
+            "id": "<uuid>",
+            "nombre": "Ficha de clase",
+            "por_regenerar": false,
+            "validado": false
+          },
+          {
+            "ambito_id": "M2-S1",
+            "estado": "listo",
+            "herramienta": "presentacion",
+            "id": "<uuid>",
+            "nombre": "Presentación (PowerPoint)",
+            "por_regenerar": false,
+            "validado": true
+          }
+        ],
+        "resumen": {
+          "por_regenerar": 0,
+          "total": 3,
+          "validados": 2
+        },
+        "sesiones": [
+          {
+            "contenidos": [
+              "DISTRIBUCIONES ESTADÍSTICAS"
+            ],
+            "fecha": "AAAA-MM-DD",
+            "id": "M2-S1",
+            "numero": 1
+          },
+          {
+            "contenidos": [
+              "DISTRIBUCIONES ESTADÍSTICAS"
+            ],
+            "fecha": "AAAA-MM-DD",
+            "id": "M2-S2",
+            "numero": 2
+          }
+        ],
+        "titulo": "Planeación y Diseño - Modelado Probabilístico de Riesgos y Vulnerabilidades."
+      },
+      {
+        "contexto_docente": null,
+        "evidencia": "Definición Inferencial de Umbrales de Seguridad: Un documento técnico que utiliza pruebas de hipótesis e intervalos de confianza (procesados en JASP) para diferenciar estadísticamente picos de tráfico normales de posibles ataques (ej. ataques DDoS). Esta evidencia justifica numéricamente los valores de corte exactos que el algoritmo del software utilizará para disparar alertas críticas de intrusión.",
+        "fase": {
+          "nombre": "Implementación",
+          "proposito": "aplica la teoría para implementar la solución: requerimientos, diseño y construcción"
+        },
+        "fecha_fin": "AAAA-MM-DD",
+        "fecha_inicio": "AAAA-MM-DD",
+        "guia": null,
+        "id": "M3",
+        "numero": 3,
+        "politica_ia": "Se permite el uso de IA generativa (como Claude o ChatGPT) como asistente metodológico para interpretar de forma preliminar los estadísticos de prueba (ej. valor p, F de Fisher). Sin embargo, el estudiante debe auditar críticamente estas interpretaciones frente a la teoría estadística y el contexto de la ciberseguridad, asegurando que no existan sesgos o \"alucinaciones\" al definir los umbrales críticos de las alertas. El estudiante asume la responsabilidad ética y autoría total del reporte.",
+        "ra": [
+          {
+            "id": "RA3",
+            "texto": "Contrasta hipótesis operativas y estima parámetros poblacionales utilizando estadística inferencial clásica (pruebas paramétricas y ANOVA), para validar el comportamiento de los datos y fundamentar las decisiones algorítmicas."
+          }
+        ],
+        "recursos": [],
+        "resumen": {
+          "por_regenerar": 0,
+          "total": 0,
+          "validados": 0
+        },
+        "sesiones": [
+          {
+            "contenidos": [
+              "ESTIMACIÓN DE PARÁMETROS ESTADÍSTICOS"
+            ],
+            "fecha": "AAAA-MM-DD",
+            "id": "M3-S1",
+            "numero": 1
+          },
+          {
+            "contenidos": [
+              "PARÁMETROS ESTADÍSTICOS"
+            ],
+            "fecha": "AAAA-MM-DD",
+            "id": "M3-S2",
+            "numero": 2
+          },
+          {
+            "contenidos": [
+              "HIPÓTESIS DE GRUPOS"
+            ],
+            "fecha": "AAAA-MM-DD",
+            "id": "M3-S3",
+            "numero": 3
+          },
+          {
+            "contenidos": [
+              "HIPÓTESIS ESTADÍSTICAS"
+            ],
+            "fecha": "AAAA-MM-DD",
+            "id": "M3-S4",
+            "numero": 4
+          }
+        ],
+        "titulo": "Resolución del Problema - Inferencia Estadística para la Detección de Anomalías"
+      }
+    ],
+    "rol": "dueno"
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/asignaturas/{asig}/momentos"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "http://localhost:5173",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "correo": "nueva.cuenta@uti.edu.ec"
+  },
+  "estado": 201,
+  "solicitud": {
+    "metodo": "POST",
+    "ruta": "/admin/cuentas"
+  }
+}

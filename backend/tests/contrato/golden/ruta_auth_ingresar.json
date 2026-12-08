@@ -1,0 +1,50 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "correo": "docente.uno@uti.edu.ec",
+    "materias": [
+      {
+        "asignatura_id": "<uuid>",
+        "carrera": "SOFTWARE",
+        "codigo_pf": "S91-SIMU-3-90001-9001",
+        "estado": "sin_cambios",
+        "estado_sga": "ACTIVA",
+        "id_sga": "90001",
+        "nombre": "SIMULADO ANALISIS DE DATOS A",
+        "paralelo": "1"
+      },
+      {
+        "asignatura_id": "<uuid>",
+        "carrera": "SOFTWARE",
+        "codigo_pf": "S91-SIMU-3-90001-9001",
+        "estado": "sin_cambios",
+        "estado_sga": "ACTIVA",
+        "id_sga": "90002",
+        "nombre": "SIMULADO ANALISIS DE DATOS A",
+        "paralelo": "2"
+      },
+      {
+        "asignatura_id": "<uuid>",
+        "carrera": "SOFTWARE",
+        "codigo_pf": "S91-SIMU-3-90002-9002",
+        "estado": "sin_cambios",
+        "estado_sga": "ACTIVA",
+        "id_sga": "90003",
+        "nombre": "SIMULADO ANALISIS DE DATOS B",
+        "paralelo": "1"
+      }
+    ]
+  },
+  "estado": 200,
+  "set-cookie": [
+    "sesion=<valor>; HttpOnly; Max-Age=604800; Path=/; SameSite=lax; Secure"
+  ],
+  "solicitud": {
+    "metodo": "POST",
+    "ruta": "/auth/ingresar"
+  }
+}

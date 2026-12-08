@@ -1,0 +1,32 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": [
+    {
+      "agente": "ingenierias",
+      "codigo_pf": "S91-SIMU-3-90001-9001",
+      "dueno": "docente.uno@uti.edu.ec",
+      "id": "<uuid>",
+      "nombre": "SIMULADO ANALISIS DE DATOS A",
+      "rol": "dueno",
+      "version_silabo": "1.0"
+    },
+    {
+      "agente": "ingenierias",
+      "codigo_pf": "S91-SIMU-3-90002-9002",
+      "dueno": "docente.uno@uti.edu.ec",
+      "id": "<uuid>",
+      "nombre": "SIMULADO ANALISIS DE DATOS B",
+      "rol": "dueno",
+      "version_silabo": "2.0"
+    }
+  ],
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/asignaturas"
+  }
+}

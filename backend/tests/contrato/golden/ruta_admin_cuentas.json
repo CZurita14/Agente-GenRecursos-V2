@@ -1,0 +1,24 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "http://localhost:5173",
+    "content-type": "application/json"
+  },
+  "cuerpo": [
+    {
+      "activa": true,
+      "cambiar_clave": true,
+      "correo": "cuenta.local@uti.edu.ec",
+      "creada": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "creada_por": "admin@uti.edu.ec",
+      "materias": 0,
+      "nombre": "Cuenta Local de Prueba",
+      "ultimo_ingreso": null
+    }
+  ],
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/admin/cuentas"
+  }
+}

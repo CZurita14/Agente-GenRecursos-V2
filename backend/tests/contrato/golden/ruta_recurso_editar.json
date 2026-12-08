@@ -1,0 +1,224 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "actualizado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+    "ambito_id": "M2-S1",
+    "asignatura_id": "<uuid>",
+    "contenido": [
+      {
+        "contenido": "DISTRIBUCIONES ESTADÍSTICAS",
+        "contexto": "Una empresa usa datos ficticios para analizar eventos de red durante tres meses y fundamentar una decisión técnica responsable.",
+        "correcta": 0,
+        "foco": "modelando distribuciones",
+        "item_id": "i1",
+        "nivel": "receptivo",
+        "opciones": [
+          {
+            "error_que_representa": "e",
+            "justificacion": "j",
+            "texto": "VALIDA"
+          },
+          {
+            "error_que_representa": "e",
+            "justificacion": "j",
+            "texto": "Error 1"
+          },
+          {
+            "error_que_representa": "e",
+            "justificacion": "j",
+            "texto": "Error 2"
+          },
+          {
+            "error_que_representa": "e",
+            "justificacion": "j",
+            "texto": "Error 3"
+          }
+        ],
+        "pregunta": "¿Cómo interpreta 4cd9b 7672d 7fbee 8fb51 fb1e0 49f69 03420 35f54 3a8ef e734b 7b5ff b0c15?",
+        "ra": "RA2",
+        "razonamiento": [
+          "paso 1",
+          "paso 2"
+        ]
+      },
+      {
+        "contenido": "DISTRIBUCIONES ESTADÍSTICAS",
+        "contexto": "Una empresa usa datos ficticios para analizar eventos de red durante tres meses y fundamentar una decisión técnica responsable.",
+        "correcta": 0,
+        "foco": "DISTRIBUCIONES ESTADÍSTICAS",
+        "item_id": "i2",
+        "nivel": "resolutivo",
+        "opciones": [
+          {
+            "error_que_representa": "e",
+            "justificacion": "j",
+            "texto": "VALIDA"
+          },
+          {
+            "error_que_representa": "e",
+            "justificacion": "j",
+            "texto": "Error 1"
+          },
+          {
+            "error_que_representa": "e",
+            "justificacion": "j",
+            "texto": "Error 2"
+          },
+          {
+            "error_que_representa": "e",
+            "justificacion": "j",
+            "texto": "Error 3"
+          }
+        ],
+        "pregunta": "¿Cómo interpreta 420fc e3141 75df4 02adb eae3c fbbb8 5665b 72d8b 9bc23 46f46 3e32a 82f64?",
+        "ra": "RA2",
+        "razonamiento": [
+          "paso 1",
+          "paso 2"
+        ]
+      },
+      {
+        "contenido": "DISTRIBUCIONES ESTADÍSTICAS",
+        "contexto": "Una empresa usa datos ficticios para analizar eventos de red durante tres meses y fundamentar una decisión técnica responsable.",
+        "correcta": 0,
+        "foco": "asincrónicas.",
+        "item_id": "i3",
+        "nivel": "resolutivo",
+        "opciones": [
+          {
+            "error_que_representa": "e",
+            "justificacion": "j",
+            "texto": "VALIDA"
+          },
+          {
+            "error_que_representa": "e",
+            "justificacion": "j",
+            "texto": "Error 1"
+          },
+          {
+            "error_que_representa": "e",
+            "justificacion": "j",
+            "texto": "Error 2"
+          },
+          {
+            "error_que_representa": "e",
+            "justificacion": "j",
+            "texto": "Error 3"
+          }
+        ],
+        "pregunta": "¿Cómo interpreta 9a83c 6cb11 26d93 de4a3 0715b 28f1f 4b26b 983c5 7fb39 e6d82 6d7e8 93ae4?",
+        "ra": "RA2",
+        "razonamiento": [
+          "paso 1",
+          "paso 2"
+        ]
+      },
+      {
+        "contenido": "DISTRIBUCIONES ESTADÍSTICAS",
+        "contexto": "Una empresa usa datos ficticios para analizar eventos de red durante tres meses y fundamentar una decisión técnica responsable.",
+        "correcta": 0,
+        "foco": "Uso intensivo de Numiqo para resolver problemas de probabilidad discreta y continua.",
+        "item_id": "i4",
+        "nivel": "reflexivo",
+        "opciones": [
+          {
+            "error_que_representa": "e",
+            "justificacion": "j",
+            "texto": "VALIDA"
+          },
+          {
+            "error_que_representa": "e",
+            "justificacion": "j",
+            "texto": "Error 1"
+          },
+          {
+            "error_que_representa": "e",
+            "justificacion": "j",
+            "texto": "Error 2"
+          },
+          {
+            "error_que_representa": "e",
+            "justificacion": "j",
+            "texto": "Error 3"
+          }
+        ],
+        "pregunta": "¿Cómo interpreta 6ed50 45938 d710d 07514 2228a 0a53a eda72 1a451 b46d0 4894f 98e74 7211a?",
+        "ra": "RA2",
+        "razonamiento": [
+          "paso 1",
+          "paso 2"
+        ]
+      }
+    ],
+    "creado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+    "estado": "listo",
+    "evidencia": {
+      "agente": "ingenierias",
+      "borrador": true,
+      "clase_id": "M2-S1",
+      "contenidos": [
+        "DISTRIBUCIONES ESTADÍSTICAS"
+      ],
+      "devoluciones": 0,
+      "momento": "Planeación y Diseño - Modelado Probabilístico de Riesgos y Vulnerabilidades.",
+      "motivos_revision": [],
+      "perfil_dificultad": "fundamentacion",
+      "ra": [
+        "RA2"
+      ],
+      "razonador_version": null,
+      "tabla_planificada": {
+        "critico": 0,
+        "receptivo": 1,
+        "reflexivo": 1,
+        "resolutivo": 2
+      },
+      "tabla_real": {
+        "critico": 0,
+        "receptivo": 1,
+        "reflexivo": 1,
+        "resolutivo": 2
+      },
+      "tokens": [
+        10228,
+        312
+      ],
+      "veredictos": {
+        "i1": "ok",
+        "i2": "ok",
+        "i3": "ok",
+        "i4": "ok"
+      },
+      "verificaciones": {
+        "i1": [],
+        "i2": [],
+        "i3": [],
+        "i4": []
+      }
+    },
+    "evidencia_vigente": true,
+    "herramienta": "cuestionario",
+    "id": "<uuid>",
+    "presentacion": [],
+    "revision": 0,
+    "revision_claves": {},
+    "revision_ia": null,
+    "silabo_actualizado": false,
+    "trabajo_id": "<uuid>",
+    "validado": true,
+    "validado_en": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+    "validado_por": "docente.uno@uti.edu.ec",
+    "verificacion_edicion": null,
+    "version_esquema": 1,
+    "version_silabo": "1.0"
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "PUT",
+    "ruta": "/asignaturas/{asig}/recursos/{rid}"
+  }
+}

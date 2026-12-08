@@ -1,0 +1,23 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "creado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+    "estado": "en_cola",
+    "id": "<uuid>",
+    "mensaje": "Revisa la redacción",
+    "orden": 2,
+    "recurso_id": null,
+    "respuesta": null,
+    "revision_resultado": null,
+    "trabajos": []
+  },
+  "estado": 202,
+  "solicitud": {
+    "metodo": "POST",
+    "ruta": "/asignaturas/{aid}/chat"
+  }
+}

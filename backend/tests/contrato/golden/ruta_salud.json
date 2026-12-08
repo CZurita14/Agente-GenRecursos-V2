@@ -1,0 +1,20 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "agentes": [
+      "general",
+      "ingenierias"
+    ],
+    "estado": "ok",
+    "ia": true
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/salud"
+  }
+}

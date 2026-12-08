@@ -1,0 +1,15 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "detail": "No encontrado"
+  },
+  "estado": 404,
+  "solicitud": {
+    "metodo": "POST",
+    "ruta": "/auth/prueba"
+  }
+}

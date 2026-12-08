@@ -1,0 +1,37 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "asignatura": 0,
+    "carpeta": "docente_uno_simulado_simulado_analisis_de_datos_a",
+    "momentos": [
+      {
+        "fase": "Diagnóstico inicial",
+        "guia_validada": false,
+        "numero": 2,
+        "por_regenerar": 0,
+        "titulo": "Planeación y Diseño - Modelado Probabilístico de Riesgos y Vulnerabilidades.",
+        "total": 3,
+        "validados": 2
+      },
+      {
+        "fase": "Implementación",
+        "guia_validada": false,
+        "numero": 3,
+        "por_regenerar": 0,
+        "titulo": "Resolución del Problema - Inferencia Estadística para la Detección de Anomalías",
+        "total": 0,
+        "validados": 0
+      }
+    ],
+    "validados": 2
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/asignaturas/{asig}/descarga/resumen"
+  }
+}

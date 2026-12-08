@@ -1,0 +1,41 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "desde": "AAAA-MM-DD",
+    "hasta": "AAAA-MM-DD",
+    "por_rol": [
+      {
+        "fallos": 1,
+        "llamadas": 1,
+        "rol": "revisor",
+        "segundos": "<float>",
+        "tokens_entrada": 4000,
+        "tokens_salida": 500
+      },
+      {
+        "fallos": 0,
+        "llamadas": 1,
+        "rol": "worker",
+        "segundos": "<float>",
+        "tokens_entrada": 12000,
+        "tokens_salida": 3000
+      }
+    ],
+    "totales": {
+      "fallos": 1,
+      "llamadas": 2,
+      "segundos": "<float>",
+      "tokens_entrada": 16000,
+      "tokens_salida": 3500
+    }
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/admin/consumo"
+  }
+}

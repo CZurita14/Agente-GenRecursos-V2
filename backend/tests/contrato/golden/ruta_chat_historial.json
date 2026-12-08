@@ -1,0 +1,28 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "pedidos": [
+      {
+        "creado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+        "estado": "en_cola",
+        "id": "<uuid>",
+        "mensaje": "Haz más precisa la pregunta 1",
+        "orden": 1,
+        "recurso_id": "<uuid>",
+        "respuesta": null,
+        "revision_resultado": null,
+        "trabajos": []
+      }
+    ],
+    "siguiente": null
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "GET",
+    "ruta": "/asignaturas/{aid}/chat"
+  }
+}

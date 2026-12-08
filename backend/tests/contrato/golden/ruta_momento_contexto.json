@@ -1,0 +1,96 @@
+{
+  "cabeceras": {
+    "access-control-allow-credentials": "true",
+    "access-control-allow-origin": "https://materiales.example",
+    "content-type": "application/json"
+  },
+  "cuerpo": {
+    "contexto_docente": {
+      "actualizado": "AAAA-MM-DDTHH:MM:SS[.ffffff]+00:00",
+      "revision": 1,
+      "texto": "En este momento los estudiantes trabajan con datos de una cooperativa ficticia de la zona y deben relacionar la teoría con su práctica de laboratorio.",
+      "verificaciones": [
+        "extensión",
+        "sin datos personales",
+        "texto plano",
+        "sin órdenes al sistema",
+        "respeta la integridad académica"
+      ]
+    },
+    "evidencia": "Matriz Probabilística de Riesgos y Vulnerabilidades: Un esquema analítico de reglas condicionales y probabilidades calculadas (utilizando Numiqo), aplicando el Teorema de Bayes o distribuciones de probabilidad sobre los datos de seguridad. Este esquema define la lógica matemática (condicionales algorítmicas) que alimentará el motor de decisiones y alertas del software de monitoreo.",
+    "fase": {
+      "nombre": "Diagnóstico inicial",
+      "proposito": "levanta y analiza la situación de partida del problema con la teoría del momento 1"
+    },
+    "fecha_fin": "AAAA-MM-DD",
+    "fecha_inicio": "AAAA-MM-DD",
+    "guia": null,
+    "id": "M2",
+    "numero": 2,
+    "politica_ia": "Se autoriza el uso de IA generativa como apoyo heurístico para plantear estructuras lógicas o comprender distribuciones probabilísticas complejas. El estudiante tiene la obligación de auditar críticamente cada sugerencia, validando los cálculos manualmente mediante la calculadora Numiqo para garantizar la exactitud matemática de las reglas de seguridad, asumiendo total autoría sobre la matriz entregada.",
+    "ra": [
+      {
+        "id": "RA2",
+        "texto": "Aplica de manera efectiva y precisa las técnicas de análisis de datos en la resolución de problemas de ingeniería, demostrando un dominio sólido y obteniendo resultados confiables para la toma de decisiones."
+      }
+    ],
+    "recursos": [
+      {
+        "ambito_id": "M2-S1",
+        "estado": "listo",
+        "herramienta": "cuestionario",
+        "id": "<uuid>",
+        "nombre": "Cuestionario",
+        "por_regenerar": true,
+        "validado": true
+      },
+      {
+        "ambito_id": "M2-S1",
+        "estado": "listo",
+        "herramienta": "ficha_clase",
+        "id": "<uuid>",
+        "nombre": "Ficha de clase",
+        "por_regenerar": true,
+        "validado": false
+      },
+      {
+        "ambito_id": "M2-S1",
+        "estado": "listo",
+        "herramienta": "presentacion",
+        "id": "<uuid>",
+        "nombre": "Presentación (PowerPoint)",
+        "por_regenerar": true,
+        "validado": true
+      }
+    ],
+    "resumen": {
+      "por_regenerar": 3,
+      "total": 3,
+      "validados": 2
+    },
+    "sesiones": [
+      {
+        "contenidos": [
+          "DISTRIBUCIONES ESTADÍSTICAS"
+        ],
+        "fecha": "AAAA-MM-DD",
+        "id": "M2-S1",
+        "numero": 1
+      },
+      {
+        "contenidos": [
+          "DISTRIBUCIONES ESTADÍSTICAS"
+        ],
+        "fecha": "AAAA-MM-DD",
+        "id": "M2-S2",
+        "numero": 2
+      }
+    ],
+    "titulo": "Planeación y Diseño - Modelado Probabilístico de Riesgos y Vulnerabilidades."
+  },
+  "estado": 200,
+  "solicitud": {
+    "metodo": "PUT",
+    "ruta": "/asignaturas/{asig}/momentos/{numero}/contexto"
+  }
+}
