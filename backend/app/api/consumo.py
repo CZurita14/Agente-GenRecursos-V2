@@ -78,15 +78,17 @@ def consumo(request: Request, desde: date | None = None, hasta: date | None = No
     correo = request.state.usuario
     with closing(request.app.state.conexion()) as conn:
         conn.autocommit = True
-        conn.execute("set statement_timeout to '3s'")
-        propias = [f["id"] for f in conn.execute(
-            "select id from asignatura where dueno=%s or id in "
-            "(select asignatura_id from asignatura_acceso where correo=%s)", (correo, correo))]
-        if asignatura is not None:
-            if asignatura not in propias:
-                raise HTTPException(404, "Proyecto Formativo inexistente")
-            propias = [asignatura]
-        datos = resumen(conn, propias, inicio, fin)
+        # `set local`: el límite vale para cada consulta del resumen y muere con la transacción.
+        with conn.transaction():
+            conn.execute("set local statement_timeout to '3s'")
+            propias = [f["id"] for f in conn.execute(
+                "select id from asignatura where dueno=%s or id in "
+                "(select asignatura_id from asignatura_acceso where correo=%s)", (correo, correo))]
+            if asignatura is not None:
+                if asignatura not in propias:
+                    raise HTTPException(404, "Proyecto Formativo inexistente")
+                propias = [asignatura]
+            datos = resumen(conn, propias, inicio, fin)
     datos["busqueda_web"]["saldo"] = _saldo_searchapi(request.app.state.config)
     return {"desde": desde, "hasta": hasta, **datos}
 

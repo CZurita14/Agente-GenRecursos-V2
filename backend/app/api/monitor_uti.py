@@ -12,7 +12,7 @@ herramienta, el ámbito, el estado, duraciones, tokens y rutas de campos. Nunca 
 texto del sílabo, contenido de recursos, conversaciones ni razonamiento del modelo.
 """
 import base64
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
@@ -47,11 +47,14 @@ def _autorizar(request: Request) -> str:
     return config.monitor_agent_id
 
 
+@contextmanager
 def _conexion(request: Request):
-    conn = request.app.state.conexion()
-    conn.autocommit = True
-    conn.execute("set statement_timeout to '3s'")
-    return closing(conn)
+    """Conexión con 3 s por consulta; `set local` dentro de una transacción, así el límite no sigue en ella."""
+    with closing(request.app.state.conexion()) as conn:
+        conn.autocommit = True
+        with conn.transaction():
+            conn.execute("set local statement_timeout to '3s'")
+            yield conn
 
 
 @router.get("/capabilities")

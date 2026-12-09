@@ -44,10 +44,12 @@ def _hash_token(token: str) -> str:
 
 class ServicioAuth:
     def __init__(self, conexion, secreto: str, proveedor=None, asignaturas=None, *, ahora=None,
-                 sincronizacion_max_s: float = 45, cuentas_locales: bool = False):
+                 sincronizacion_max_s: float = 45, cuentas_locales: bool = False, bitacora=None):
         if len(secreto) < 32:
             raise ValueError("El secreto de autenticación necesita al menos 32 caracteres")
         self.conexion, self.secreto = conexion, secreto.encode()
+        # auth_registro por su propia conexión (en producción, `crudo.independiente`); sin ella, la fábrica.
+        self.bitacora = bitacora or (lambda: closing(self.conexion()))
         # `proveedor` es el SGA; `asignaturas` guarda los sílabos que trae la sincronización.
         self.proveedor, self.asignaturas = proveedor, asignaturas
         self.ahora = ahora or (lambda: datetime.now(timezone.utc))
@@ -115,7 +117,7 @@ class ServicioAuth:
                    usuario_hash: str | None = None) -> None:
         """Deja el evento en auth_registro. Un fallo al registrar no cambia el resultado del ingreso."""
         try:
-            with closing(self.conexion()) as conn:
+            with self.bitacora() as conn:
                 conn.autocommit = True
                 conn.execute("insert into auth_registro (creado,evento,correo,usuario_hash,ip) "
                              "values (%s,%s,%s,%s,%s)",

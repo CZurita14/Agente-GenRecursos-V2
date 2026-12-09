@@ -61,8 +61,10 @@ def _iso(valor):
 
 
 class ServicioMomentos:
-    def __init__(self, conexion, recursos):
+    def __init__(self, conexion, recursos, *, candado=None):
         self.conexion, self.recursos = conexion, recursos
+        # Conexión del candado de sesión del lote (en producción, `crudo.independiente`); sin ella, la fábrica.
+        self.candado = candado or (lambda: closing(self.conexion()))
 
     def momentos(self, aid, correo):
         with closing(self.conexion()) as conn:
@@ -263,7 +265,7 @@ class ServicioMomentos:
 
         # Un solo «Preparar» a la vez por asignatura: dos pedidos simultáneos (doble clic, dos pestañas) calcularían el
         # mismo lote y duplicarían lo que lleva indicaciones (no pasa por la deduplicación de `generar`).
-        with closing(self.conexion()) as candado:
+        with self.candado() as candado:
             candado.autocommit = True
             if not candado.execute("select pg_try_advisory_lock(hashtextextended(%s, 0)) as ok",
                                    (f"lote:{aid}",)).fetchone()["ok"]:

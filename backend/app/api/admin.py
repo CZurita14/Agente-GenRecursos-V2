@@ -21,10 +21,13 @@ def consumo(request: Request, desde: date | None = None, hasta: date | None = No
     fin = datetime.combine(hasta + timedelta(days=1), time.min, tzinfo=timezone.utc)
     with closing(request.app.state.conexion()) as conn:
         conn.autocommit = True
-        conn.execute("set statement_timeout to '3s'")
-        filas = conn.execute("select case when rol in ('worker','revisor','coordinador') then rol else 'otro' end rol,"
-                             "count(*) llamadas,sum(tokens_entrada) tokens_entrada,sum(tokens_salida) tokens_salida,"
-                             "sum(segundos) segundos,count(*) filter (where not ok) fallos "
-                             "from llamada_llm where creado>=%s and creado<%s group by 1 order by 1", (inicio, fin)).fetchall()
+        # `set local`: el límite vale para esta consulta y muere con la transacción.
+        with conn.transaction():
+            conn.execute("set local statement_timeout to '3s'")
+            filas = conn.execute("select case when rol in ('worker','revisor','coordinador') then rol else 'otro' end rol,"
+                                 "count(*) llamadas,sum(tokens_entrada) tokens_entrada,sum(tokens_salida) tokens_salida,"
+                                 "sum(segundos) segundos,count(*) filter (where not ok) fallos "
+                                 "from llamada_llm where creado>=%s and creado<%s group by 1 order by 1",
+                                 (inicio, fin)).fetchall()
     totales = {k: sum(f[k] for f in filas) for k in ("llamadas", "tokens_entrada", "tokens_salida", "segundos", "fallos")}
     return {"desde": desde, "hasta": hasta, "por_rol": filas, "totales": totales}

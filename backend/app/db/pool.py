@@ -4,6 +4,12 @@ Cada petición autenticada usaba al menos cinco conexiones nuevas (cuotas, sesi�
 ruta, auditoría) a unos 15 ms cada una. El pool las reutiliza sin cambiar el código
 que las usa: `pool()` entrega un préstamo con la misma interfaz que una conexión,
 y su `close()` la devuelve en lugar de cerrarla.
+
+Con el puente (`app.db.conexion.conectar`), las conexiones ya salen del pool de Django, que es el que
+las reutiliza: en producción `PoolConexiones(conectar, max_inactivas=0)` no guarda ninguna y, al
+devolverla, la cierra, es decir, el puente hace su `reset` (`statement_timeout`, `lock_timeout`,
+`search_path`, candados de sesión) y la devuelve al pool de Django. Guardarlas aquí retendría cupos
+del pool de Django (`max_size`) sin usarlos. Con una fábrica propia (las pruebas) se comporta como antes.
 """
 import threading
 from collections.abc import Callable
@@ -55,6 +61,9 @@ class PoolConexiones:
         return _Prestamo(self, conn if conn is not None else self._fabrica())
 
     def _devolver(self, conn: psycopg.Connection) -> None:
+        if self._max == 0:
+            conn.close()  # Nada que guardar: el `close()` del puente ya la limpia y la devuelve a Django.
+            return
         # Solo vuelve una conexión sana, sin transacción abierta y sin ajustes de sesión
         # heredados (el código usa `set statement_timeout` a nivel de sesión).
         reutilizable = not conn.closed and not conn.broken

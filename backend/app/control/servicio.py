@@ -8,8 +8,11 @@ log = logging.getLogger(__name__)
 
 
 class ControlAcceso:
-    def __init__(self, conexion, config):
+    def __init__(self, conexion, config, *, bitacora=None):
         self.conexion = conexion
+        # La bitácora escribe por su propia conexión (en producción, `crudo.independiente`): un fallo o una
+        # transacción de quien llama no la arrastra. Sin `bitacora`, usa la fábrica de conexiones.
+        self.bitacora = bitacora or (lambda: closing(self.conexion()))
         self.secreto = config.auth_secreto.get_secret_value().encode()
         self.limites = ControlLimites(conexion, config.auth_secreto.get_secret_value(), {
             "ip_minuto": (config.limite_ip_minuto, 60),
@@ -50,15 +53,17 @@ class ControlAcceso:
                 except LimiteExcedido:
                     # No convertir una ráfaga bloqueada en crecimiento ilimitado de bitácora.
                     return
-            with closing(self.conexion()) as conn:
+            with self.bitacora() as conn:
                 conn.autocommit = True
-                conn.execute("set statement_timeout to '2s'")
-                conn.execute("insert into acceso_api (operacion,metodo,estado,duracion_ms,ip_hash,actor_hash) "
-                             "values (%s,%s,%s,%s,%s,%s)",
-                             (operacion, metodo if metodo in {"GET", "POST", "PUT", "DELETE", "HEAD", "PATCH", "OPTIONS"} else "OTRO",
-                              estado, min(max(0, duracion_ms), 2147483647),
-                              seudonimo(self.secreto, "audit-ip", ip),
-                              seudonimo(self.secreto, "audit-actor", actor) if actor else None))
+                # `set local`: el límite muere con la transacción y no sigue en la conexión.
+                with conn.transaction():
+                    conn.execute("set local statement_timeout to '2s'")
+                    conn.execute("insert into acceso_api (operacion,metodo,estado,duracion_ms,ip_hash,actor_hash) "
+                                 "values (%s,%s,%s,%s,%s,%s)",
+                                 (operacion, metodo if metodo in {"GET", "POST", "PUT", "DELETE", "HEAD", "PATCH", "OPTIONS"} else "OTRO",
+                                  estado, min(max(0, duracion_ms), 2147483647),
+                                  seudonimo(self.secreto, "audit-ip", ip),
+                                  seudonimo(self.secreto, "audit-actor", actor) if actor else None))
         except Exception as exc:
             # El fallo de bitácora no convierte un guardado ya confirmado en un error reintentable.
             # No imprimir excepciones SQL, cuerpos ni claves del cliente.

@@ -15,7 +15,8 @@ import psycopg
 from app.agentes.facultades import cargar_perfiles
 from app.agentes.orquestador import procesar_uno
 from app.config import RAIZ, ajustes
-from app.db.conexion import conectar
+from app.db.conexion import asegurar_django, conectar
+from app.db.crudo import independiente
 from app.db.migrar import aplicar_migraciones, migraciones_preparadas
 from app.llm.cliente import ClienteVLLM
 from app.operacion import LatidoWorker, cargar_razonador, plazo_latido, ruta_latido, validar_configuracion
@@ -33,6 +34,12 @@ def registrar_llamada(conn, datos):
             "%(tokens_salida)s,%(segundos)s,%(ok)s,%(modelo)s,%(tokens_cache)s,%(costo_usd)s)",
             {"modelo": None, "tokens_cache": 0, "costo_usd": None, **datos},
         )
+
+
+def registrar_llamada_aparte(datos):
+    """Bitácora por la conexión `independiente`: queda aunque falle la transacción del trabajo."""
+    with independiente() as conn:
+        registrar_llamada(conn, datos)
 
 
 def preparar_esquema(config):
@@ -90,6 +97,7 @@ def main():
         registro.error('configuración inválida: %s', error)  # Mensajes fijos, sin rutas ni valores.
         raise
     plazo_latido(config)  # Rechaza timeouts sin límite antes de lanzar consumidores.
+    asegurar_django()  # Las conexiones salen del pool de Django: falla aquí si sus settings no cargan.
     gracia = float(os.environ.get('WORKER_GRACIA_S', '570'))
     if not 0 < gracia <= 590 or config.llm_max_concurrencia < 1:
         raise ValueError('Configuración de worker inválida')
@@ -111,12 +119,8 @@ def main():
     def pulsar():
         latido.pulsar(local.numero)
 
-    def registrar(datos):
-        with conectar(config.database_url) as conn:
-            registrar_llamada(conn, datos)
-
     cliente = ClienteConLatido(config.llm_base_url, config.llm_model, config.llm_timeout_s,
-                              config.llm_max_concurrencia, registrar, config.llm_api_key,
+                              config.llm_max_concurrencia, registrar_llamada_aparte, config.llm_api_key,
                               proveedor=config.llm_proveedor, tls_estricto=config.llm_tls_estricto,
                               pulsar=pulsar)
 

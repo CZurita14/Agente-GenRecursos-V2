@@ -12,13 +12,17 @@ from fastapi import FastAPI
 
 from app.api.monitor_uti import router
 from app.config import Ajustes, ajustes
-from app.db.conexion import conectar
+from app.db.conexion import asegurar_django, conectar
 from app.db.pool import PoolConexiones
 
 
 def crear_app_monitor(config: Ajustes | None = None, *, conexion=None) -> FastAPI:
     config = config or ajustes()
-    pool = PoolConexiones(conexion or (lambda: conectar(config.database_url)))
+    if conexion is None:
+        asegurar_django()  # Las conexiones salen del pool de Django (el puente), que las reutiliza.
+        pool = PoolConexiones(conectar, max_inactivas=0)
+    else:
+        pool = PoolConexiones(conexion)
 
     @asynccontextmanager
     async def vida(app):

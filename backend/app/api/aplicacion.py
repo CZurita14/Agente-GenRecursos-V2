@@ -26,7 +26,8 @@ from app.api.errores import registrar_errores
 from app.auth.cuentas import ServicioCuentas
 from app.auth.servicio import ServicioAuth
 from app.config import RAIZ, Ajustes, ajustes
-from app.db.conexion import conectar
+from app.db.conexion import asegurar_django, conectar
+from app.db.crudo import independiente
 from app.db.pool import PoolConexiones
 from app.asignaturas.servicio import ServicioAsignaturas
 from app.recursos.servicio import ServicioRecursos
@@ -41,8 +42,15 @@ from app.sga import SGAError, crear_proveedor
 
 def crear_app(config: Ajustes | None = None, *, transporte=None, auth=None, conexion=None) -> FastAPI:
     config = config or ajustes()
-    # Toda conexión de la API pasa por el pool: sin él, cada petición abría al menos cinco.
-    conexion = PoolConexiones(conexion or (lambda: conectar(config.database_url)))
+    # Toda conexión de la API pasa por el pool: sin él, cada petición abría al menos cinco. En producción
+    # las conexiones salen del pool de Django (el puente), que es el que las reutiliza; las bitácoras y el
+    # candado del lote van por la conexión `independiente`. Con una fábrica inyectada (pruebas), todo va
+    # por esa fábrica, como antes.
+    if conexion is None:
+        asegurar_django()
+        conexion, aparte = PoolConexiones(conectar, max_inactivas=0), independiente
+    else:
+        conexion, aparte = PoolConexiones(conexion), None
 
     @asynccontextmanager
     async def vida(app):
@@ -55,7 +63,7 @@ def crear_app(config: Ajustes | None = None, *, transporte=None, auth=None, cone
         app.state.asignaturas = ServicioAsignaturas(conexion, cargar_catalogo(RAIZ / "kb/catalogo.yaml"),
                                                     app.state.perfiles)
         app.state.recursos = ServicioRecursos(conexion, app.state.perfiles)
-        app.state.momentos = ServicioMomentos(conexion, app.state.recursos)
+        app.state.momentos = ServicioMomentos(conexion, app.state.recursos, candado=aparte)
         if isinstance(app.state.auth, ServicioAuth) and app.state.auth.asignaturas is None:
             app.state.auth.asignaturas = app.state.asignaturas
         verificar = contexto_tls(config.llm_tls_estricto) if transporte is None else True
@@ -72,7 +80,7 @@ def crear_app(config: Ajustes | None = None, *, transporte=None, auth=None, cone
     app.state.conexion = conexion
     if auth is not None and config.auth_secreto is None:
         raise ValueError("La autenticación inyectada requiere AUTH_SECRETO para proteger cuotas y registros")
-    app.state.control = ControlAcceso(conexion, config) if config.auth_secreto else None
+    app.state.control = ControlAcceso(conexion, config, bitacora=aparte) if config.auth_secreto else None
     app.state.auth = auth
     if auth is None and config.auth_secreto is not None:
         try:
@@ -81,7 +89,7 @@ def crear_app(config: Ajustes | None = None, *, transporte=None, auth=None, cone
             proveedor = None  # Sin SGA configurado el ingreso responde 503; /auth/prueba sigue disponible.
         app.state.auth = ServicioAuth(conexion, config.auth_secreto.get_secret_value(), proveedor,
                                       sincronizacion_max_s=config.sga_sincronizacion_max_s,
-                                      cuentas_locales=config.cuentas_locales)
+                                      cuentas_locales=config.cuentas_locales, bitacora=aparte)
     app.state.cuentas = ServicioCuentas(conexion)
     registrar_errores(app)
     app.include_router(auth_router)
