@@ -78,17 +78,21 @@ def test_rutas_declaradas_importables():
 def test_bases_de_datos():
     bases = _construir()["DATABASES"]
     default, independiente = bases["default"], bases["independiente"]
-    assert set(bases) == {"default", "independiente"}
+    assert set(bases) == {"default", "independiente", "candados"}
     assert default["ENGINE"] == "django.db.backends.postgresql"
     assert (default["NAME"], default["HOST"], default["PORT"], default["USER"]) == ("materiales", "base", 5432, "usuario")
     assert default["CONN_MAX_AGE"] == 0
     assert default["OPTIONS"]["pool"] == {"min_size": 1, "max_size": 10}
-    # Misma base, en autocommit, con un pool pequeño propio y espejo de la base de pruebas.
-    for clave in ("ENGINE", "NAME", "HOST", "PORT", "USER", "PASSWORD"):
-        assert independiente[clave] == default[clave], clave
-    assert independiente["AUTOCOMMIT"] is True
-    assert not independiente.get("ATOMIC_REQUESTS")
-    assert independiente["CONN_MAX_AGE"] == 0
+    # Misma base, en autocommit, con un pool propio y espejo de la base de pruebas.
+    for otra in (independiente, bases["candados"]):
+        for clave in ("ENGINE", "NAME", "HOST", "PORT", "USER", "PASSWORD"):
+            assert otra[clave] == default[clave], clave
+        assert otra["AUTOCOMMIT"] is True
+        assert not otra.get("ATOMIC_REQUESTS")
+        assert otra["CONN_MAX_AGE"] == 0
+        assert otra["TEST"] == {"MIRROR": "default"}
+    # Hallazgo de seguridad (T6): el candado del lote tiene su pool, con espera corta (409 en vez de colgarse).
+    assert bases["candados"]["OPTIONS"]["pool"]["timeout"] <= 1
     # Hallazgo de seguridad (T6): las bitácoras no se quedan sin conexiones antes que `default`.
     assert independiente["OPTIONS"]["pool"]["max_size"] >= default["OPTIONS"]["pool"]["max_size"]
     assert independiente["OPTIONS"]["pool"]["timeout"] <= 5

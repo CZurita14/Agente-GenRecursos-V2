@@ -64,6 +64,12 @@ def construir(entorno: Mapping[str, str], *, pruebas: bool) -> dict:
     independiente = {**base, "CONN_MAX_AGE": 0, "AUTOCOMMIT": True, "ATOMIC_REQUESTS": False,
                      "OPTIONS": {**opciones, "pool": {"min_size": 1, "max_size": 10, "timeout": 5}},
                      "TEST": {"MIRROR": "default"}}
+    # Candados de sesión de larga duración (el del lote de «Preparar el parcial»): su propio pool, para que
+    # quien retiene un candado no ocupe cupos de `default` (que el propio lote necesita) ni de las bitácoras.
+    # 4 lotes a la vez por proceso; si no hay conexión en 1 s, el lote responde 409 en vez de esperar.
+    candados = {**base, "CONN_MAX_AGE": 0, "AUTOCOMMIT": True, "ATOMIC_REQUESTS": False,
+                "OPTIONS": {**opciones, "pool": {"min_size": 0, "max_size": 4, "timeout": 1}},
+                "TEST": {"MIRROR": "default"}}
 
     dominio = env.str("DOMINIO", default="").strip()
     api_origen = env.str("API_ORIGEN", default="https://localhost:5173")
@@ -97,7 +103,7 @@ def construir(entorno: Mapping[str, str], *, pruebas: bool) -> dict:
         "DEFAULT_AUTO_FIELD": "django.db.models.BigAutoField",
         # El límite del cuerpo JSON lo aplica la API (API_JSON_MAX_BYTES), no Django.
         "DATA_UPLOAD_MAX_MEMORY_SIZE": None,
-        "DATABASES": {"default": default, "independiente": independiente},
+        "DATABASES": {"default": default, "independiente": independiente, "candados": candados},
         "CORS_ALLOWED_ORIGINS": [api_origen],
         "CORS_ALLOW_CREDENTIALS": True,
         "CORS_ALLOW_METHODS": ["GET", "POST", "PUT", "DELETE"],

@@ -134,6 +134,7 @@ def test_bitacora_sigue_con_dos_lotes_en_curso(bd_django, monkeypatch):
         except Exception as error:  # pragma: no cover - solo para reportar
             errores.append(error)
 
+    monkeypatch.setattr("app.momentos.servicio.exigir_acceso", lambda *a, **k: ({}, "editor"))
     with TestClient(app):  # La vida de la app crea los servicios.
         monkeypatch.setattr(app.state.momentos, "lote_parcial", lote_retenido)
         hilos = [threading.Thread(target=preparar, args=(str(uuid.uuid4()),)) for _ in range(2)]
@@ -160,3 +161,50 @@ def test_bitacora_sigue_con_dos_lotes_en_curso(bd_django, monkeypatch):
                 c.execute("delete from llamada_llm where modelo=%s", (marca,))
                 c.execute("delete from acceso_api where operacion=%s", (marca,))
     assert errores == []
+
+
+def test_muchos_preparar_a_la_vez_no_se_bloquean(bd_django, monkeypatch):
+    """Hallazgo de seguridad: más «Preparar» simultáneos que cupos de `default` terminan (o dan 409), sin colgarse."""
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from starlette.testclient import TestClient
+
+    from app.api.aplicacion import crear_app
+    from app.errores import ErrorDominio
+
+    n = connections["default"].settings_dict["OPTIONS"]["pool"]["max_size"] + 2
+    config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1", llm_model="m",
+                     auth_secreto=SecretStr("s" * 32))
+    app = crear_app(config)  # Cableado de producción: candado por el alias `candados`.
+    salida = threading.Barrier(n, timeout=10)
+
+    def lote_que_usa_la_base(*_):
+        # Como el lote real: pide conexiones de `default` mientras el candado sigue tomado.
+        with closing(app.state.conexion()) as c:
+            c.autocommit = True
+            c.execute("select pg_sleep(0.3)")
+        return {"herramientas": [], "costo_usd": 0}
+
+    def preparar(aid):
+        try:
+            salida.wait()
+        except threading.BrokenBarrierError:
+            pass
+        try:
+            return app.state.momentos.preparar_parcial(aid, "docente@uti.edu.ec", 1)
+        except ErrorDominio as error:
+            return error.codigo
+
+    monkeypatch.setattr("app.momentos.servicio.exigir_acceso", lambda *a, **k: ({}, "editor"))
+    with TestClient(app):
+        monkeypatch.setattr(app.state.momentos, "lote_parcial", lote_que_usa_la_base)
+        inicio = time.monotonic()
+        with ThreadPoolExecutor(max_workers=n) as hilos:
+            futuros = [hilos.submit(preparar, str(uuid.uuid4())) for _ in range(n)]
+            resultados = [f.result(timeout=30) for f in futuros]
+        assert time.monotonic() - inicio < 30
+    completos = [r for r in resultados if isinstance(r, dict)]
+    assert completos and all(r == {"trabajos": [], "costo_usd": 0} for r in completos)
+    assert all(r == 409 for r in resultados if not isinstance(r, dict))

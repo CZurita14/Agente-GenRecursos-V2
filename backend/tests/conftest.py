@@ -25,7 +25,7 @@ def _limpiar_ajustes():
 @pytest.fixture(scope="session")
 def django_db_setup(request, django_test_environment, django_db_blocker, django_db_use_migrations,
                     django_db_keepdb, django_db_createdb, django_db_modify_db_settings):
-    """El de pytest-django, pero la base de pruebas existe siempre (`default` y su espejo `independiente`).
+    """El de pytest-django, pero la base de pruebas existe siempre (`default` y sus espejos).
 
     pytest-django solo la crea si alguna prueba lleva `django_db`; las del puente (`bd_django`, `conn`)
     no lo llevan. Antes de borrarla se cierran los pools del puente, que la tendrían abierta.
@@ -40,11 +40,11 @@ def django_db_setup(request, django_test_environment, django_db_blocker, django_
     alias, serializados = _get_databases_for_setup(request.session.items)
     with django_db_blocker.unblock():
         configuracion = setup_databases(verbosity=request.config.option.verbose, interactive=False,
-                                        aliases=set(alias) | {"default", "independiente"},
+                                        aliases=set(alias) | set(connections),
                                         serialized_aliases=serializados, **argumentos)
     yield
     with django_db_blocker.unblock():
-        for nombre in ("default", "independiente"):
+        for nombre in connections:
             connections[nombre].close()
             connections[nombre].close_pool()
         if not django_db_keepdb:

@@ -27,7 +27,7 @@ from app.auth.cuentas import ServicioCuentas
 from app.auth.servicio import ServicioAuth
 from app.config import RAIZ, Ajustes, ajustes
 from app.db.conexion import asegurar_django, conectar
-from app.db.crudo import independiente
+from app.db.crudo import candado, independiente
 from app.db.pool import PoolConexiones
 from app.asignaturas.servicio import ServicioAsignaturas
 from app.recursos.servicio import ServicioRecursos
@@ -44,14 +44,14 @@ def crear_app(config: Ajustes | None = None, *, transporte=None, auth=None, cone
     config = config or ajustes()
     # Toda conexión de la API pasa por el pool: sin él, cada petición abría al menos cinco. En producción
     # las conexiones salen del pool de Django (el puente), que es el que las reutiliza, y las bitácoras van
-    # por la conexión `independiente`. El candado del lote no: retiene su conexión mientras se arma el lote
-    # y agotaría el pool de las bitácoras; usa un préstamo aparte de `default`, como siempre. Con una
+    # por la conexión `independiente`. El candado del lote retiene su conexión mientras el lote usa otras:
+    # va por su propio alias (`candados`), sin ocupar cupos de `default` ni de las bitácoras. Con una
     # fábrica inyectada (pruebas), todo va por esa fábrica, como antes.
     if conexion is None:
         asegurar_django()
-        conexion, aparte = PoolConexiones(conectar, max_inactivas=0), independiente
+        conexion, aparte, del_lote = PoolConexiones(conectar, max_inactivas=0), independiente, candado
     else:
-        conexion, aparte = PoolConexiones(conexion), None
+        conexion, aparte, del_lote = PoolConexiones(conexion), None, None
 
     @asynccontextmanager
     async def vida(app):
@@ -64,7 +64,7 @@ def crear_app(config: Ajustes | None = None, *, transporte=None, auth=None, cone
         app.state.asignaturas = ServicioAsignaturas(conexion, cargar_catalogo(RAIZ / "kb/catalogo.yaml"),
                                                     app.state.perfiles)
         app.state.recursos = ServicioRecursos(conexion, app.state.perfiles)
-        app.state.momentos = ServicioMomentos(conexion, app.state.recursos)
+        app.state.momentos = ServicioMomentos(conexion, app.state.recursos, candado=del_lote)
         if isinstance(app.state.auth, ServicioAuth) and app.state.auth.asignaturas is None:
             app.state.auth.asignaturas = app.state.asignaturas
         verificar = contexto_tls(config.llm_tls_estricto) if transporte is None else True

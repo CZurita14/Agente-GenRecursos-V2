@@ -6,7 +6,7 @@
   historia y lo generado antes queda «por regenerar».
 - `descarga`: ZIP «<docente>_<materia>» con lo validado, ordenado por momento.
 """
-from contextlib import closing
+from contextlib import ExitStack, closing
 import io
 import re
 import unicodedata
@@ -14,6 +14,7 @@ import zipfile
 
 from app.errores import ErrorDominio
 from psycopg.types.json import Jsonb
+from psycopg_pool import PoolTimeout
 
 from app.agentes.verificador import PALABRAS_POR_PAGINA, palabras_guia
 from app.asignaturas.servicio import exigir_acceso
@@ -61,8 +62,12 @@ def _iso(valor):
 
 
 class ServicioMomentos:
-    def __init__(self, conexion, recursos):
+    def __init__(self, conexion, recursos, *, candado=None):
         self.conexion, self.recursos = conexion, recursos
+        # Conexión del candado de sesión del lote. En producción, `crudo.candado` (alias `candados`): quien
+        # retiene el candado no ocupa cupos del pool que el propio lote necesita, así N «Preparar» a la vez no
+        # se bloquean entre sí. Sin ella (pruebas con una fábrica inyectada), un préstamo aparte de la fábrica.
+        self.candado = candado or (lambda: closing(self.conexion()))
 
     def momentos(self, aid, correo):
         with closing(self.conexion()) as conn:
@@ -263,11 +268,20 @@ class ServicioMomentos:
 
         # Un solo «Preparar» a la vez por asignatura: dos pedidos simultáneos (doble clic, dos pestañas) calcularían el
         # mismo lote y duplicarían lo que lleva indicaciones (no pasa por la deduplicación de `generar`).
-        with closing(self.conexion()) as candado:
+        ocupado = ErrorDominio(409, "Ya se está preparando un parcial de este Proyecto Formativo; espera un momento.")
+        # El acceso se comprueba antes del candado: quien no puede ver el Proyecto Formativo no retiene nada.
+        with closing(self.conexion()) as conn:
+            conn.autocommit = True
+            exigir_acceso(conn, aid, correo)
+        with ExitStack() as pila:
+            try:
+                candado = pila.enter_context(self.candado())
+            except PoolTimeout:
+                raise ocupado from None  # Sin conexión libre para candados: ocupado, nunca esperar.
             candado.autocommit = True
             if not candado.execute("select pg_try_advisory_lock(hashtextextended(%s, 0)) as ok",
                                    (f"lote:{aid}",)).fetchone()["ok"]:
-                raise ErrorDominio(409, "Ya se está preparando un parcial de este Proyecto Formativo; espera un momento.")
+                raise ocupado
             try:
                 lote = self.lote_parcial(aid, correo, bloque, momento)
                 grupos: dict[tuple, list[str]] = {}

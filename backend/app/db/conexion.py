@@ -46,6 +46,7 @@ log = logging.getLogger(__name__)
 
 ALIAS_DEFAULT = "default"
 ALIAS_INDEPENDIENTE = "independiente"
+ALIAS_CANDADOS = "candados"
 
 # Tipos cuyos loaders cambia Django en sus conexiones y que el puente devuelve a los de psycopg.
 _TIPOS_PSYCOPG = ("jsonb", "json", "inet", "cidr", "timestamptz")
