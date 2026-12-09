@@ -22,6 +22,9 @@ def _limpiar_ajustes():
 
 # --- Base de datos (Tarea 2) ------------------------------------------------
 
+POOL_DEFAULT_PRUEBAS = 40
+
+
 @pytest.fixture(scope="session")
 def django_db_setup(request, django_test_environment, django_db_blocker, django_db_use_migrations,
                     django_db_keepdb, django_db_createdb, django_db_modify_db_settings):
@@ -36,6 +39,10 @@ def django_db_setup(request, django_test_environment, django_db_blocker, django_
 
     if not django_db_use_migrations:
         _disable_migrations()
+    # Las pruebas de concurrencia abren más conexiones a la vez que una solicitud real (diez ingresos
+    # contendiendo, cada uno con préstamos anidados): el pool `default` de pruebas es más grande que el de
+    # producción (10) para no medir aquí su tope, que se discute en el reporte de la Tarea 6.
+    connections.settings["default"]["OPTIONS"]["pool"]["max_size"] = POOL_DEFAULT_PRUEBAS
     argumentos = {"keepdb": True} if django_db_keepdb and not django_db_createdb else {}
     alias, serializados = _get_databases_for_setup(request.session.items)
     with django_db_blocker.unblock():

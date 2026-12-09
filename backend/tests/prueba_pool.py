@@ -1,18 +1,27 @@
 """Pool de conexiones de la API (revisión de A5: sin pool, cada petición abría 5 conexiones)."""
 import threading
 
+import psycopg
 import pytest
+from django.db import connections
+from psycopg.rows import dict_row
 
-from app.db.conexion import conectar
 from app.db.pool import PoolConexiones
 
 
 @pytest.fixture
 def pool(bd_django):
+    """`PoolConexiones` sobre conexiones psycopg propias a la base de pruebas (lo que se prueba es el pool).
+
+    No usa el puente: sus préstamos salen del pool de Django en microsegundos y cambian la cadencia de
+    `test_uso_concurrente`; una conexión nueva cuesta lo mismo que antes de la Tarea 6.
+    """
     creadas = []
+    bd = connections["default"].settings_dict
 
     def fabrica():
-        c = conectar()
+        c = psycopg.connect(dbname=bd["NAME"], user=bd["USER"], password=bd["PASSWORD"], host=bd["HOST"],
+                            port=bd["PORT"] or None, row_factory=dict_row)
         creadas.append(c)
         return c
 
