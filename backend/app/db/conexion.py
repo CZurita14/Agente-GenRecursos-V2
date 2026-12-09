@@ -39,6 +39,7 @@ variable `DATABASE_URL` que `app.config`.
 """
 import logging
 import os
+import queue
 import threading
 import weakref
 
@@ -95,7 +96,8 @@ class ConexionDjango:
         object.__setattr__(self, "_row_factory", dict_row)
         object.__setattr__(self, "_extra", {})
         # Una conexión olvidada sin `close()` vuelve igual al pool: si no, el pool perdería ese cupo para siempre.
-        fin = weakref.finalize(self, _devolver, envoltura, conn, True)
+        # El finalizador solo la encola (ver `_encolar_olvidada`).
+        fin = weakref.finalize(self, _encolar_olvidada, envoltura, conn)
         fin.atexit = False
         object.__setattr__(self, "_fin", fin)
 
@@ -159,36 +161,34 @@ class ConexionDjango:
         object.__setattr__(self, "_conn", None)
         fin = object.__getattribute__(self, "_fin")
         fin.detach()
-        _devolver(object.__getattribute__(self, "_envoltura"), conn, False)
+        _devolver(object.__getattribute__(self, "_envoltura"), conn)
 
     def __enter__(self):
         return self
 
     def __exit__(self, tipo, valor, traza):
-        # Igual que `psycopg.Connection.__exit__`: confirma o deshace y después cierra (aquí, devuelve).
-        if self.closed:
-            return
-        conn = self._crudo()
+        # Igual que `psycopg.Connection.__exit__`: confirma o deshace y después cierra (aquí, devuelve). Aunque
+        # la conexión psycopg esté rota o cerrada, `close()` corre igual: libera el cupo del pool.
+        conn = object.__getattribute__(self, "_conn")
         try:
-            if tipo is None:
-                conn.commit()
-            else:
-                try:
-                    conn.rollback()
-                except Exception as error:  # noqa: BLE001 - no tapar la excepción original
-                    log.warning("rollback fallido al salir del bloque (%s)", type(error).__name__)
+            if conn is not None and not conn.closed:
+                if tipo is None:
+                    conn.commit()
+                else:
+                    try:
+                        conn.rollback()
+                    except Exception as error:  # noqa: BLE001 - no tapar la excepción original
+                        log.warning("rollback fallido al salir del bloque (%s)", type(error).__name__)
         finally:
-            self.close()
+            self.close()  # Idempotente.
 
     def __repr__(self) -> str:
         conn = object.__getattribute__(self, "_conn")
         return f"<ConexionDjango {object.__getattribute__(self, '_envoltura').alias} {conn!r}>"
 
 
-def _devolver(envoltura, conn: psycopg.Connection, olvidada: bool) -> None:
+def _devolver(envoltura, conn: psycopg.Connection) -> None:
     """Deja la conexión como la entregó el pool (sin transacción ni ajustes de sesión) y se la devuelve."""
-    if olvidada:
-        log.warning("conexión del puente sin close(); se devuelve al pool")
     try:
         if not conn.closed and not conn.broken:
             estado = conn.info.transaction_status
@@ -212,6 +212,43 @@ def _devolver(envoltura, conn: psycopg.Connection, olvidada: bool) -> None:
         envoltura.connection = None
 
 
+# --- Conexiones olvidadas sin close() ----------------------------------------------------------------
+# El finalizador corre en el hilo que dispara el recolector, que puede estar dentro de psycopg_pool con su
+# `_lock` (no reentrante) tomado: devolver ahí la conexión (`putconn`) podría bloquear ese hilo para siempre.
+# Por eso el finalizador solo encola en una `SimpleQueue` (su `put` es reentrante, apta para finalizadores)
+# y un hilo daemon propio hace el reset y el `putconn` sin ningún candado tomado. Se eligió el hilo y no
+# vaciar la cola en el próximo `prestar()`: si el pool se agotó por conexiones olvidadas, los que ya
+# esperan dentro de `getconn` nunca llegarían a vaciarla y esperarían hasta el timeout.
+_OLVIDADAS: queue.SimpleQueue = queue.SimpleQueue()
+_hilo_olvidadas: threading.Thread | None = None
+_candado_hilo = threading.Lock()
+
+
+def _encolar_olvidada(envoltura, conn) -> None:
+    _OLVIDADAS.put((envoltura, conn))
+
+
+def _devolver_olvidadas() -> None:
+    while True:
+        envoltura, conn = _OLVIDADAS.get()
+        log.warning("conexión del puente sin close(); se devuelve al pool")
+        try:
+            _devolver(envoltura, conn)
+        except Exception as error:  # noqa: BLE001 - el hilo no debe morir
+            log.warning("no se pudo devolver una conexión olvidada (%s)", type(error).__name__)
+
+
+def _asegurar_hilo_olvidadas() -> None:
+    global _hilo_olvidadas
+    if _hilo_olvidadas is not None:
+        return
+    with _candado_hilo:
+        if _hilo_olvidadas is None:
+            hilo = threading.Thread(target=_devolver_olvidadas, name="puente-olvidadas", daemon=True)
+            hilo.start()
+            _hilo_olvidadas = hilo
+
+
 def _sin_atomic_abierto() -> None:
     from django.db import connections
     if connections[ALIAS_DEFAULT].in_atomic_block:
@@ -226,6 +263,7 @@ def prestar(alias: str = ALIAS_DEFAULT, *, autocommit: bool = False) -> Conexion
     True`) y una transacción que no se confirma se deshace al devolverla, igual que al cerrar antes.
     """
     asegurar_django()
+    _asegurar_hilo_olvidadas()
     from django.db import Error as ErrorDjango
     from django.db import connections
 

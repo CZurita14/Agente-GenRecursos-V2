@@ -94,7 +94,7 @@ def test_jsonb_llega_como_lista(bd_django):
         connections["default"].close()
 
 
-def test_errores_de_base_conservan_psycopg(bd_django, conn):
+def test_errores_de_base_conservan_psycopg(bd_django, conn, monkeypatch):
     assert conn.info.dbname == connections["default"].settings_dict["NAME"]
     conn.execute("create table unico (x int primary key)")
     conn.execute("insert into unico values (1)")
@@ -103,6 +103,133 @@ def test_errores_de_base_conservan_psycopg(bd_django, conn):
     assert isinstance(error.value, psycopg.Error)
     with pytest.raises(psycopg.errors.UniqueViolation), conn.transaction():
         conn.execute("insert into unico values (1)")
+
+    # Si el pool de Django no entrega conexión, Django envuelve el error (django.db.OperationalError); el
+    # puente lo desenvuelve y la API responde su 503 de base caída, no un 500.
+    from psycopg_pool import PoolTimeout
+    from starlette.testclient import TestClient
+
+    from app.api.aplicacion import crear_app
+
+    def sin_conexion(*_, **__):
+        raise PoolTimeout("pool agotado (prueba)")
+
+    with closing(conectar()) as c:
+        c.autocommit = True
+        ultimo = c.execute("select coalesce(max(id), 0) m from acceso_api").fetchone()["m"]
+    config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1", llm_model="m",
+                     auth_secreto=SecretStr("s" * 32))
+    try:
+        with TestClient(crear_app(config)) as cliente:
+            monkeypatch.setattr(connections["default"].pool, "getconn", sin_conexion)
+            with pytest.raises(PoolTimeout):
+                conectar()
+            r = cliente.get("/asignaturas")
+            monkeypatch.undo()
+        assert r.status_code == 503
+        assert r.json() == {"detail": "Servicio temporalmente no disponible"}
+    finally:
+        with closing(conectar()) as c:  # La bitácora del 503 (por `independiente`) no queda en la base.
+            c.autocommit = True
+            c.execute("delete from acceso_api where id > %s", (ultimo,))
+
+
+def test_el_puente_no_corre_dentro_de_un_atomic(bd_django):
+    from django.db import transaction
+    try:
+        with transaction.atomic(), pytest.raises(RuntimeError, match="atomic"):
+            conectar()
+    finally:
+        connections["default"].close()
+
+
+def _en_uso(alias="default") -> int:
+    estadisticas = connections[alias].pool.get_stats()
+    return estadisticas["pool_size"] - estadisticas["pool_available"]
+
+
+def test_conexion_rota_dentro_de_un_with_libera_su_cupo(bd_django):
+    import time
+
+    with closing(conectar()):
+        pass  # Abre el pool.
+    antes, malas = _en_uso(), connections["default"].pool.get_stats().get("returns_bad", 0)
+    with pytest.raises(psycopg.OperationalError):
+        with conectar() as c:
+            c.autocommit = True
+            assert _en_uso() == antes + 1
+            c.execute("select pg_terminate_backend(pg_backend_pid())")
+    # El pool recibió la conexión rota (la descarta y repone otra en segundo plano).
+    assert connections["default"].pool.get_stats().get("returns_bad", 0) == malas + 1
+    limite = time.monotonic() + 5
+    while _en_uso() != antes and time.monotonic() < limite:
+        time.sleep(0.05)
+    assert _en_uso() == antes
+
+
+def test_conexion_olvidada_vuelve_al_pool_fuera_del_hilo_del_recolector(bd_django, monkeypatch, caplog):
+    import gc
+    import logging
+    import threading
+    import time
+
+    from psycopg_pool import ConnectionPool
+
+    hilos = []
+    original = ConnectionPool.putconn
+
+    def anotar(pool, conn):
+        hilos.append(threading.current_thread())
+        return original(pool, conn)
+
+    monkeypatch.setattr(ConnectionPool, "putconn", anotar)
+    with closing(conectar()):
+        pass
+    hilos.clear()
+    antes = _en_uso()
+    c = conectar()
+    c.autocommit = True
+    c.execute("set statement_timeout to '3s'")
+    with caplog.at_level(logging.WARNING, logger="app.db.conexion"):
+        del c
+        gc.collect()
+        limite = time.monotonic() + 5
+        while _en_uso() != antes and time.monotonic() < limite:
+            time.sleep(0.05)
+    assert _en_uso() == antes
+    assert hilos and threading.main_thread() not in hilos  # Nunca en el hilo que disparó el recolector.
+    assert "sin close()" in caplog.text
+
+
+def test_acceso_previo_al_candado_no_espera_para_siempre(conn, nueva_conexion, silabo):
+    """La comprobación de permiso de «Preparar» tiene lock_timeout: no queda colgada tras un bloqueo de fila."""
+    import threading
+
+    from psycopg.types.json import Jsonb
+
+    from app.momentos.servicio import ServicioMomentos
+
+    aid = conn.execute("insert into asignatura (dueno, codigo_pf, version_silabo, agente, silabo) values "
+                       "('docente@uti.edu.ec', 'PF-BLOQUEO', 'v1', 'general', %s) returning id",
+                       (Jsonb(silabo.model_dump(mode="json")),)).fetchone()["id"]
+    momentos = ServicioMomentos(nueva_conexion, recursos=None, candado=lambda: pytest.fail("no debe tomarlo"))
+    resultado = []
+
+    def preparar():
+        try:
+            momentos.preparar_parcial(aid, "docente@uti.edu.ec", 1)
+        except Exception as error:  # noqa: BLE001 - se examina abajo
+            resultado.append(error)
+
+    with conn.transaction():
+        conn.execute("select id from asignatura where id=%s for update", (aid,))
+        hilo = threading.Thread(target=preparar, daemon=True)
+        hilo.start()
+        hilo.join(8)
+        colgado = hilo.is_alive()
+    hilo.join(8)
+    assert not colgado
+    assert len(resultado) == 1 and isinstance(resultado[0], psycopg.errors.LockNotAvailable)
 
 
 def test_bitacora_sigue_con_dos_lotes_en_curso(bd_django, monkeypatch):

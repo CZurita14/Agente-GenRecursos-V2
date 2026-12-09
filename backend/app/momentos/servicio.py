@@ -273,7 +273,9 @@ class ServicioMomentos:
         # no ocupa una conexión del pool de candados ni toma el candado del lote.
         with closing(self.conexion()) as conn:
             conn.autocommit = True
-            exigir_acceso(conn, aid, correo, editar=True)
+            with conn.transaction():
+                conn.execute("set local lock_timeout to '2s'")
+                exigir_acceso(conn, aid, correo, editar=True)
         with ExitStack() as pila:
             try:
                 candado = pila.enter_context(self.candado())

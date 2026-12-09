@@ -4,6 +4,7 @@
 dependen del `.env` ni del entorno del proceso.
 """
 import pytest
+from django.core.exceptions import ImproperlyConfigured
 
 from app.config import Ajustes
 from app.operacion import validar_configuracion
@@ -82,7 +83,7 @@ def test_bases_de_datos():
     assert default["ENGINE"] == "django.db.backends.postgresql"
     assert (default["NAME"], default["HOST"], default["PORT"], default["USER"]) == ("materiales", "base", 5432, "usuario")
     assert default["CONN_MAX_AGE"] == 0
-    assert default["OPTIONS"]["pool"] == {"min_size": 1, "max_size": 10}
+    assert default["OPTIONS"]["pool"] == {"min_size": 1, "max_size": 20}
     # Misma base, en autocommit, con un pool propio y espejo de la base de pruebas.
     for otra in (independiente, bases["candados"]):
         for clave in ("ENGINE", "NAME", "HOST", "PORT", "USER", "PASSWORD"):
@@ -93,9 +94,13 @@ def test_bases_de_datos():
         assert otra["TEST"] == {"MIRROR": "default"}
     # Hallazgo de seguridad (T6): el candado del lote tiene su pool, con espera corta (409 en vez de colgarse).
     assert bases["candados"]["OPTIONS"]["pool"]["timeout"] <= 1
-    # Hallazgo de seguridad (T6): las bitácoras no se quedan sin conexiones antes que `default`.
-    assert independiente["OPTIONS"]["pool"]["max_size"] >= default["OPTIONS"]["pool"]["max_size"]
-    assert independiente["OPTIONS"]["pool"]["timeout"] <= 5
+    # Hallazgo de seguridad (T6): bitácoras con su pool (inserciones cortas) y espera acotada; `DB_POOL_MAX`
+    # dimensiona `default` por proceso.
+    assert independiente["OPTIONS"]["pool"] == {"min_size": 1, "max_size": 10, "timeout": 5}
+    assert bases["candados"]["OPTIONS"]["pool"] == {"min_size": 0, "max_size": 4, "timeout": 1}
+    assert _construir({"DB_POOL_MAX": "35"})["DATABASES"]["default"]["OPTIONS"]["pool"]["max_size"] == 35
+    with pytest.raises(ImproperlyConfigured):
+        _construir({"DB_POOL_MAX": "1"})
     assert independiente["TEST"] == {"MIRROR": "default"}
 
 

@@ -56,8 +56,12 @@ def construir(entorno: Mapping[str, str], *, pruebas: bool) -> dict:
 
     base = env.db_url_config(_obligatorio(env, "DATABASE_URL", _URL_DESARROLLO, permitido))
     opciones = base.pop("OPTIONS", {})
-    # El pool de psycopg exige conexiones no persistentes (CONN_MAX_AGE = 0).
-    default = {**base, "CONN_MAX_AGE": 0, "OPTIONS": {**opciones, "pool": {"min_size": 1, "max_size": 10}}}
+    # El pool de psycopg exige conexiones no persistentes (CONN_MAX_AGE = 0). `DB_POOL_MAX`: conexiones por
+    # proceso para el ORM y el SQL del puente (app/db/conexion.py); cada solicitud usa una o dos a la vez.
+    pool_max = env.int("DB_POOL_MAX", default=20)
+    if pool_max < 2:
+        raise ImproperlyConfigured("DB_POOL_MAX debe ser al menos 2")
+    default = {**base, "CONN_MAX_AGE": 0, "OPTIONS": {**opciones, "pool": {"min_size": 1, "max_size": pool_max}}}
     # Misma base en autocommit, fuera de la transacción del llamador (bitácoras). En pruebas, la misma
     # base de pruebas que `default`. Tantas conexiones como `default` (cada solicitud o hilo del worker puede
     # escribir su bitácora a la vez) y una espera corta: una bitácora nunca retiene una solicitud 30 s.
