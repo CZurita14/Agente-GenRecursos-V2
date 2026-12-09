@@ -9,6 +9,8 @@ Desde `backend`, con el PostgreSQL configurado en `.env`:
 
 La API no aplica migraciones al iniciar. `004_auth.sql` crea las sesiones; el aplicador es idempotente. Las pruebas usan un esquema temporal por prueba, sin modificar las tablas de la aplicación.
 
+Los 23 SQL viven en `backend/app/nucleo/sql/`. La migración `0001_initial` de la app `nucleo` de Django los ejecuta tal cual (los lleva incrustados), crea la tabla `migracion` y registra los 23 SQL. Para que Django adopte una base que ya existe, sin tocar columnas ni datos, ejecuta `python manage.py adoptar_esquema`. Si la base está vacía, ejecuta `migrate`. Si la base tiene los 23 SQL aplicados, compara la firma del esquema y, si coincide, marca la 0001 como aplicada (`--fake`). Si encuentra cualquier diferencia o un estado intermedio, se detiene y la nombra.
+
 ## Configuración del ingreso
 
 Definir `AUTH_SECRETO` con al menos 32 caracteres aleatorios en `.env` o en el almacén de secretos del despliegue. Sin ese secreto, `/salud` funciona y las solicitudes de ingreso responden 503. No copiar el valor de prueba ni guardarlo en Git.
