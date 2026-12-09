@@ -208,3 +208,25 @@ def test_muchos_preparar_a_la_vez_no_se_bloquean(bd_django, monkeypatch):
     completos = [r for r in resultados if isinstance(r, dict)]
     assert completos and all(r == {"trabajos": [], "costo_usd": 0} for r in completos)
     assert all(r == 409 for r in resultados if not isinstance(r, dict))
+
+
+def test_lector_no_toma_el_candado_del_lote(conn, silabo):
+    """Hallazgo de seguridad: un lector recibe 403 antes de ocupar una conexión de candados."""
+    from psycopg.types.json import Jsonb
+
+    from app.errores import ErrorDominio
+    from app.momentos.servicio import ServicioMomentos
+    from tests.acceso import dar_acceso
+
+    aid = conn.execute("insert into asignatura (dueno, codigo_pf, version_silabo, agente, silabo) values "
+                       "('docente@uti.edu.ec', 'PF-LECTOR', 'v1', 'general', %s) returning id",
+                       (Jsonb(silabo.model_dump(mode="json")),)).fetchone()["id"]
+    dar_acceso(conn, aid, "lector@uti.edu.ec", "lector")
+    candados = []
+    momentos = ServicioMomentos(lambda: _Compartida(conn), recursos=None,
+                                candado=lambda: candados.append(1) or closing(_Compartida(conn)))
+    with pytest.raises(ErrorDominio) as error:
+        momentos.preparar_parcial(aid, "lector@uti.edu.ec", 1)
+    assert error.value.codigo == 403
+    assert candados == []
+    assert conn.execute("select count(*) n from pg_locks where locktype='advisory'").fetchone()["n"] == 0

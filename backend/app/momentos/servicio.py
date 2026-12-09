@@ -269,10 +269,11 @@ class ServicioMomentos:
         # Un solo «Preparar» a la vez por asignatura: dos pedidos simultáneos (doble clic, dos pestañas) calcularían el
         # mismo lote y duplicarían lo que lleva indicaciones (no pasa por la deduplicación de `generar`).
         ocupado = ErrorDominio(409, "Ya se está preparando un parcial de este Proyecto Formativo; espera un momento.")
-        # El acceso se comprueba antes del candado: quien no puede ver el Proyecto Formativo no retiene nada.
+        # El permiso de edición se comprueba antes del candado: quien no puede encolar (un lector, o sin acceso)
+        # no ocupa una conexión del pool de candados ni toma el candado del lote.
         with closing(self.conexion()) as conn:
             conn.autocommit = True
-            exigir_acceso(conn, aid, correo)
+            exigir_acceso(conn, aid, correo, editar=True)
         with ExitStack() as pila:
             try:
                 candado = pila.enter_context(self.candado())
