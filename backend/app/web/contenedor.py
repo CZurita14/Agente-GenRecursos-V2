@@ -1,0 +1,133 @@
+"""Contenedor de servicios: una sola fuente para FastAPI (`crear_app`) y las vistas de Django.
+
+`construir(config, ...)` arma los servicios con la misma configuración que antes vivía en `crear_app`:
+
+- Toda conexión pasa por un `PoolConexiones`. En producción (`conexion=None`) las conexiones salen del pool de
+  Django (el puente `conectar`), las bitácoras van por la conexión `independiente` y el candado del lote por su
+  alias `candados`. Con una fábrica inyectada (pruebas) todo va por esa fábrica y no hay bitácora aparte.
+- `ControlAcceso` solo existe con `AUTH_SECRETO`. `ServicioAuth` usa el proveedor SGA o `None` (el ingreso
+  responde 503). Inyectar `auth` sin secreto es un `ValueError`.
+
+Pereza: `construir` no abre conexiones, ni lee archivos, ni crea clientes de red. Los perfiles, el catálogo y
+los servicios que dependen de ellos se arman en el primer acceso (en FastAPI, al arrancar la aplicación), y el
+cliente `httpx` de `/salud` lo crea `cliente_ia()` cuando se pide.
+
+`obtener()` devuelve el contenedor del proceso; si nadie lo armó (`ready()` lo omite bajo pruebas o si la
+configuración falla) lo arma entonces con `ajustes()`, y así el error de configuración aparece donde se usa.
+"""
+from __future__ import annotations
+
+import threading
+from functools import cached_property
+
+import httpx
+
+from app.agentes.facultades import cargar_catalogo, cargar_perfiles
+from app.asignaturas.servicio import ServicioAsignaturas
+from app.auth.cuentas import ServicioCuentas
+from app.auth.servicio import ServicioAuth
+from app.config import RAIZ, Ajustes, ajustes
+from app.control.servicio import ControlAcceso
+from app.db.conexion import asegurar_django, conectar
+from app.db.crudo import candado, independiente
+from app.db.pool import PoolConexiones
+from app.llm.cliente import contexto_tls
+from app.momentos.servicio import ServicioMomentos
+from app.recursos.servicio import ServicioRecursos
+from app.sga import SGAError, crear_proveedor
+
+
+class Contenedor:
+    """Servicios de la aplicación. Los que leen archivos se arman al primer acceso."""
+
+    def __init__(self, config: Ajustes, conexion: PoolConexiones, *, transporte, del_lote, control, auth, cuentas):
+        self.config = config
+        self.conexion = conexion
+        self.transporte = transporte
+        self.control = control
+        self.auth = auth
+        self.cuentas = cuentas
+        self._del_lote = del_lote
+        self._candado = threading.RLock()
+
+    @cached_property
+    def perfiles(self) -> dict:
+        with self._candado:
+            directorio = self.config.agentes_dir
+            if not directorio.is_absolute():
+                directorio = RAIZ / directorio
+            return cargar_perfiles(directorio)
+
+    @cached_property
+    def asignaturas(self) -> ServicioAsignaturas:
+        with self._candado:
+            servicio = ServicioAsignaturas(self.conexion, cargar_catalogo(RAIZ / "kb/catalogo.yaml"), self.perfiles)
+            if isinstance(self.auth, ServicioAuth) and self.auth.asignaturas is None:
+                self.auth.asignaturas = servicio
+            return servicio
+
+    @cached_property
+    def recursos(self) -> ServicioRecursos:
+        with self._candado:
+            return ServicioRecursos(self.conexion, self.perfiles)
+
+    @cached_property
+    def momentos(self) -> ServicioMomentos:
+        with self._candado:
+            return ServicioMomentos(self.conexion, self.recursos, candado=self._del_lote)
+
+    def iniciar(self) -> None:
+        """Arma lo que se difiere (perfiles, catálogo y servicios de Proyectos Formativos y recursos)."""
+        self.asignaturas, self.momentos  # noqa: B018  (el acceso los arma y enlaza la autenticación)
+
+    def cliente_ia(self) -> httpx.AsyncClient:
+        """Cliente de `/salud` hacia el modelo; el llamador lo abre y lo cierra (`async with`)."""
+        verificar = contexto_tls(self.config.llm_tls_estricto) if self.transporte is None else True
+        return httpx.AsyncClient(timeout=5, transport=self.transporte, verify=verificar,
+                                 headers={"Authorization": f"Bearer {self.config.llm_api_key}"})
+
+    def cerrar(self) -> None:
+        self.conexion.cerrar()
+
+
+def construir(config: Ajustes, *, transporte=None, auth=None, conexion=None) -> Contenedor:
+    if conexion is None:
+        from django.apps import apps
+        if not apps.apps_ready:  # Dentro de `ready()` Django ya está listo y no admite otro `setup()`.
+            asegurar_django()
+        pool, aparte, del_lote = PoolConexiones(conectar, max_inactivas=0), independiente, candado
+    else:
+        pool, aparte, del_lote = PoolConexiones(conexion), None, None
+    if auth is not None and config.auth_secreto is None:
+        raise ValueError("La autenticación inyectada requiere AUTH_SECRETO para proteger cuotas y registros")
+    control = ControlAcceso(pool, config, bitacora=aparte) if config.auth_secreto else None
+    if auth is None and config.auth_secreto is not None:
+        try:
+            proveedor = crear_proveedor(config)
+        except SGAError:
+            proveedor = None  # Sin SGA configurado el ingreso responde 503; /auth/prueba sigue disponible.
+        auth = ServicioAuth(pool, config.auth_secreto.get_secret_value(), proveedor,
+                            sincronizacion_max_s=config.sga_sincronizacion_max_s,
+                            cuentas_locales=config.cuentas_locales, bitacora=aparte)
+    return Contenedor(config, pool, transporte=transporte, del_lote=del_lote, control=control, auth=auth,
+                      cuentas=ServicioCuentas(pool))
+
+
+_actual: Contenedor | None = None
+_candado_actual = threading.Lock()
+
+
+def fijar(contenedor: Contenedor | None) -> Contenedor | None:
+    """Reemplaza el contenedor del proceso y devuelve el anterior (para `contenedor_override`)."""
+    global _actual
+    with _candado_actual:
+        anterior, _actual = _actual, contenedor
+    return anterior
+
+
+def obtener() -> Contenedor:
+    global _actual
+    with _candado_actual:
+        if _actual is None:
+            _actual = construir(ajustes())
+        return _actual

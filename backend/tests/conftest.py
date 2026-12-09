@@ -121,3 +121,22 @@ def datos() -> dict:
 def silabo(datos) -> SilaboUTI:
     """Sílabo de Análisis de Datos (M2 y M3) validado."""
     return SilaboUTI.model_validate(datos)
+
+
+# --- Contenedor de servicios (Tarea 7) --------------------------------------
+
+@pytest.fixture
+def contenedor_override():
+    """`contenedor_override(config=None, **inyecciones)`: instala un contenedor armado con `transporte`,
+    `auth` o `conexion` inyectados, y restituye el anterior al terminar la prueba."""
+    from app.web import contenedor
+
+    anterior = contenedor.fijar(None)
+
+    def instalar(config=None, **inyecciones):
+        servicios = contenedor.construir(config or ajustes(), **inyecciones)
+        contenedor.fijar(servicios)
+        return servicios
+
+    yield instalar
+    contenedor.fijar(anterior)
