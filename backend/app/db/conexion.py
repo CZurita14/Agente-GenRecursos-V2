@@ -1,7 +1,7 @@
 """Conexión a PostgreSQL: el SQL de siempre sobre las conexiones que administra Django.
 
-`conectar()` conserva su firma y su comportamiento (una conexión psycopg en autocommit, con `dict_row` y
-`jsonb` como listas y diccionarios), pero la conexión sale del pool de Django para el alias `default`:
+`conectar()` conserva su firma y su comportamiento (una conexión psycopg como la de `psycopg.connect`: sin
+autocommit hasta que el llamador lo fija, con `dict_row` y `jsonb` como listas y diccionarios), pero la conexión sale del pool de Django para el alias `default`:
 la misma base, los mismos settings y el mismo pool que usa el ORM.
 
 Cómo funciona y por qué es seguro en hilos
@@ -214,8 +214,12 @@ def _sin_atomic_abierto() -> None:
                            "conexión y quedaría fuera de esa transacción.")
 
 
-def prestar(alias: str = ALIAS_DEFAULT) -> ConexionDjango:
-    """Conexión exclusiva del pool de Django para `alias`, en autocommit, con `dict_row`."""
+def prestar(alias: str = ALIAS_DEFAULT, *, autocommit: bool = False) -> ConexionDjango:
+    """Conexión exclusiva del pool de Django para `alias`, con `dict_row`.
+
+    Sin `autocommit`, como `psycopg.connect`: el código existente lo fija él mismo (`conn.autocommit =
+    True`) y una transacción que no se confirma se deshace al devolverla, igual que al cerrar antes.
+    """
     asegurar_django()
     from django.db import Error as ErrorDjango
     from django.db import connections
@@ -232,7 +236,7 @@ def prestar(alias: str = ALIAS_DEFAULT) -> ConexionDjango:
             raise error.__cause__ from None
         raise
     conn = envoltura.connection
-    conn.autocommit = True
+    conn.autocommit = autocommit
     return ConexionDjango(envoltura, conn)
 
 

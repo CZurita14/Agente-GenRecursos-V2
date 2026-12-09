@@ -8,7 +8,7 @@ from app.db.pool import PoolConexiones
 
 
 @pytest.fixture
-def pool():
+def pool(bd_django):
     creadas = []
 
     def fabrica():

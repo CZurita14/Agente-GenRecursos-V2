@@ -89,7 +89,9 @@ def test_bases_de_datos():
     assert independiente["AUTOCOMMIT"] is True
     assert not independiente.get("ATOMIC_REQUESTS")
     assert independiente["CONN_MAX_AGE"] == 0
-    assert independiente["OPTIONS"]["pool"]["max_size"] == 2
+    # Hallazgo de seguridad (T6): las bitácoras no se quedan sin conexiones antes que `default`.
+    assert independiente["OPTIONS"]["pool"]["max_size"] >= default["OPTIONS"]["pool"]["max_size"]
+    assert independiente["OPTIONS"]["pool"]["timeout"] <= 5
     assert independiente["TEST"] == {"MIRROR": "default"}
 
 

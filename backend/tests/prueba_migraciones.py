@@ -12,7 +12,7 @@ def test_idempotente(conn):
     assert aplicar_migraciones(conn) == []
 
 
-def test_011_cierra_sesiones_y_accesos_compartidos_de_v1(monkeypatch, tmp_path):
+def test_011_cierra_sesiones_y_accesos_compartidos_de_v1(bd_django, monkeypatch, tmp_path):
     """Tras actualizar a V2 se entra solo por el SGA y el acceso lo define solo el SGA."""
     import shutil
     import uuid

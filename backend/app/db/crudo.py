@@ -18,12 +18,13 @@ from app.db.conexion import ALIAS_INDEPENDIENTE, conectar, prestar
 
 def filas(sql, params=None) -> list[dict]:
     with closing(conectar()) as conn:
+        conn.autocommit = True
         return conn.execute(sql, params).fetchall()
 
 
 @contextmanager
 def independiente() -> Iterator[psycopg.Connection]:
-    conn = prestar(ALIAS_INDEPENDIENTE)
+    conn = prestar(ALIAS_INDEPENDIENTE, autocommit=True)
     try:
         yield conn
     finally:

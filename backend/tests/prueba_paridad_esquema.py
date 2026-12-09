@@ -1,6 +1,6 @@
 """Paridad del esquema de Django con el de los 23 SQL y adopción de una base existente (Tarea 5).
 
-Cada prueba trabaja en esquemas propios de la base de desarrollo (como el fixture `conn`) y los borra al
+Cada prueba trabaja en esquemas propios de la base de pruebas (como el fixture `conn`) y los borra al
 terminar. Django llega a cada esquema por un alias temporal cuya conexión solo ve ese esquema
 (`search_path`), así `migrate` y `adoptar_esquema` lo tratan como una base entera.
 """
@@ -15,9 +15,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import DEFAULT_DB_ALIAS, connections
 from django.db.models import NOT_PROVIDED, AutoField, BigAutoField
-from psycopg.conninfo import conninfo_to_dict
 
-from app.config import ajustes
 from app.db import migrar
 from app.db.conexion import conectar
 from app.db.esquema import TABLAS_AUTH_DJANGO, diferencias, firma, ignorada
@@ -28,7 +26,7 @@ DIR_SQL = Path(migrar.__file__).resolve().parents[1] / "nucleo" / "sql"
 # --- Apoyo --------------------------------------------------------------------------------------
 
 @pytest.fixture
-def esquema_vacio():
+def esquema_vacio(bd_django):
     nombre = f"prueba_{uuid.uuid4().hex[:8]}"
     c = conectar()
     c.autocommit = True
@@ -41,18 +39,16 @@ def esquema_vacio():
 
 
 @pytest.fixture
-def django_en(django_db_blocker):
-    """Fábrica de alias de Django sobre un esquema de la base de desarrollo, sin pool y solo con ese esquema."""
+def django_en(bd_django, django_db_blocker):
+    """Fábrica de alias de Django sobre un esquema de la base de pruebas, sin pool y solo con ese esquema."""
     creados: list[str] = []
 
     def _alias(esquema: str) -> str:
-        destino = conninfo_to_dict(ajustes().database_url)
+        # La misma base que el puente (`conectar()`): la de pruebas de pytest-django.
         cfg = copy.deepcopy(connections.settings[DEFAULT_DB_ALIAS])
         opciones = {k: v for k, v in cfg["OPTIONS"].items() if k != "pool"}
         opciones["options"] = f"-c search_path={esquema}"
-        cfg.update(NAME=destino.get("dbname", ""), HOST=destino.get("host", ""), PORT=str(destino.get("port", "")),
-                   USER=destino.get("user", ""), PASSWORD=destino.get("password", ""), OPTIONS=opciones,
-                   CONN_MAX_AGE=0)
+        cfg.update(OPTIONS=opciones, CONN_MAX_AGE=0)
         alias = f"esquema_{esquema}"
         connections.settings[alias] = cfg
         creados.append(alias)

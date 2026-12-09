@@ -103,3 +103,60 @@ def test_errores_de_base_conservan_psycopg(bd_django, conn):
     assert isinstance(error.value, psycopg.Error)
     with pytest.raises(psycopg.errors.UniqueViolation), conn.transaction():
         conn.execute("insert into unico values (1)")
+
+
+def test_bitacora_sigue_con_dos_lotes_en_curso(bd_django, monkeypatch):
+    """Hallazgo de seguridad: los candados de dos lotes en curso no dejan sin conexión a las bitácoras."""
+    import threading
+    import time
+
+    from starlette.testclient import TestClient
+
+    import worker
+    from app.api.aplicacion import crear_app
+    from app.db.crudo import independiente
+
+    marca = f"prueba-{uuid.uuid4().hex[:8]}"
+    config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1", llm_model="m",
+                     auth_secreto=SecretStr("s" * 32))
+    app = crear_app(config)  # Sin fábrica inyectada: el cableado de producción.
+    dentro, soltar = threading.Barrier(3, timeout=20), threading.Event()
+    errores = []
+
+    def lote_retenido(*_):
+        dentro.wait()  # Los dos lotes tienen su candado tomado.
+        soltar.wait(60)
+        return {"herramientas": [], "costo_usd": 0}
+
+    def preparar(aid):
+        try:
+            app.state.momentos.preparar_parcial(aid, "docente@uti.edu.ec", 1)
+        except Exception as error:  # pragma: no cover - solo para reportar
+            errores.append(error)
+
+    with TestClient(app):  # La vida de la app crea los servicios.
+        monkeypatch.setattr(app.state.momentos, "lote_parcial", lote_retenido)
+        hilos = [threading.Thread(target=preparar, args=(str(uuid.uuid4()),)) for _ in range(2)]
+        try:
+            for h in hilos:
+                h.start()
+            dentro.wait()
+            inicio = time.monotonic()
+            for _ in range(3):
+                worker.registrar_llamada_aparte(dict(trabajo_id=None, asignatura_id=None, rol="worker",
+                                                     tokens_entrada=1, tokens_salida=1, segundos=0, ok=True,
+                                                     modelo=marca))
+                app.state.control.registrar("10.0.0.2", None, marca, "GET", 200, 1)
+            with independiente() as c:
+                llamadas = c.execute("select count(*) n from llamada_llm where modelo=%s", (marca,)).fetchone()["n"]
+                accesos = c.execute("select count(*) n from acceso_api where operacion=%s", (marca,)).fetchone()["n"]
+            assert (llamadas, accesos) == (3, 3)
+            assert time.monotonic() - inicio < 10  # Sin esperar a que terminen los lotes.
+        finally:
+            soltar.set()
+            for h in hilos:
+                h.join(60)
+            with independiente() as c:
+                c.execute("delete from llamada_llm where modelo=%s", (marca,))
+                c.execute("delete from acceso_api where operacion=%s", (marca,))
+    assert errores == []

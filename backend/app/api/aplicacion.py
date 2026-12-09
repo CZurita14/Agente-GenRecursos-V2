@@ -43,9 +43,10 @@ from app.sga import SGAError, crear_proveedor
 def crear_app(config: Ajustes | None = None, *, transporte=None, auth=None, conexion=None) -> FastAPI:
     config = config or ajustes()
     # Toda conexión de la API pasa por el pool: sin él, cada petición abría al menos cinco. En producción
-    # las conexiones salen del pool de Django (el puente), que es el que las reutiliza; las bitácoras y el
-    # candado del lote van por la conexión `independiente`. Con una fábrica inyectada (pruebas), todo va
-    # por esa fábrica, como antes.
+    # las conexiones salen del pool de Django (el puente), que es el que las reutiliza, y las bitácoras van
+    # por la conexión `independiente`. El candado del lote no: retiene su conexión mientras se arma el lote
+    # y agotaría el pool de las bitácoras; usa un préstamo aparte de `default`, como siempre. Con una
+    # fábrica inyectada (pruebas), todo va por esa fábrica, como antes.
     if conexion is None:
         asegurar_django()
         conexion, aparte = PoolConexiones(conectar, max_inactivas=0), independiente
@@ -63,7 +64,7 @@ def crear_app(config: Ajustes | None = None, *, transporte=None, auth=None, cone
         app.state.asignaturas = ServicioAsignaturas(conexion, cargar_catalogo(RAIZ / "kb/catalogo.yaml"),
                                                     app.state.perfiles)
         app.state.recursos = ServicioRecursos(conexion, app.state.perfiles)
-        app.state.momentos = ServicioMomentos(conexion, app.state.recursos, candado=aparte)
+        app.state.momentos = ServicioMomentos(conexion, app.state.recursos)
         if isinstance(app.state.auth, ServicioAuth) and app.state.auth.asignaturas is None:
             app.state.auth.asignaturas = app.state.asignaturas
         verificar = contexto_tls(config.llm_tls_estricto) if transporte is None else True

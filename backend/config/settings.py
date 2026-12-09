@@ -59,9 +59,10 @@ def construir(entorno: Mapping[str, str], *, pruebas: bool) -> dict:
     # El pool de psycopg exige conexiones no persistentes (CONN_MAX_AGE = 0).
     default = {**base, "CONN_MAX_AGE": 0, "OPTIONS": {**opciones, "pool": {"min_size": 1, "max_size": 10}}}
     # Misma base en autocommit, fuera de la transacción del llamador (bitácoras). En pruebas, la misma
-    # base de pruebas que `default`.
+    # base de pruebas que `default`. Tantas conexiones como `default` (cada solicitud o hilo del worker puede
+    # escribir su bitácora a la vez) y una espera corta: una bitácora nunca retiene una solicitud 30 s.
     independiente = {**base, "CONN_MAX_AGE": 0, "AUTOCOMMIT": True, "ATOMIC_REQUESTS": False,
-                     "OPTIONS": {**opciones, "pool": {"min_size": 1, "max_size": 2}},
+                     "OPTIONS": {**opciones, "pool": {"min_size": 1, "max_size": 10, "timeout": 5}},
                      "TEST": {"MIRROR": "default"}}
 
     dominio = env.str("DOMINIO", default="").strip()
