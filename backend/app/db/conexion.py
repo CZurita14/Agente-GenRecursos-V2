@@ -30,6 +30,10 @@ Cómo funciona y por qué es seguro en hilos
 - Los errores siguen siendo de psycopg (`psycopg.errors.UniqueViolation`, `psycopg.OperationalError`):
   el SQL corre directo sobre la conexión psycopg, sin el envoltorio de errores de Django.
 
+Alias: `default` (este módulo; el mismo pool que el ORM), `independiente` (bitácoras, `crudo.independiente`)
+y `candados` (candados de sesión retenidos mientras se usan otras conexiones, `crudo.candado`). Cada uno
+tiene su pool: quien retiene un candado no deja sin conexión ni a `default` ni a las bitácoras.
+
 `url` se acepta por compatibilidad y se ignora: la base es la de `DATABASES["default"]`, que lee la misma
 variable `DATABASE_URL` que `app.config`.
 """
