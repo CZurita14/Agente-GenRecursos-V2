@@ -3,7 +3,8 @@ from pathlib import Path
 
 import psycopg
 
-DIR = Path(__file__).parent / "migraciones"
+# Los 23 SQL viven en la app de Django: la migración 0001 de `nucleo` los ejecuta tal cual.
+DIR = Path(__file__).resolve().parents[1] / "nucleo" / "sql"
 # Clave estable compartida por todos los procesos/versiones del migrador.
 CANDADO_MIGRACIONES = 0x47454E524543
 
