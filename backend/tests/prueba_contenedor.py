@@ -1,6 +1,13 @@
 """Contenedor de servicios: la configuración que antes fijaba `crear_app`, ahora compartida con Django."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from app.api.aplicacion import crear_app
 from app.auth.cuentas import ServicioCuentas
@@ -95,7 +102,6 @@ def test_crear_app_toma_sus_servicios_del_contenedor():
 
 
 def test_obtener_arma_con_ajustes_la_primera_vez(contenedor_override, monkeypatch):
-    contenedor.fijar(None)
     monkeypatch.setattr(contenedor, "ajustes", lambda: config())
     monkeypatch.setattr(contenedor, "conectar", fabrica_prohibida)
     primero = obtener()
@@ -103,8 +109,6 @@ def test_obtener_arma_con_ajustes_la_primera_vez(contenedor_override, monkeypatc
 
 
 def test_obtener_propaga_el_error_de_configuracion(contenedor_override, monkeypatch):
-    contenedor.fijar(None)
-
     def sin_entorno():
         raise RuntimeError("falta configuración")
 
@@ -113,16 +117,102 @@ def test_obtener_propaga_el_error_de_configuracion(contenedor_override, monkeypa
         obtener()
 
 
-def test_contenedor_override_instala_y_restituye(contenedor_override):
-    anterior = contenedor.fijar(None)
-    contenedor.fijar(anterior)
+def test_obtener_inicia_el_contenedor_y_enlaza_la_auth(contenedor_override, monkeypatch):
+    monkeypatch.setattr(contenedor, "ajustes", lambda: config(auth_secreto=SECRETO))
+    monkeypatch.setattr(contenedor, "conectar", fabrica_prohibida)
+    c = obtener()
+    assert "asignaturas" in c._servicios and "momentos" in c._servicios
+    assert c.auth.asignaturas is c.asignaturas
+
+
+def test_iniciar_es_idempotente():
+    c = construir(config(auth_secreto=SECRETO), conexion=fabrica_prohibida)
+    c.iniciar()
+    asignaturas, momentos = c.asignaturas, c.momentos
+    c.iniciar()
+    assert c.asignaturas is asignaturas and c.momentos is momentos
+
+
+def en_hilos(n, funcion):
+    barrera = threading.Barrier(n)
+    resultados = []
+
+    def correr():
+        barrera.wait()
+        resultados.append(funcion())
+
+    hilos = [threading.Thread(target=correr) for _ in range(n)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join(30)
+    assert len(resultados) == n
+    return resultados
+
+
+def test_hilos_concurrentes_ven_los_mismos_servicios_de_un_contenedor_nuevo():
+    c = construir(config(auth_secreto=SECRETO), conexion=fabrica_prohibida)
+    vistos = en_hilos(12, lambda: (c.perfiles, c.asignaturas, c.recursos, c.momentos))
+    assert all(v[i] is vistos[0][i] for v in vistos for i in range(4))
+    assert c.auth.asignaturas is vistos[0][1]
+
+
+def test_obtener_concurrente_arma_un_solo_contenedor(contenedor_override, monkeypatch):
+    armados = []
+    original = contenedor.construir
+
+    def contado(*a, **k):
+        armados.append(1)
+        return original(*a, **k)
+
+    monkeypatch.setattr(contenedor, "construir", contado)
+    monkeypatch.setattr(contenedor, "ajustes", lambda: config(auth_secreto=SECRETO))
+    monkeypatch.setattr(contenedor, "conectar", fabrica_prohibida)
+    vistos = en_hilos(12, obtener)
+    assert len(armados) == 1 and all(v is vistos[0] for v in vistos)
+    assert all(v.asignaturas is vistos[0].asignaturas for v in vistos)
+
+
+def test_obtener_no_se_cuelga_si_django_arma_el_contenedor_en_ready(contenedor_override, monkeypatch):
+    """Fuera de pytest, `asegurar_django()` ejecuta `ready()`, que toma el mismo candado que `obtener()`."""
+    armados = []
+    original = contenedor.construir
+
+    def contado(*a, **k):
+        armados.append(1)
+        return original(*a, **k)
+
+    def setup_simulado():
+        NucleoConfig.create("app.nucleo").ready()
+
+    monkeypatch.setattr(contenedor, "construir", contado)
+    monkeypatch.setattr(contenedor, "ajustes", lambda: config(auth_secreto=SECRETO))
+    monkeypatch.setattr(contenedor, "conectar", fabrica_prohibida)
+    monkeypatch.setattr(contenedor, "asegurar_django", setup_simulado)
+    monkeypatch.setattr("app.nucleo.apps._bajo_pruebas", lambda: False)
+    resultado = []
+    hilo = threading.Thread(target=lambda: resultado.append(obtener()), daemon=True)
+    hilo.start()
+    hilo.join(10)
+    assert not hilo.is_alive(), "obtener() quedó colgado"
+    assert len(armados) == 1 and resultado[0] is contenedor._actual
+    assert resultado[0].auth.asignaturas is resultado[0].asignaturas
+
+
+@pytest.fixture
+def anterior_del_proceso():
+    """Va antes que `contenedor_override`, así que se desmonta después: comprueba allí la restitución."""
+    previo = object()
+    contenedor.fijar(previo)
+    yield previo
+    assert contenedor._actual is previo, "contenedor_override no restituyó el contenedor anterior"
+    contenedor.fijar(None)
+
+
+def test_contenedor_override_instala_y_restituye(anterior_del_proceso, contenedor_override):
+    assert contenedor._actual is None  # Al empezar deja el proceso sin contenedor.
     instalado = contenedor_override(config(), conexion=fabrica_prohibida)
     assert obtener() is instalado and instalado.conexion._fabrica is fabrica_prohibida
-
-
-def test_contenedor_override_restituye_al_terminar(contenedor_override):
-    # La prueba anterior dejó instalado un contenedor; el fixture lo retiró al cerrar.
-    assert contenedor._actual is None
 
 
 def test_ready_no_arma_el_contenedor_bajo_pruebas(contenedor_override):
@@ -130,21 +220,68 @@ def test_ready_no_arma_el_contenedor_bajo_pruebas(contenedor_override):
     assert contenedor._actual is None
 
 
-def test_ready_arma_el_contenedor_fuera_de_pruebas(contenedor_override, monkeypatch):
+def test_ready_arma_e_inicia_el_contenedor_fuera_de_pruebas(contenedor_override, monkeypatch):
     monkeypatch.setattr("app.nucleo.apps._bajo_pruebas", lambda: False)
-    monkeypatch.setattr("app.config.ajustes", lambda: config())
+    monkeypatch.setattr(contenedor, "ajustes", lambda: config(auth_secreto=SECRETO))
     monkeypatch.setattr(contenedor, "conectar", fabrica_prohibida)
     NucleoConfig.create("app.nucleo").ready()
-    assert contenedor._actual is not None and contenedor._actual.config.llm_model == "modelo-prueba"
+    c = contenedor._actual
+    assert c is not None and c.auth.asignaturas is c.asignaturas
+    NucleoConfig.create("app.nucleo").ready()  # Una segunda llamada reutiliza el contenedor.
+    assert contenedor._actual is c
 
 
-def test_ready_tolera_una_configuracion_incompleta(contenedor_override, monkeypatch, caplog):
+def error_de_configuracion() -> ValidationError:
+    with pytest.raises(ValidationError) as excepcion:
+        Ajustes(_env_file=None, database_url="postgresql://no-usar", llm_base_url="http://modelo/v1",
+                llm_model="m", api_origen="https://materiales.example", sga_sincronizacion_max_s="valor-secreto-xyz")
+    return excepcion.value
+
+
+def test_ready_tolera_la_configuracion_incompleta_sin_registrar_valores(contenedor_override, monkeypatch, caplog):
     monkeypatch.setattr("app.nucleo.apps._bajo_pruebas", lambda: False)
+    error = error_de_configuracion()
 
     def sin_entorno():
-        raise RuntimeError("valor-secreto-no-registrar")
+        raise error
 
-    monkeypatch.setattr("app.config.ajustes", sin_entorno)
-    NucleoConfig.create("app.nucleo").ready()  # No lanza: `check` y `adoptar_esquema` siguen funcionando.
+    monkeypatch.setattr(contenedor, "ajustes", sin_entorno)
+    with caplog.at_level("WARNING"):
+        NucleoConfig.create("app.nucleo").ready()  # No lanza: `check` y `adoptar_esquema` siguen funcionando.
     assert contenedor._actual is None
-    assert "RuntimeError" in caplog.text and "valor-secreto" not in caplog.text
+    assert "sga_sincronizacion_max_s" in caplog.text and "valor-secreto-xyz" not in caplog.text
+
+
+def test_ready_propaga_cualquier_otro_error(contenedor_override, monkeypatch):
+    monkeypatch.setattr("app.nucleo.apps._bajo_pruebas", lambda: False)
+    monkeypatch.setattr(contenedor, "ajustes", lambda: config())
+
+    def falla(*a, **k):
+        raise TypeError("fallo de programación")
+
+    monkeypatch.setattr(contenedor, "construir", falla)
+    with pytest.raises(TypeError, match="fallo de programación"):
+        NucleoConfig.create("app.nucleo").ready()
+    assert contenedor._actual is None
+
+
+def test_manage_check_corre_con_la_configuracion_incompleta():
+    """Proceso aparte (sin pytest): `ready()` real con `ajustes()` fallando; `check` termina sin error."""
+    guion = (
+        "import os, sys\n"
+        "os.environ.update(DEBUG='true', ENTORNO='desarrollo', DATABASE_URL='postgresql://localhost/x')\n"
+        "import app.config as c\n"
+        "def sin_entorno():\n"
+        "    c.Ajustes(_env_file=None, database_url='x', llm_base_url='y', llm_model='z',\n"
+        "              sga_sincronizacion_max_s='valor-secreto-xyz')\n"
+        "c.ajustes = sin_entorno\n"
+        "os.environ['DJANGO_SETTINGS_MODULE'] = 'config.settings'\n"
+        "from django.core.management import execute_from_command_line\n"
+        "execute_from_command_line(['manage.py', 'check'])\n"
+        "from app.web import contenedor\n"
+        "assert contenedor._actual is None and 'pytest' not in sys.modules\n")
+    raiz = Path(__file__).resolve().parents[1]
+    r = subprocess.run([sys.executable, "-c", guion], cwd=raiz, capture_output=True, text=True, timeout=120,
+                       env={**os.environ, "PYTHONPATH": str(raiz)})
+    assert r.returncode == 0, r.stderr
+    assert "sga_sincronizacion_max_s" in r.stderr and "valor-secreto-xyz" not in r.stderr + r.stdout

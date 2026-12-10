@@ -18,7 +18,6 @@ configuración falla) lo arma entonces con `ajustes()`, y así el error de confi
 from __future__ import annotations
 
 import threading
-from functools import cached_property
 
 import httpx
 
@@ -49,36 +48,46 @@ class Contenedor:
         self.cuentas = cuentas
         self._del_lote = del_lote
         self._candado = threading.RLock()
+        self._servicios: dict = {}
 
-    @cached_property
-    def perfiles(self) -> dict:
+    def _diferido(self, nombre: str, fabrica):
+        """Arma el servicio una sola vez, también con varios hilos (`cached_property` no lo garantiza)."""
         with self._candado:
+            if nombre not in self._servicios:
+                self._servicios[nombre] = fabrica()
+            return self._servicios[nombre]
+
+    @property
+    def perfiles(self) -> dict:
+        def fabrica():
             directorio = self.config.agentes_dir
             if not directorio.is_absolute():
                 directorio = RAIZ / directorio
             return cargar_perfiles(directorio)
+        return self._diferido("perfiles", fabrica)
 
-    @cached_property
+    @property
     def asignaturas(self) -> ServicioAsignaturas:
-        with self._candado:
+        def fabrica():
             servicio = ServicioAsignaturas(self.conexion, cargar_catalogo(RAIZ / "kb/catalogo.yaml"), self.perfiles)
             if isinstance(self.auth, ServicioAuth) and self.auth.asignaturas is None:
                 self.auth.asignaturas = servicio
             return servicio
+        return self._diferido("asignaturas", fabrica)
 
-    @cached_property
+    @property
     def recursos(self) -> ServicioRecursos:
-        with self._candado:
-            return ServicioRecursos(self.conexion, self.perfiles)
+        return self._diferido("recursos", lambda: ServicioRecursos(self.conexion, self.perfiles))
 
-    @cached_property
+    @property
     def momentos(self) -> ServicioMomentos:
-        with self._candado:
-            return ServicioMomentos(self.conexion, self.recursos, candado=self._del_lote)
+        return self._diferido("momentos",
+                              lambda: ServicioMomentos(self.conexion, self.recursos, candado=self._del_lote))
 
     def iniciar(self) -> None:
-        """Arma lo que se difiere (perfiles, catálogo y servicios de Proyectos Formativos y recursos)."""
-        self.asignaturas, self.momentos  # noqa: B018  (el acceso los arma y enlaza la autenticación)
+        """Arma lo que se difiere (perfiles, catálogo y servicios) y enlaza la autenticación. Idempotente."""
+        with self._candado:
+            self.asignaturas, self.momentos  # noqa: B018  (el acceso los arma y enlaza la autenticación)
 
     def cliente_ia(self) -> httpx.AsyncClient:
         """Cliente de `/salud` hacia el modelo; el llamador lo abre y lo cierra (`async with`)."""
@@ -125,9 +134,24 @@ def fijar(contenedor: Contenedor | None) -> Contenedor | None:
     return anterior
 
 
-def obtener() -> Contenedor:
+def asegurar_contenedor() -> Contenedor:
+    """Arma e inicia el contenedor del proceso si falta; si ya lo armó `ready()` u otro hilo, lo reutiliza.
+
+    No llama a `asegurar_django()`: `ready()` corre dentro de `django.setup()`, que no admite otro. Lo que
+    sí lanza es `ValidationError` de `ajustes()` con la configuración incompleta.
+    """
     global _actual
     with _candado_actual:
         if _actual is None:
-            _actual = construir(ajustes())
+            nuevo = construir(ajustes())
+            nuevo.iniciar()
+            _actual = nuevo
         return _actual
+
+
+def obtener() -> Contenedor:
+    if _actual is not None:
+        return _actual
+    # Fuera del candado: `django.setup()` ejecuta `ready()`, que arma el contenedor y toma ese candado.
+    asegurar_django()
+    return asegurar_contenedor()

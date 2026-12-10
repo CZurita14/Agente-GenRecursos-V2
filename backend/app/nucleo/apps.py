@@ -8,23 +8,26 @@ class NucleoConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
 
     def ready(self) -> None:
-        """Arma el contenedor de servicios (`app.web.contenedor`), salvo bajo pruebas.
+        """Arma e inicia el contenedor de servicios (`app.web.contenedor`), salvo bajo pruebas.
 
-        `construir` no abre conexiones, pero sí lee `ajustes()`, que falla sin el entorno completo (por
-        ejemplo en `manage.py check` o `adoptar_esquema` desde un entorno mínimo). Ese fallo no debe impedir
-        el comando: se registra solo el tipo de error (nunca valores) y `obtener()` lo vuelve a intentar,
-        y a fallar, donde de verdad se necesite el contenedor.
+        Falla cerrado: solo se tolera la configuración incompleta (`ValidationError` de `ajustes()`), para que
+        `manage.py check` y `adoptar_esquema` corran sin el entorno completo. Se registran únicamente los
+        campos que fallan, nunca los valores; `obtener()` volverá a fallar donde de verdad se use el
+        contenedor. Cualquier otro error (ImportError, TypeError, archivos de agentes) se propaga.
         """
         if _bajo_pruebas():
             return
         import logging
+
+        from pydantic import ValidationError
+
+        from app.web.contenedor import asegurar_contenedor
         try:
-            from app.config import ajustes
-            from app.web.contenedor import construir, fijar
-            fijar(construir(ajustes()))
-        except Exception as exc:
-            logging.getLogger(__name__).warning("Contenedor de servicios sin armar al iniciar (%s)",
-                                                type(exc).__name__)
+            asegurar_contenedor()
+        except ValidationError as exc:
+            campos = sorted({".".join(str(parte) for parte in e["loc"]) for e in exc.errors()})
+            logging.getLogger(__name__).warning("Contenedor de servicios sin armar: configuración incompleta (%s)",
+                                                ", ".join(campos))
 
 
 def _bajo_pruebas() -> bool:
