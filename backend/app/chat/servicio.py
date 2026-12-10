@@ -53,6 +53,16 @@ class ServicioChat:
             conn.execute('update chat_pedido set trabajo_id=%s where id=%s', (tid, fila['id']))
             return publico(fila)
 
+    def regenerar(self, aid, usuario, rid, item, peticion_id, revision, motivo):
+        """Ajuste con IA de una pregunta: el ítem debe existir en el recurso (404) y se encola como pedido."""
+        with self.recursos._acceso(aid, usuario, editar=True) as (conn, _):
+            r = _recurso(conn, aid, rid)
+            if not isinstance(r['contenido'], list) or not any(i.get('item_id') == item for i in r['contenido']):
+                raise ErrorDominio(404, 'Pregunta inexistente')
+        accion = {'accion':'ajustar_recurso','mensaje_al_docente':'Ajuste de la pregunta solicitado.',
+                  'recurso_id':str(rid),'items':[item],'rutas':[],'instrucciones':motivo}
+        return self.enviar(aid, usuario, peticion_id, motivo, rid, revision, accion)
+
     def listar(self, aid, usuario, limite=20, antes=None):
         with self.recursos._acceso(aid, usuario, editar=True) as (conn, _):
             filas = conn.execute('select p.*,t.estado estado_trabajo from chat_pedido p join trabajo t on t.id=p.trabajo_id '

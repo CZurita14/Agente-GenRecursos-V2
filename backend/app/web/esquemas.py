@@ -4,8 +4,9 @@ Se movieron sin cambios desde los routers de FastAPI: los mismos campos, límite
 Tarea 10 agrega aquí los de su router. Este módulo no importa FastAPI ni Django.
 """
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints, model_validator
 
 # --- auth (app/api/auth.py) -----------------------------------------------------------------------
 
@@ -72,3 +73,27 @@ class Parcial(BaseModel):
     model_config = ConfigDict(extra="forbid")
     bloque: StrictInt = Field(ge=1, le=10)
     momento: StrictInt | None = Field(default=None, ge=1, le=99)
+
+
+# --- chat y regenerar (app/api/chat.py) ---------------------------------------------------------------
+
+
+class Pedido(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    peticion_id: UUID
+    mensaje: str = Field(min_length=1, max_length=2000)
+    recurso_id: UUID | None = None
+    revision: StrictInt | None = Field(default=None, ge=0)
+
+    @model_validator(mode='after')
+    def seleccion(self):
+        if (self.recurso_id is None) != (self.revision is None):
+            raise ValueError('Recurso y revisión se envían juntos')
+        return self
+
+
+class Regeneracion(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    peticion_id: UUID
+    revision: StrictInt = Field(ge=0)
+    motivo: str = Field(min_length=1, max_length=2000)
