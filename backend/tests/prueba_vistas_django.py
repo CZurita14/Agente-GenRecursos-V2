@@ -5,12 +5,14 @@
 - `rutas_de` lee el URLconf de Django en el formato de FastAPI, solo con los métodos implementados.
 - El `{asig}` del menú se valida como el `UUID` de FastAPI (mismas grafías aceptadas, 422 sin eco), y el
   permiso sobre el Proyecto Formativo sigue en el servicio: se compara lado a lado con FastAPI.
+- Recursos, imágenes y exportar: parámetros de query con los límites de FastAPI, cuerpos, permisos, encolado
+  con deduplicación y descargas (cabeceras y bytes), lado a lado con FastAPI sobre el escenario del contrato.
 """
 import pytest
 from starlette.testclient import TestClient
 
 from tests.contrato.apoyo import app_django
-from tests.contrato.escenario import (BASE_URL, CLAVE_SGA, USUARIO_SGA, FabricaConexiones, TransporteIA,
+from tests.contrato.escenario import (BASE_URL, CLAVE_SGA, HASH_IMAGEN, USUARIO_SGA, FabricaConexiones, TransporteIA,
                                       config_cuentas_locales, config_sga)
 
 NO_VALIDA = (422, {"detail": "Solicitud no válida"})
@@ -89,6 +91,12 @@ def test_rutas_de_lee_el_urlconf(monkeypatch):
     rutas = rutas_de(None)
     assert ("GET,HEAD", "/salud/vivo") in rutas and ("GET", "/salud") in rutas and ("POST", "/auth/salir") in rutas
     assert {("GET", "/materias"), ("GET", "/asignaturas"), ("GET", "/asignaturas/{asig}/menu")} <= set(rutas)
+    assert {("GET", "/asignaturas/{asig}/herramientas"), ("POST", "/asignaturas/{asig}/generar"),
+            ("GET", "/asignaturas/{asig}/trabajos"), ("GET", "/asignaturas/{asig}/recursos"),
+            ("GET", "/asignaturas/{asig}/recursos/{rid}"), ("PUT", "/asignaturas/{asig}/recursos/{rid}"),
+            ("GET", "/asignaturas/{asig}/recursos/{rid}/imagenes/{hash_}"),
+            ("POST", "/asignaturas/{asig}/recursos/{rid}/validar"),
+            ("GET", "/asignaturas/{asig}/recursos/{rid}/exportar")} <= set(rutas)
     assert not [r for r in rutas if "OPTIONS" in r[0] or "HEAD" in r[0] and r[0] != "GET,HEAD"]
 
 
@@ -227,3 +235,208 @@ def test_contexto_tls_se_arma_una_vez(monkeypatch):
                                   cuentas=None)
     assert servicios._opciones_ia()["verify"] is servicios._opciones_ia()["verify"]
     assert len(armados) == 1
+
+
+# --- recursos, imágenes y exportar (10c) --------------------------------------------------------------
+
+@pytest.fixture
+def par(conn):
+    """`par(sesion)` → {impl: cliente} sobre el escenario completo del contrato (mismo esquema para ambas)."""
+    from tests.contrato.escenario import escenario_completo
+    e, abiertos = escenario_completo(conn), []
+
+    def _par(sesion=DOCENTE, config=None):
+        clientes = {}
+        for impl in ("fastapi", "django"):
+            cliente, fabrica = _impl(impl, conn, config or config_sga(), sesion)
+            abiertos.append((cliente, fabrica))
+            clientes[impl] = cliente
+        return clientes
+
+    _par.e = e
+    yield _par
+    for cliente, fabrica in abiertos:
+        cliente.__exit__(None, None, None)
+        fabrica.cerrar()
+
+
+def _cabeceras(r):
+    return sorted((k, v) for k, v in r.headers.items())
+
+
+def _iguales(clientes, metodo, ruta, **kwargs):
+    """La misma solicitud a las dos: estado, cabeceras y bytes idénticos. Devuelve la de Django."""
+    f, d = (clientes[i].request(metodo, ruta, **kwargs) for i in ("fastapi", "django"))
+    assert (d.status_code, _cabeceras(d), d.content) == (f.status_code, _cabeceras(f), f.content), ruta
+    return d
+
+
+@pytest.mark.parametrize("params", [
+    {}, {"ambito": "clase"}, {"ambito": "clase", "id": "M2-S1"}, {"ambito": "momento"}, {"ambito": "asignatura"},
+    {"ambito": "asignatura", "id": "asignatura"}, {"ambito": "clase", "id": "NO-EXISTE"},
+    {"ambito": "otro"}, {"ambito": ""}, {"id": ""}, {"id": "x" * 101}, {"id": "x" * 100}, {"otro": "1"},
+    [("ambito", "otro"), ("ambito", "momento")], [("ambito", "momento"), ("ambito", "otro")],
+])
+def test_herramientas_como_fastapi(par, params):
+    d = _iguales(par(), "GET", f"/asignaturas/{par.e.aid}/herramientas", params=params)
+    if d.status_code == 422:
+        assert d.json() == {"detail": "Solicitud no válida"} and "otro" not in d.text
+
+
+@pytest.mark.parametrize("params", [
+    {}, {"limite": 1}, {"limite": 200}, {"desde": 1}, {"desde": 100000}, {"limite": "  5 "},
+    {"limite": 0}, {"limite": 201}, {"limite": ""}, {"limite": "abc"}, {"limite": "1.5"}, {"desde": -1},
+    {"desde": 100001}, [("limite", "abc"), ("limite", "2")], [("limite", "2"), ("limite", "abc")],
+])
+@pytest.mark.parametrize("ruta", ["recursos", "trabajos"])
+def test_listados_con_limites_como_fastapi(par, ruta, params):
+    _iguales(par(), "GET", f"/asignaturas/{par.e.aid}/{ruta}", params=params)
+
+
+def test_trabajos_filtrados_por_ids_como_fastapi(par):
+    from uuid import uuid4
+    clientes, e = par(), par.e
+    casos = [[("ids", e.trabajo_id)], [("ids", e.trabajo_id), ("ids", str(uuid4()))], [("ids", "")],
+             [("ids", "no-uuid")], [("ids", str(uuid4()))] * 40, [("ids", str(uuid4()))] * 41,
+             [("ids", e.trabajo_id.upper().replace("-", ""))]]
+    for params in casos:
+        d = _iguales(clientes, "GET", f"/asignaturas/{e.aid}/trabajos", params=params)
+        if params == casos[0]:
+            assert [t["id"] for t in d.json()] == [e.trabajo_id]
+
+
+def test_recursos_con_el_usuario_de_la_sesion(par):
+    """Otro docente: 403 en todas las rutas; un UUID ajeno: 404. El usuario de la sesión llega al servicio."""
+    from uuid import uuid4
+    e, clientes = par.e, par("otro.docente@uti.edu.ec")
+    rutas = [("GET", f"/asignaturas/{e.aid}/herramientas", {}), ("GET", f"/asignaturas/{e.aid}/trabajos", {}),
+             ("GET", f"/asignaturas/{e.aid}/recursos", {}), ("GET", f"/asignaturas/{e.aid}/recursos/{e.rid}", {}),
+             ("PUT", f"/asignaturas/{e.aid}/recursos/{e.rid}", {"json": {"revision": 0, "contenido": []}}),
+             ("POST", f"/asignaturas/{e.aid}/recursos/{e.rid_sin_validar}/validar", {"json": {"revision": 0}}),
+             ("GET", f"/asignaturas/{e.aid}/recursos/{e.rid_presentacion}/imagenes/{HASH_IMAGEN}", {}),
+             ("GET", f"/asignaturas/{e.aid}/recursos/{e.rid}/exportar", {}),
+             ("GET", f"/asignaturas/{e.aid}/recursos/{e.rid}/exportar", {"params": {"formato": "docx", "version": "docente"}}),
+             ("POST", f"/asignaturas/{e.aid}/generar", {"json": GENERAR})]
+    for metodo, ruta, kwargs in rutas:
+        d = _iguales(clientes, metodo, ruta, **kwargs)
+        assert _estado(d) == (403, {"detail": "Sin permiso sobre el Proyecto Formativo"}), ruta
+    propios = par()
+    for metodo, ruta, kwargs in [("GET", f"/asignaturas/{uuid4()}/recursos", {}),
+                                 ("GET", f"/asignaturas/{e.aid}/recursos/{uuid4()}", {}),
+                                 ("GET", f"/asignaturas/{e.aid}/recursos/{uuid4()}/exportar", {}),
+                                 ("GET", f"/asignaturas/{e.aid}/recursos/{e.rid}/imagenes/{HASH_IMAGEN}", {}),
+                                 ("GET", f"/asignaturas/{e.aid}/recursos/{e.rid_presentacion}/imagenes/{'0' * 64}", {})]:
+        assert _iguales(propios, metodo, ruta, **kwargs).status_code == 404, ruta
+
+
+GENERAR = {"ambito": {"tipo": "clase", "id": "M2-S2"}, "herramientas": ["cuestionario"], "cantidad": 4}
+
+
+def _trabajo(conn, tid):
+    return conn.execute("select asignatura_id,agente,ambito_tipo,ambito_id,herramienta,parametros,estado,tipo "
+                        "from trabajo where id=%s", (tid,)).fetchone()
+
+
+def test_generar_encola_igual_y_respeta_la_deduplicacion(par, conn):
+    """Mismo trabajo (parámetros e instantánea), 202 y la misma deduplicación que FastAPI."""
+    clientes = par()
+    ruta = f"/asignaturas/{par.e.aid}/generar"
+    # Con instrucciones no hay deduplicación: cada una encola su trabajo.
+    pedido = {**GENERAR, "instrucciones": "Casos de la región", "perfil_dificultad": "profesional"}
+    f, d = (clientes[i].post(ruta, json=pedido) for i in ("fastapi", "django"))
+    assert (f.status_code, d.status_code) == (202, 202) and _cabeceras(d) == _cabeceras(f)
+    [tf], [td] = f.json()["trabajos"], d.json()["trabajos"]
+    assert tf["id"] != td["id"] and _trabajo(conn, tf["id"]) == _trabajo(conn, td["id"])
+    # Sin instrucciones, lo que ya está en curso no se vuelve a encolar.
+    primero = clientes["fastapi"].post(ruta, json=GENERAR).json()
+    assert clientes["django"].post(ruta, json=GENERAR).json() == primero
+    assert clientes["fastapi"].post(ruta, json=GENERAR).json() == primero
+
+
+@pytest.mark.parametrize("cuerpo", [
+    {**GENERAR, "cantidad": 0}, {**GENERAR, "cantidad": 41}, {**GENERAR, "cantidad": 4.0}, {**GENERAR, "herramientas": []},
+    {**GENERAR, "herramientas": ["cuestionario"] * 21}, {**GENERAR, "instrucciones": "x" * 4001},
+    {**GENERAR, "perfil_dificultad": "otro"}, {**GENERAR, "ambito": {"tipo": "clase", "id": ""}},
+    {**GENERAR, "ambito": {"tipo": "clase", "id": "M2-S2", "extra": 1}}, {**GENERAR, "herramientas": ["no-existe"]},
+    {**GENERAR, "ambito": {"tipo": "momento", "id": "M2-S2"}},
+])
+def test_generar_valida_como_fastapi(par, cuerpo):
+    d = _iguales(par(), "POST", f"/asignaturas/{par.e.aid}/generar", json=cuerpo)
+    assert d.status_code == 422
+
+
+def test_editar_y_validar_como_fastapi(par):
+    e, clientes = par.e, par()
+    ruta = f"/asignaturas/{e.aid}/recursos/{e.rid}"
+    actual = clientes["fastapi"].get(ruta).json()
+    for cuerpo in ({"revision": -1, "contenido": actual["contenido"]}, {"revision": "0", "contenido": []},
+                   {"revision": 0, "contenido": "x"}, {"revision": 0, "contenido": actual["contenido"], "x": 1},
+                   {"revision": 99, "contenido": actual["contenido"]}):
+        _iguales(clientes, "PUT", ruta, json=cuerpo)
+    for cuerpo in ({"revision": True}, {"revision": -1}, {}, {"revision": 99}):
+        _iguales(clientes, "POST", f"/asignaturas/{e.aid}/recursos/{e.rid_sin_validar}/validar", json=cuerpo)
+
+
+@pytest.mark.parametrize("hash_", [HASH_IMAGEN, HASH_IMAGEN.upper(), HASH_IMAGEN[:63], HASH_IMAGEN + "0", "g" * 64])
+def test_imagen_bytes_y_cabeceras_como_fastapi(par, hash_):
+    e = par.e
+    d = _iguales(par(), "GET", f"/asignaturas/{e.aid}/recursos/{e.rid_presentacion}/imagenes/{hash_}")
+    if hash_ == HASH_IMAGEN:
+        assert d.status_code == 200 and d.headers["content-length"] == str(len(d.content))
+    else:
+        assert _estado(d) == (422, {"detail": "Solicitud no válida"})
+
+
+@pytest.mark.parametrize("params,rid", [
+    ({}, "rid"), ({"formato": "html", "version": "estudiante"}, "rid"), ({"version": "docente"}, "rid"),
+    ({"formato": "pptx"}, "rid"), ({"formato": "odt"}, "rid"), ({"formato": ""}, "rid"), ({"version": "otra"}, "rid"),
+    ({"formato": "pdf"}, "rid_sin_validar"), ({"formato": "html"}, "rid_presentacion"),
+])
+def test_exportar_html_y_errores_byte_a_byte(par, params, rid):
+    e = par.e
+    _iguales(par(), "GET", f"/asignaturas/{e.aid}/recursos/{getattr(e, rid)}/exportar", params=params)
+
+
+@pytest.mark.parametrize("params,rid", [
+    ({"formato": "pdf"}, "rid"), ({"formato": "docx"}, "rid"), ({"formato": "docx", "version": "docente"}, "rid"),
+    ({"formato": "pdf", "version": "docente"}, "rid"), ({"formato": "pptx"}, "rid_presentacion"),
+])
+def test_exportar_binario_con_las_cabeceras_de_fastapi(par, params, rid):
+    """Mismas cabeceras (tipo, nombre con `filename*`, largo, caché y `nosniff`) y los mismos bytes. El PDF
+    se compara sin sus sellos de tiempo y su `/ID`, que cambian en cada generación (también entre dos de FastAPI)."""
+    import re
+    e = par.e
+    clientes = par()
+    f, d = (clientes[i].get(f"/asignaturas/{e.aid}/recursos/{getattr(e, rid)}/exportar", params=params)
+            for i in ("fastapi", "django"))
+    assert (d.status_code, _cabeceras(d)) == (f.status_code, _cabeceras(f)) and d.status_code == 200
+    assert d.headers["content-length"] == str(len(d.content)) and "filename*=UTF-8''" in d.headers["content-disposition"]
+    if params["formato"] == "pdf":
+        sellos = re.compile(rb"/(?:CreationDate|ModDate) \(D:[^)]*\)|/ID\s*\[\s*<[0-9a-fA-F]*>\s*<[0-9a-fA-F]*>\s*\]")
+        assert sellos.sub(b"", d.content) == sellos.sub(b"", f.content)
+    else:
+        assert d.content == f.content
+
+
+@pytest.mark.parametrize("metodo,ruta", [
+    ("GET", "generar"), ("PUT", "herramientas"), ("DELETE", "trabajos"), ("POST", "recursos"),
+    ("GET", "recursos/{rid}/validar"), ("POST", "recursos/{rid}/exportar"), ("HEAD", "recursos/{rid}/exportar"),
+    ("HEAD", "recursos/{rid}/imagenes/" + HASH_IMAGEN), ("PUT", "recursos/no-uuid/validar"),
+])
+def test_recursos_405_con_allow_como_fastapi(par, metodo, ruta):
+    e, clientes = par.e, par()
+    ruta = f"/asignaturas/{e.aid}/" + ruta.format(rid=e.rid)
+    f, d = (clientes[i].request(metodo, ruta) for i in ("fastapi", "django"))
+    assert (d.status_code, d.headers["allow"], d.content) == (f.status_code, f.headers["allow"], f.content)
+    assert f.status_code == 405
+
+
+@pytest.mark.parametrize("metodo", ["DELETE", "POST", "HEAD"])
+def test_recurso_405_lista_get_y_put(par, metodo):
+    """`/recursos/{rid}` atiende GET y PUT en una sola vista: `Allow: GET, PUT`. Starlette responde con el
+    `Allow` de la primera ruta que coincide (`GET`); es la única diferencia de `Allow`, y el contrato no la fija."""
+    e, clientes = par.e, par()
+    ruta = f"/asignaturas/{e.aid}/recursos/{e.rid}"
+    f, d = (clientes[i].request(metodo, ruta) for i in ("fastapi", "django"))
+    assert (d.status_code, d.content) == (f.status_code, f.content) and f.status_code == 405
+    assert (f.headers["allow"], d.headers["allow"]) == ("GET", "GET, PUT")

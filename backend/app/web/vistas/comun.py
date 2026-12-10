@@ -1,4 +1,5 @@
-"""Piezas que comparten las vistas DRF: el cuerpo y los parámetros leídos como FastAPI, y la cookie de sesión.
+"""Piezas que comparten las vistas DRF: el cuerpo y los parámetros leídos como FastAPI, las descargas con sus
+cabeceras y la cookie de sesión. `consulta` lee un parámetro de query y `descarga` arma la respuesta binaria.
 
 `parametro(valor, tipo)` valida un parámetro de ruta (`<str:…>`) como FastAPI valida el suyo: con Pydantic en
 modo laxo sobre el texto recibido (`UUID` acepta las mismas grafías). Lo inválido es 422 «Solicitud no válida».
