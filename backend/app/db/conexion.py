@@ -55,7 +55,9 @@ ALIAS_CANDADOS = "candados"
 
 # Tipos cuyos loaders cambia Django en sus conexiones y que el puente devuelve a los de psycopg.
 _TIPOS_PSYCOPG = ("jsonb", "json", "inet", "cidr", "timestamptz")
-_RESET = ("reset statement_timeout; reset lock_timeout; reset search_path; "
+# La zona se fija explícita y no con `reset timezone`: este volvería al valor del servidor, y con el pool
+# Django solo pone la suya (TIME_ZONE="UTC") al crear la conexión física.
+_RESET = ("reset statement_timeout; reset lock_timeout; reset search_path; set time zone 'UTC'; "
           "select pg_advisory_unlock_all()")
 
 _candado_django = threading.Lock()

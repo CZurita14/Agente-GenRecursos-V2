@@ -57,6 +57,22 @@ def test_timeout_no_se_filtra_a_la_siguiente_solicitud(conn):
             p.close()
 
 
+def test_zona_horaria_no_se_filtra_a_la_siguiente_solicitud(conn):
+    # Con el pool de Django la zona solo se fija al crear la conexión física: el puente la repone al devolverla.
+    pool = connections["default"].pool
+    with closing(conectar()) as c:
+        pid = c.info.backend_pid
+        c.autocommit = True  # Fuera de una transacción: el rollback al devolverla no la desharía.
+        c.execute("set time zone 'America/Guayaquil'")
+    prestamos = [conectar() for _ in range(pool.get_stats().get("pool_available", 0))]
+    try:
+        assert pid in {p.info.backend_pid for p in prestamos}
+        assert {p.execute("show timezone").fetchone()["TimeZone"] for p in prestamos} == {"UTC"}
+    finally:
+        for p in prestamos:
+            p.close()
+
+
 def test_llamada_llm_queda_registrada_si_el_trabajo_falla(conn):
     import worker
     from app.db.crudo import independiente
