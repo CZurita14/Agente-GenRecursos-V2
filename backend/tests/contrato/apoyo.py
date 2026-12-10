@@ -96,6 +96,9 @@ def _rutas_django():
     FastAPI declara una ruta por método (salvo las sondas, que declaran GET y HEAD juntos); una vista de DRF
     atiende varios métodos. Por eso cada método sale por separado y HEAD solo aparece unido a GET cuando la
     vista lo declara (las sondas). OPTIONS no cuenta: ninguna ruta de FastAPI lo declara.
+
+    Solo cuentan los métodos de `http_method_names` que la vista implementa (`hasattr`); HEAD lo implementa
+    toda vista con GET, porque Django lo atiende con `get`.
     """
     from django.urls import URLPattern, get_resolver
 
@@ -108,8 +111,9 @@ def _rutas_django():
 
     for patron, vista in recorrer(get_resolver().url_patterns):
         ruta = "/" + re.sub(r"<(?:\w+:)?(\w+)>", r"{\1}", patron)
-        metodos = [m.upper() for m in getattr(getattr(vista, "cls", None), "http_method_names", [])
-                   if m not in {"options", "trace"}]
+        cls = getattr(vista, "cls", None)
+        metodos = [m.upper() for m in getattr(cls, "http_method_names", [])
+                   if m not in {"options", "trace"} and (hasattr(cls, m) or m == "head" and hasattr(cls, "get"))]
         if "HEAD" in metodos and "GET" in metodos:
             metodos.remove("HEAD")
             metodos[metodos.index("GET")] = "GET,HEAD"

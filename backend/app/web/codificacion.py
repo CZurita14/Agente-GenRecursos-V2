@@ -86,7 +86,7 @@ class ParserJSON(BaseParser):
             raise ParseError("JSON no válido") from exc
 
 
-def _es_json(tipo: str) -> bool:
+def es_json(tipo: str) -> bool:
     principal = tipo.split(";", 1)[0].strip().lower()
     if not principal.startswith("application/"):
         return False
@@ -96,7 +96,7 @@ def _es_json(tipo: str) -> bool:
 
 class NegociacionFija(BaseContentNegotiation):
     def select_parser(self, request, parsers):
-        return parsers[0] if parsers and _es_json(request.content_type or "") else None
+        return parsers[0] if parsers and es_json(request.content_type or "") else None
 
     def select_renderer(self, request, renderers, format_suffix=None):
         return renderers[0], renderers[0].media_type

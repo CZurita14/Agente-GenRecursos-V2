@@ -90,7 +90,10 @@ class Contenedor:
             self.asignaturas, self.momentos  # noqa: B018  (el acceso los arma y enlaza la autenticación)
 
     def _opciones_ia(self) -> dict:
-        verificar = contexto_tls(self.config.llm_tls_estricto) if self.transporte is None else True
+        # Un solo `SSLContext` por contenedor: armarlo carga los certificados del sistema en cada `/salud`.
+        # Compartirlo entre clientes e hilos es seguro: no se modifica después de crearlo.
+        verificar = (self._diferido("tls", lambda: contexto_tls(self.config.llm_tls_estricto))
+                     if self.transporte is None else True)
         return {"timeout": 5, "transport": self.transporte, "verify": verificar,
                 "headers": {"Authorization": f"Bearer {self.config.llm_api_key}"}}
 
