@@ -160,15 +160,18 @@ def test_modelos_iguales_a_las_columnas(conn):
 # --- adoptar_esquema -----------------------------------------------------------------------------
 
 def test_adoptar_base_existente(conn, django_en):
-    """Una base de producción (23 SQL + datos reales de varias tablas) se adopta sin tocar esquema ni datos."""
+    """Una base de producción (23 SQL + datos reales de varias tablas) se adopta sin tocar esquema ni datos.
+
+    Única excepción: la 0002 cierra las sesiones de token opaco (cada docente ingresa una vez más)."""
     from tests.contrato.escenario import escenario_completo
     escenario_completo(conn)
     antes, firma_antes = _conteos(conn, conn._esquema), firma(conn, conn._esquema)
     assert sum(1 for t, n in antes.items() if n and t != "migracion") >= 10
+    assert antes["auth_sesion"] > 0
 
     call_command("adoptar_esquema", database=django_en(conn._esquema), verbosity=0)
 
-    assert _conteos(conn, conn._esquema) == antes
+    assert _conteos(conn, conn._esquema) == {**antes, "auth_sesion": 0}
     assert firma(conn, conn._esquema) == firma_antes
     assert _nucleo_aplicada(conn, conn._esquema)
     # `migrate` siguió con las apps de Django: sus tablas existen, las del sistema siguen intactas.

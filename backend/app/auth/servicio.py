@@ -3,11 +3,11 @@ import hashlib
 import logging
 import math
 import re
-import secrets
 from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
+from app.auth import jwt as sesion_jwt
 from app.control.clave import verificar
 from app.control.limites import seudonimo
 from app.sga import CredencialesInvalidas, IdentidadSGA, SGAError
@@ -38,8 +38,9 @@ def normalizar_correo(valor: str) -> str:
 _EVENTOS = {401: "fallido", 403: "dominio_no_permitido", 429: "bloqueado", 503: "sga_no_disponible"}
 
 
-def _hash_token(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
+def _hash_jti(jti: str) -> str:
+    """`auth_sesion.token_hash`: sha256 del `jti` del JWT (nunca el token)."""
+    return hashlib.sha256(jti.encode()).hexdigest()
 
 
 class ServicioAuth:
@@ -207,32 +208,36 @@ class ServicioAuth:
         return identidad.correo
 
     def sesion_directa(self, correo: str) -> str:
-        """Abre la sesión de un correo ya autenticado (SGA o acceso de prueba)."""
+        """Abre la sesión de un correo ya autenticado (SGA o acceso de prueba). Devuelve el JWT de la cookie."""
         correo = normalizar_correo(correo)
-        token = secrets.token_urlsafe(32)
         ahora = self.ahora()
+        token, jti = sesion_jwt.nuevo(correo, ahora=ahora)
         with closing(self.conexion()) as conn:
             conn.autocommit = True
             conn.execute("insert into auth_sesion (token_hash,correo,creada,actividad,vence) values (%s,%s,%s,%s,%s)",
-                         (_hash_token(token), correo, ahora, ahora, ahora + timedelta(days=7)))
+                         (_hash_jti(jti), correo, ahora, ahora, ahora + sesion_jwt.VIGENCIA))
         return token
 
     def identificar(self, token: str | None) -> str | None:
-        if not token or len(token) > 128:
+        """Correo de la sesión vigente y renueva su actividad; `None` ante cualquier token inválido o revocado."""
+        ahora = self.ahora()
+        jti = sesion_jwt.jti_de(token, ahora=ahora)
+        if jti is None:
             return None
         with closing(self.conexion()) as conn:
             conn.autocommit = True
-            ahora = self.ahora()
             fila = conn.execute("update auth_sesion set actividad=%s where token_hash=%s "
                                 "and vence>%s and actividad>%s returning correo",
-                                (ahora, _hash_token(token), ahora, ahora - timedelta(hours=8))).fetchone()
+                                (ahora, _hash_jti(jti), ahora, ahora - timedelta(hours=8))).fetchone()
             return fila["correo"] if fila else None
 
     def salir(self, token: str | None, ip: str = "sin-ip") -> None:
-        if token and len(token) <= 128:
-            with closing(self.conexion()) as conn:
-                conn.autocommit = True
-                fila = conn.execute("delete from auth_sesion where token_hash=%s returning correo",
-                                    (_hash_token(token),)).fetchone()
-            if fila:
-                self._registrar("salida", ip, correo=fila["correo"])
+        jti = sesion_jwt.jti_de(token, ahora=self.ahora())
+        if jti is None:
+            return
+        with closing(self.conexion()) as conn:
+            conn.autocommit = True
+            fila = conn.execute("delete from auth_sesion where token_hash=%s returning correo",
+                                (_hash_jti(jti),)).fetchone()
+        if fila:
+            self._registrar("salida", ip, correo=fila["correo"])

@@ -135,7 +135,8 @@ def test_debug_no_se_permite_en_produccion():
 
 
 def test_validar_configuracion_exige_los_secretos_en_produccion():
-    base = dict(database_url=URL, llm_base_url="http://llm", llm_model="m", entorno="produccion",
+    # Sin el `.env` de la raíz: si trae JWT_CLAVE o DJANGO_SECRET_KEY, la falta simulada no faltaría.
+    base = dict(_env_file=None, database_url=URL, llm_base_url="http://llm", llm_model="m", entorno="produccion",
                 api_origen="https://materiales.example", auth_secreto="abcdefgh" * 5,
                 administradores=["admin@uti.edu.ec"])
     completos = dict(django_secret_key=SECRETOS["DJANGO_SECRET_KEY"], jwt_clave=SECRETOS["JWT_CLAVE"])
