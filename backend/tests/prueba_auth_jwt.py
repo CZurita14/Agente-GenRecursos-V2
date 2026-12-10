@@ -217,6 +217,29 @@ def test_vence_7_dias(auth, reloj):
     assert auth.identificar(token) is None
 
 
+def test_fallo_de_configuracion_no_se_vuelve_anonimo(auth, monkeypatch):
+    token = auth.sesion_directa(CORREO)
+
+    def rota():
+        raise RuntimeError("configuración rota")
+
+    monkeypatch.setattr(sesion_jwt, "_firma", rota)
+    with pytest.raises(RuntimeError):
+        sesion_jwt.jti_de(token)
+
+
+def test_vence_7_dias_lo_juzga_la_base(auth, reloj):
+    """Aísla `vence>%s` del SQL: el mismo jti, refirmado con un `exp` lejano, deja de valer a los 7 días."""
+    inicio = reloj[0]
+    carga = _carga(auth.sesion_directa(CORREO))
+    token = _firmar({**carga, "exp": carga["exp"] + int(timedelta(days=30).total_seconds())})
+    while reloj[0] + timedelta(hours=7) < inicio + timedelta(days=7):
+        reloj[0] += timedelta(hours=7)
+        assert auth.identificar(token) == CORREO
+    reloj[0] = inicio + timedelta(days=7)
+    assert auth.identificar(token) is None
+
+
 def test_bloqueo_tras_5_intentos_sigue_igual(auth, reloj):
     for i in range(5):
         with pytest.raises(AuthError) as exc:

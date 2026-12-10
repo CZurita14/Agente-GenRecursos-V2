@@ -124,6 +124,9 @@ def construir(entorno: Mapping[str, str], *, pruebas: bool) -> dict:
         "SIMPLE_JWT": {
             "SIGNING_KEY": _obligatorio(env, "JWT_CLAVE", _JWT_DESARROLLO, permitido),
             "ALGORITHM": "HS256",
+            # Fijos: app/auth/jwt.py exige estos nombres en `_EXIGIDOS`.
+            "TOKEN_TYPE_CLAIM": "token_type",
+            "JTI_CLAIM": "jti",
         },
         # Las rutas llevan correos: ni django.request ni django.server registran nada.
         "LOGGING": {

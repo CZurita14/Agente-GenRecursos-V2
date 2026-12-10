@@ -6,7 +6,8 @@ deja de valer al instante. No se usa la lista negra de simplejwt.
 
 - El algoritmo queda fijo en HS256: `alg=none`, otro algoritmo o una firma ajena no decodifican.
 - La vigencia (`exp`) la juzga el reloj inyectado del servicio, no el del proceso: PyJWT no la mira.
-- `jti_de` nunca levanta: lo que no sea un token propio y vigente da `None`.
+- `jti_de` no levanta ante una entrada mala: lo que no sea un token propio y vigente da `None`. Un fallo de
+  configuración o de importación sí se propaga.
 
 simplejwt se importa al primer uso: necesita Django listo, y la API FastAPI importa este módulo antes de
 `django.setup()`.
@@ -92,10 +93,16 @@ def jti_de(token, *, ahora: datetime | None = None) -> str | None:
     """`jti` de un token propio con `exp` posterior a `ahora`; `None` ante cualquier otra entrada."""
     if not isinstance(token, str) or not token or len(token) > LONGITUD_MAX:
         return None
+    # Fuera del try: un fallo de importación o de configuración no debe volverse «sin sesión» en silencio.
+    Sesion = _tipos()[1]
+    _firma()
+    from rest_framework_simplejwt.exceptions import TokenError
     try:
-        sesion = _tipos()[1](token, ahora=_ahora(ahora))
+        sesion = Sesion(token, ahora=_ahora(ahora))
         jti, sub = sesion["jti"], sesion["sub"]
-    except Exception:  # noqa: BLE001  Toda falla de decodificación (TokenError, tipos, fechas) es «sin sesión».
+    except (TokenError, ValueError, TypeError, OverflowError, OSError):
+        # Firma, algoritmo, `exp`, tipo o claims faltantes (TokenError); texto con sustitutos (ValueError);
+        # `exp` no numérico (TypeError) o fuera de rango (OverflowError, OSError en Windows).
         return None
     if not (isinstance(jti, str) and 0 < len(jti) <= 64 and isinstance(sub, str) and sub):
         return None
