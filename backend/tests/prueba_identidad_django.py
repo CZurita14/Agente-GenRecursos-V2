@@ -9,7 +9,8 @@ from django.test import RequestFactory
 from starlette.testclient import TestClient
 
 from app.control.identidad import ProxyInvalido
-from app.web.identidad import ip_cliente_django, ip_de_scope
+from app.errores import ErrorDominio
+from app.web.identidad import autorizar_monitor, ip_cliente_django, ip_de_scope
 from tests.contrato.apoyo import app_django, esperar_minuto_holgado
 from tests.contrato.escenario import BASE_URL, FabricaConexiones, TransporteIA, config_sga
 
@@ -74,6 +75,33 @@ def test_ip_del_scope_igual_que_la_de_django():
                                                               (b"x-forwarded-for", b"203.0.113.7")]}
     assert ip_de_scope(scope, CONFIABLES) == "203.0.113.7"
     assert ip_de_scope({"type": "http", "headers": []}, CONFIABLES) == "sin-ip"
+
+
+# --- Token del monitor (/v1/*) --------------------------------------------------------------------
+
+def _monitor(cabecera=None):
+    extra = {"HTTP_AUTHORIZATION": cabecera} if cabecera is not None else {}
+    return RequestFactory().get("/v1/health", **extra)
+
+
+def test_autorizar_monitor_con_el_token_correcto():
+    from tests.contrato.escenario import TOKEN_MONITOR
+    config = config_sga()
+    assert autorizar_monitor(_monitor(f"Bearer {TOKEN_MONITOR}"), config) == config.monitor_agent_id
+    assert autorizar_monitor(_monitor(f"bearer  {TOKEN_MONITOR} "), config) == config.monitor_agent_id
+
+
+@pytest.mark.parametrize("cabecera", [None, "Bearer otro-token", "Basic x", "Bearer ", "solo-token"])
+def test_autorizar_monitor_rechaza_401(cabecera):
+    with pytest.raises(ErrorDominio) as exc:
+        autorizar_monitor(_monitor(cabecera), config_sga())
+    assert (exc.value.codigo, exc.value.mensaje) == (401, "Token del monitor inválido")
+
+
+def test_autorizar_monitor_sin_token_configurado_503():
+    with pytest.raises(ErrorDominio) as exc:
+        autorizar_monitor(_monitor("Bearer x"), config_sga(monitor_token_hash=None))
+    assert (exc.value.codigo, exc.value.mensaje) == (503, "El acceso del monitor no está configurado")
 
 
 # --- Cuotas por IP con la app Django --------------------------------------------------------------

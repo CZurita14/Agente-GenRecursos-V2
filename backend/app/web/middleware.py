@@ -35,6 +35,23 @@ PUBLICAS_LECTURA = frozenset({"/salud", "/auth/modo"})
 PUBLICAS_POST = frozenset({"/auth/ingresar", "/auth/prueba"})
 
 
+def _formato_fastapi(respuesta) -> None:
+    """Cabeceras como las de FastAPI.
+
+    - Un 204 conserva `Content-Type: application/json` (DRF lo quita con el cuerpo vacío).
+    - `Allow` solo en el 405 y sin `OPTIONS` (DRF la agrega a toda respuesta y siempre lista `OPTIONS`;
+      FastAPI la manda solo al rechazar el método, con los métodos que la ruta declara).
+    """
+    if respuesta.status_code == 204 and not respuesta.has_header("Content-Type"):
+        respuesta["Content-Type"] = "application/json"
+    if respuesta.has_header("Allow"):
+        if respuesta.status_code != 405:
+            del respuesta["Allow"]
+        else:
+            metodos = [m.strip() for m in respuesta["Allow"].split(",") if m.strip() and m.strip() != "OPTIONS"]
+            respuesta["Allow"] = ", ".join(metodos)
+
+
 def es_publica(metodo: str, ruta: str) -> bool:
     return ((metodo in {"GET", "HEAD"} and (ruta in PUBLICAS_LECTURA or ruta.startswith("/v1/")))
             or (metodo == "POST" and ruta in PUBLICAS_POST))
@@ -61,8 +78,7 @@ class ControlAcceso:
             respuesta = self._proteger(request, servicios, ip, operacion, proxy_invalido)
         except Exception as exc:  # noqa: BLE001 - el mapa decide (429, 503 o 500 sin detalle)
             respuesta = respuesta_error(exc)
-        if respuesta.status_code == 204 and not respuesta.has_header("Content-Type"):
-            respuesta["Content-Type"] = "application/json"
+        _formato_fastapi(respuesta)
         if control is not None:
             control.registrar(ip, request.usuario, operacion, request.method, respuesta.status_code,
                               int((time.monotonic() - inicio) * 1000))

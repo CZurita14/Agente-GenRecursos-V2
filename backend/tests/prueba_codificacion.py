@@ -31,6 +31,7 @@ from app.errores import ErrorDominio
 from app.llm.cliente import ServidorNoDisponible
 from app.web.codificacion import ParserJSON, RenderizadorJSON, a_json
 from app.web.excepciones import manejador_drf
+from config.urls import urlpatterns as RUTAS_API
 
 UID = UUID("12345678-1234-5678-1234-567812345678")
 
@@ -246,6 +247,7 @@ def _vista_django_falla(request):
 
 
 urlpatterns = [
+    *RUTAS_API,
     path("prueba/vacio", _vacio), path("prueba/datos", _datos), path("prueba/candado", _candado),
     path("prueba/eco", _eco), path("prueba/django-cae", _vista_django_cae),
     path("prueba/django-falla", _vista_django_falla),
@@ -314,6 +316,22 @@ def test_metodo_no_permitido_405_json(cliente):
     r = cliente.delete("/prueba/datos")
     assert (r.status_code, r.json()) == (405, {"detail": "Method Not Allowed"})
     assert r.headers["content-type"] == "application/json"
+    assert r.headers["allow"] == "GET"  # Como FastAPI: sin OPTIONS.
+
+
+def test_respuesta_simple_lleva_cors_como_starlette(cliente):
+    r = cliente.get("/prueba/datos")
+    assert r.headers["access-control-allow-origin"] == "https://materiales.example"
+    assert r.headers["access-control-allow-credentials"] == "true" and r.headers["vary"] == "Origin"
+    # Ni SecurityMiddleware ni DRF agregan cabeceras que FastAPI no manda.
+    assert not {"x-content-type-options", "referrer-policy", "cross-origin-opener-policy", "allow"} & set(r.headers)
+    r = cliente.get("/prueba/datos", headers={"Origin": "https://intruso.example"})
+    assert r.status_code == 200 and "access-control-allow-origin" not in r.headers
+
+
+def test_salud_solo_get(cliente):
+    assert cliente.get("/salud").json() == {"estado": "ok", "ia": True, "agentes": ["general", "ingenierias"]}
+    assert (cliente.head("/salud").status_code, cliente.options("/salud").status_code) == (405, 405)
 
 
 def test_404_json(cliente):
