@@ -174,6 +174,7 @@ NO_VALIDA = {"detail": "Solicitud no válida"}
     (django.db.OperationalError("base caída"), 503, SERVICIO, None),
     (django.db.IntegrityError("duplicado"), 503, SERVICIO, None),
     (_validacion(), 422, NO_VALIDA, None),
+    (drf.ValidationError({"campo": ["valor-secreto"]}), 422, NO_VALIDA, None),
     (drf.ParseError("JSON roto"), 422, NO_VALIDA, None),
     (drf.UnsupportedMediaType("text/plain"), 422, NO_VALIDA, None),
     (drf.MethodNotAllowed("DELETE"), 405, {"detail": "Method Not Allowed"}, None),

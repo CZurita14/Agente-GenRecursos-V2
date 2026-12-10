@@ -1,23 +1,11 @@
 """Rutas de ingreso con el SGA y sesiones. El middleware comprueba origen y sesión."""
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, Field
 
 from app.auth.servicio import AuthError, normalizar_correo
+from app.web.esquemas import AccesoPrueba, Ingreso
 
 router = APIRouter(prefix="/auth")
 INVITADO = "invitado@uti.edu.ec"
-
-
-class Ingreso(BaseModel):
-    usuario: str = Field(min_length=1, max_length=128)
-    clave: str = Field(min_length=1, max_length=256)
-
-    def __repr__(self):  # La clave no debe aparecer en trazas ni en mensajes de error.
-        return "Ingreso(...)"
-
-
-class AccesoPrueba(BaseModel):
-    correo: str | None = Field(default=None, max_length=254)  # Sin correo: cuenta de invitado compartida.
 
 
 def servicio(request):

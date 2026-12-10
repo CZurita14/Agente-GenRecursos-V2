@@ -418,7 +418,11 @@ def test_ruta_con_barra_final(escenario, abrir_cliente):
     c = abrir_cliente(config_sga(), escenario.sesion_docente)
     r = c.get("/auth/yo/", follow_redirects=False)
     # Django: cambio aceptado — una ruta con barra final da 404 JSON en lugar de esta redirección 307.
-    assert r.status_code == 307 and r.headers["location"] == "https://api.test/auth/yo"
+    if api_impl() == "django":
+        assert (r.status_code, r.json()) == (404, {"detail": "Not Found"})
+        assert r.headers["content-type"] == "application/json" and "location" not in r.headers
+    else:
+        assert r.status_code == 307 and r.headers["location"] == "https://api.test/auth/yo"
 
 
 def test_metodo_no_permitido_405_json(escenario, abrir_cliente):

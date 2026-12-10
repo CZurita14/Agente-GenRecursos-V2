@@ -6,10 +6,18 @@ con los textos de FastAPI.
 from django.urls import path
 
 from app.web.excepciones import ERROR_INTERNO, NO_ENCONTRADO, respuesta_json
-from app.web.vistas.salud import Salud
+from app.web.vistas import auth, privacidad, salud
 
 urlpatterns = [
-    path("salud", Salud.as_view()),
+    path("salud", salud.Salud.as_view()),
+    path("salud/vivo", salud.Vivo.as_view()),
+    path("salud/listo", salud.Listo.as_view()),
+    path("auth/ingresar", auth.Ingresar.as_view()),
+    path("auth/modo", auth.Modo.as_view()),
+    path("auth/prueba", auth.Prueba.as_view()),
+    path("auth/yo", auth.Yo.as_view()),
+    path("auth/salir", auth.Salir.as_view()),
+    path("privacidad", privacidad.Privacidad.as_view()),
 ]
 
 

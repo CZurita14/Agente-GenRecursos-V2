@@ -1,8 +1,9 @@
 """Piezas del contrato que dependen de la implementación (API_IMPL) y comparación con el golden.
 
 - `API_IMPL=fastapi` (por omisión) construye la app con `crear_app`.
-- `API_IMPL=django` usa `config.asgi.application` con un contenedor propio por cliente (`app_django`). Hasta
-  la Tarea 10 solo existe `/salud`: el resto de las rutas responde 404 y `rutas_de` no sabe leer el URLconf.
+- `API_IMPL=django` usa `config.asgi.application` con un contenedor propio por cliente (`app_django`). La
+  Tarea 10 agrega las vistas por router; hasta la 10f, las rutas sin vista responden 404 y el inventario de
+  `rutas_de` (que lee el URLconf) no llega a 46.
 - `CONTRATO_REGENERAR=1` reescribe los golden (solo con FastAPI). Cualquier otro valor compara.
 """
 from __future__ import annotations
@@ -86,7 +87,34 @@ def rutas_de(app) -> list[tuple[str, str]]:
                 elif hasattr(r, "original_router"):  # FastAPI 0.165: include_router deja un _IncludedRouter
                     yield from recorrer(r.original_router.routes, prefijo + r.include_context.prefix)
         return sorted(recorrer(app.routes))
-    raise ImplementacionAusente("API_IMPL=django: rutas_de aún no sabe leer el URLconf de Django")
+    return sorted(_rutas_django())
+
+
+def _rutas_django():
+    """Lo mismo desde el URLconf de Django: `<str:asig>` se escribe `{asig}` y cada método va en su tupla.
+
+    FastAPI declara una ruta por método (salvo las sondas, que declaran GET y HEAD juntos); una vista de DRF
+    atiende varios métodos. Por eso cada método sale por separado y HEAD solo aparece unido a GET cuando la
+    vista lo declara (las sondas). OPTIONS no cuenta: ninguna ruta de FastAPI lo declara.
+    """
+    from django.urls import URLPattern, get_resolver
+
+    def recorrer(patrones, prefijo=""):
+        for p in patrones:
+            if isinstance(p, URLPattern):
+                yield prefijo + str(p.pattern), p.callback
+            else:
+                yield from recorrer(p.url_patterns, prefijo + str(p.pattern))
+
+    for patron, vista in recorrer(get_resolver().url_patterns):
+        ruta = "/" + re.sub(r"<(?:\w+:)?(\w+)>", r"{\1}", patron)
+        metodos = [m.upper() for m in getattr(getattr(vista, "cls", None), "http_method_names", [])
+                   if m not in {"options", "trace"}]
+        if "HEAD" in metodos and "GET" in metodos:
+            metodos.remove("HEAD")
+            metodos[metodos.index("GET")] = "GET,HEAD"
+        for metodo in metodos:
+            yield metodo, ruta
 
 
 def tumbar_base(cliente) -> None:

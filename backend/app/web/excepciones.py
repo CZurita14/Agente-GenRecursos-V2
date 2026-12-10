@@ -59,7 +59,7 @@ def traducir(exc: BaseException) -> tuple[int, str, dict[str, str]]:
     if isinstance(exc, (psycopg.Error, django.db.Error)):
         # Incluye `LockNotAvailable` (el candado ocupado de «Preparar el parcial»), igual que en FastAPI.
         return 503, SERVICIO_NO_DISPONIBLE, {}
-    if isinstance(exc, (pydantic.ValidationError, drf.ParseError, drf.UnsupportedMediaType)):
+    if isinstance(exc, (pydantic.ValidationError, drf.ValidationError, drf.ParseError, drf.UnsupportedMediaType)):
         return 422, NO_VALIDA, {}
     if isinstance(exc, drf.MethodNotAllowed):
         return 405, METODO_NO_PERMITIDO, {}

@@ -1,4 +1,4 @@
-"""`GET /salud`: estado público del servicio y del modelo (la vista mínima de la T9; la 10a agrega las sondas).
+"""`GET /salud`: estado público del servicio y del modelo; `/salud/vivo` y `/salud/listo` (GET y HEAD): sondas.
 
 Mismo criterio que FastAPI: el modelo configurado debe aparecer en `/models` del servidor de IA y, salvo con
 DeepSeek, servir el contexto de 8192 de los prompts. Sin el modelo responde 503 «degradado». La respuesta
@@ -10,6 +10,7 @@ import httpx
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from app.operacion import preparado
 from app.web import contenedor
 
 
@@ -37,3 +38,31 @@ class Salud(APIView):
         disponible = _modelo_disponible(servicios)
         return Response({"estado": "ok" if disponible else "degradado", "ia": disponible,
                          "agentes": sorted(servicios.perfiles)}, status=200 if disponible else 503)
+
+
+SIN_CACHE = {"Cache-Control": "no-store"}
+
+
+class Vivo(APIView):
+    """Sonda de vida: responde mientras el proceso atienda. Sin cuotas, sesión ni bitácora (`ControlAcceso`)."""
+    http_method_names = ["get", "head"]
+
+    def get(self, request):
+        return Response({"estado": "ok"}, headers=SIN_CACHE)
+
+
+class Listo(APIView):
+    """Sonda de preparación: perfiles cargados y base con las migraciones aplicadas; si no, 503 «no-listo».
+
+    `preparado` atrapa cualquier fallo (`psycopg.Error`, `django.db.Error`, tiempo agotado…) y responde `False`.
+    """
+    http_method_names = ["get", "head"]
+
+    def get(self, request):
+        servicios = contenedor.obtener()
+        try:
+            perfiles = servicios.perfiles
+        except Exception:  # noqa: BLE001 - agentes ilegibles: no está listo, sin detalle
+            perfiles = {}
+        ok = preparado(servicios.config, conexion=servicios.conexion, perfiles=perfiles)
+        return Response({"estado": "ok" if ok else "no-listo"}, status=200 if ok else 503, headers=SIN_CACHE)
