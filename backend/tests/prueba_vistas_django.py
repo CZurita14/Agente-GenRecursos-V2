@@ -1003,3 +1003,21 @@ def test_chat_405_con_allow(par):
         f, d = (clientes[i].request(metodo, f"/asignaturas/{e.aid}/{ruta}") for i in ("fastapi", "django"))
         assert (d.status_code, d.content) == (f.status_code, f.content) and f.status_code == 405, (metodo, ruta)
         assert (f.headers["allow"], d.headers["allow"]) == (fastapi, django), (metodo, ruta)
+
+
+def test_chat_y_regenerar_comparten_el_cupo_por_hora(par, conn):
+    """El middleware de Django cuenta POST de chat y regenerar en `generar_correo_hora` igual que FastAPI, sobre
+    el mismo contador del correo: con un cupo de 3, el cuarto POST da 429 en las dos, sin encolar."""
+    e, clientes = par.e, par(config=config_sga(limite_generar_correo_hora=3))
+    antes = conn.execute("select count(*) n from chat_pedido").fetchone()["n"]
+    regenerar = f"/asignaturas/{e.aid}/recursos/{e.rid}/items/{e.item_id}/regenerar"
+    for impl, ruta in (("fastapi", f"/asignaturas/{e.aid}/chat"), ("django", f"/asignaturas/{e.aid}/chat"),
+                       ("django", regenerar)):
+        assert _estado(clientes[impl].post(ruta, json={})) == NO_VALIDA, impl  # 422, pero consume el cupo
+    for impl in ("fastapi", "django"):
+        for ruta in (f"/asignaturas/{e.aid}/chat", regenerar):
+            r = clientes[impl].post(ruta, json=_pedido())
+            assert (r.status_code, r.json()) == (429, {"detail": "Demasiadas solicitudes"}), (impl, ruta)
+            assert int(r.headers["retry-after"]) >= 1
+    assert clientes["django"].get(f"/asignaturas/{e.aid}/chat").status_code == 200  # Las lecturas no lo consumen.
+    assert conn.execute("select count(*) n from chat_pedido").fetchone()["n"] == antes
