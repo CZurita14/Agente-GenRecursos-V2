@@ -160,12 +160,26 @@ def test_reloj_default_es_db(conn, nueva_conexion, monkeypatch, zona, desfase):
 
     monkeypatch.setattr(modulo, "datetime", SinRelojHost)
 
+    class ZonaRestaurada:
+        """Al cerrarla vuelve a UTC: el reset del puente no toca `TimeZone`, y la conexión vuelve al pool que
+        comparten las pruebas siguientes (sus fechas saldrían con -05:00)."""
+
+        def __init__(self, c):
+            self.c = c
+
+        def __getattr__(self, nombre):
+            return getattr(self.c, nombre)
+
+        def close(self):
+            self.c.execute("select set_config('TimeZone', 'UTC', false)")
+            self.c.close()
+
     def conexion_con_zona():
         c = nueva_conexion()
         c.execute("select set_config('TimeZone', %s, false)", (zona,))
         reloj_db = c.execute("select clock_timestamp() ahora").fetchone()["ahora"]
         assert reloj_db.utcoffset() == timedelta(hours=desfase)
-        return c
+        return ZonaRestaurada(c)
 
     antes = conn.execute("select clock_timestamp() ahora").fetchone()["ahora"]
     ControlLimites(conexion_con_zona, SECRETO, {"ip": (3, 1)}).consumir("ip", "192.0.2.1")

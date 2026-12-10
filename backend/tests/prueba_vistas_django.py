@@ -402,9 +402,20 @@ def test_exportar_html_y_errores_byte_a_byte(par, params, rid):
     ({"formato": "pdf", "version": "docente"}, "rid"), ({"formato": "pptx"}, "rid_presentacion"),
 ])
 def test_exportar_binario_con_las_cabeceras_de_fastapi(par, params, rid):
-    """Mismas cabeceras (tipo, nombre con `filename*`, largo, caché y `nosniff`) y los mismos bytes. El PDF
-    se compara sin sus sellos de tiempo y su `/ID`, que cambian en cada generación (también entre dos de FastAPI)."""
+    """Mismas cabeceras (tipo, nombre con `filename*`, largo, caché y `nosniff`) y el mismo contenido.
+
+    Cada generación escribe su instante (también entre dos de FastAPI): el PDF se compara sin sus fechas y su
+    `/ID`; el DOCX y el PPTX (ZIP), archivo por archivo, sin la hora de cada entrada ni las fechas de `core.xml`.
+    """
+    import io
     import re
+    import zipfile
+
+    def _zip(datos):
+        fechas = re.compile(rb"<dcterms:(created|modified)[^>]*>[^<]*</dcterms:\1>")
+        with zipfile.ZipFile(io.BytesIO(datos)) as z:
+            return [(i.filename, i.compress_type, fechas.sub(b"", z.read(i))) for i in z.infolist()]
+
     e = par.e
     clientes = par()
     f, d = (clientes[i].get(f"/asignaturas/{e.aid}/recursos/{getattr(e, rid)}/exportar", params=params)
@@ -415,7 +426,7 @@ def test_exportar_binario_con_las_cabeceras_de_fastapi(par, params, rid):
         sellos = re.compile(rb"/(?:CreationDate|ModDate) \(D:[^)]*\)|/ID\s*\[\s*<[0-9a-fA-F]*>\s*<[0-9a-fA-F]*>\s*\]")
         assert sellos.sub(b"", d.content) == sellos.sub(b"", f.content)
     else:
-        assert d.content == f.content
+        assert _zip(d.content) == _zip(f.content) and len(d.content) == len(f.content)
 
 
 @pytest.mark.parametrize("metodo,ruta", [
