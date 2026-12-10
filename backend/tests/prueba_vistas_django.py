@@ -451,3 +451,20 @@ def test_recurso_405_lista_get_y_put(par, metodo):
     f, d = (clientes[i].request(metodo, ruta) for i in ("fastapi", "django"))
     assert (d.status_code, d.content) == (f.status_code, f.content) and f.status_code == 405
     assert (f.headers["allow"], d.headers["allow"]) == ("GET", "GET, PUT")
+
+
+@pytest.mark.parametrize("contenido,tipo", [
+    (b"\x89PNG", "image/png"), ("<p>ñ</p>", "text/html"), ("a,b", "text/csv; charset=latin-1"),
+    (b"datos", "application/pdf"), (b"", "text/plain"), (b"sin tipo", None),
+])
+def test_descarga_arma_las_cabeceras_de_starlette(contenido, tipo):
+    """`descarga` da el mismo `Content-Type`, cuerpo y cabeceras que `fastapi.responses.Response`."""
+    from django.middleware.common import CommonMiddleware
+    from fastapi.responses import Response as RespuestaFastAPI
+
+    from app.web.vistas.comun import descarga
+    extra = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+    f = RespuestaFastAPI(contenido, media_type=tipo, headers=extra)
+    d = CommonMiddleware(lambda r: descarga(contenido, tipo, extra)).process_response(None, descarga(contenido, tipo, extra))
+    assert sorted((k.lower(), v) for k, v in d.items()) == sorted((k, v) for k, v in f.headers.items())
+    assert d.content == f.body
