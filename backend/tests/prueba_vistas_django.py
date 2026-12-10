@@ -487,7 +487,7 @@ CONTEXTO = ("En este momento los estudiantes trabajan con datos de una cooperati
 def _servicio_momentos(cliente):
     """El `ServicioMomentos` de la app detrás del cliente (FastAPI: `app.state`; Django: el contenedor)."""
     app = cliente.app
-    return app.state.momentos if hasattr(app, "state") and hasattr(app.state, "momentos") else app.contenedor.momentos
+    return app.contenedor.momentos if hasattr(app, "contenedor") else app.state.momentos
 
 
 def _entradas_zip(datos):
@@ -680,12 +680,12 @@ def test_descarga_zip_y_cabeceras_como_fastapi(par, params):
         assert "dos" not in d.text
 
 
-def test_descarga_sin_validados_409_como_fastapi(par, conn):
-    """Sin herramientas validadas en el momento pedido: el 409 del servicio, igual en ambas."""
+def test_descarga_por_momento_como_fastapi(par):
+    """Cada momento 1..20: el ZIP si tiene validados, el 409 del servicio si no tiene y 404 si no existe."""
     clientes = par()
-    for momento in range(1, 21):
-        d = _descargas_iguales(clientes, f"/asignaturas/{par.e.aid}/descarga", params={"momento": momento})
-        assert d.status_code in (200, 404, 409)
+    estados = {_descargas_iguales(clientes, f"/asignaturas/{par.e.aid}/descarga", params={"momento": m}).status_code
+               for m in range(1, 21)}
+    assert {200, 404, 409} <= estados
 
 
 @pytest.mark.parametrize("numero", ["2", "02", " 2", "+2", "2.0", "1", "20", "0", "21", "-1", "dos", "2.5", "1e1",
@@ -719,7 +719,7 @@ def test_contexto_se_guarda_igual_que_fastapi(par):
     assert f.status_code == 200
     assert _iguales(clientes, "PUT", ruta, json={"revision": 1, "texto": CONTEXTO}).content == f.content
     d = clientes["django"].put(ruta, json={"revision": 1, "texto": CONTEXTO + " Otro dato."})
-    assert d.status_code == 200 and _cabeceras(d) == _cabeceras(f) or d.headers["content-length"] != f.headers["content-length"]
+    assert d.status_code == 200 and d.headers["content-type"] == f.headers["content-type"]
     assert _iguales(clientes, "PUT", ruta, json={"revision": 2, "texto": CONTEXTO + " Otro dato."}).content == d.content
     assert _estado(_iguales(clientes, "PUT", ruta, json={"revision": 1, "texto": CONTEXTO})) == (
         409, {"detail": "El contexto cambió; recárguelo antes de guardar"})
