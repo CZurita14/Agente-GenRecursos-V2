@@ -6,7 +6,7 @@ con los textos de FastAPI.
 from django.urls import path
 
 from app.web.excepciones import ERROR_INTERNO, NO_ENCONTRADO, respuesta_json
-from app.web.vistas import asignaturas, auth, privacidad, recursos, salud
+from app.web.vistas import asignaturas, auth, momentos, privacidad, recursos, salud
 
 urlpatterns = [
     path("salud", salud.Salud.as_view()),
@@ -29,6 +29,13 @@ urlpatterns = [
     path("asignaturas/<str:asig>/recursos/<str:rid>/imagenes/<str:hash_>", recursos.Imagen.as_view()),
     path("asignaturas/<str:asig>/recursos/<str:rid>/validar", recursos.Validar.as_view()),
     path("asignaturas/<str:asig>/recursos/<str:rid>/exportar", recursos.Exportar.as_view()),
+    path("asignaturas/<str:asig>/momentos", momentos.Momentos.as_view()),
+    path("asignaturas/<str:asig>/momentos/<str:numero>/contexto", momentos.Contexto.as_view()),
+    path("asignaturas/<str:asig>/plan-evaluacion", momentos.PlanEvaluacion.as_view()),
+    path("asignaturas/<str:asig>/plan-evaluacion/pesos", momentos.Pesos.as_view()),
+    path("asignaturas/<str:asig>/plan-evaluacion/lote", momentos.Lote.as_view()),
+    path("asignaturas/<str:asig>/descarga/resumen", momentos.ResumenDescarga.as_view()),
+    path("asignaturas/<str:asig>/descarga", momentos.Descarga.as_view()),
 ]
 
 

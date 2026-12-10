@@ -4,17 +4,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Path, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints
-
 from app.exportar.html import cabecera_descarga
+from app.web.esquemas import ContextoMomento, Parcial, PesosDocente
 
 router = APIRouter(prefix="/asignaturas/{asig}")
-
-
-class ContextoMomento(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    revision: StrictInt = Field(ge=0)
-    texto: str = Field(max_length=8000)
 
 
 @router.get("/momentos")
@@ -28,24 +21,10 @@ def plan_evaluacion(asig: UUID, request: Request):
     return request.app.state.momentos.plan_evaluacion(asig, request.state.usuario)
 
 
-class PesosDocente(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    # {"M2-S3/practico/practica_experimental": 7.5, …}: % de cada actividad dentro de su bloque. Solo números
-    # finitos (el JSON de Python acepta NaN e Infinity, que esquivarían las comparaciones) y claves acotadas.
-    pesos: dict[Annotated[str, StringConstraints(max_length=120)],
-                Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)]] = Field(max_length=400)
-
-
 @router.put("/plan-evaluacion/pesos")
 def guardar_pesos(asig: UUID, datos: PesosDocente, request: Request):
     """El docente confirma o ajusta los pesos dentro de cada calificación (V4-4); devuelve el plan actualizado."""
     return request.app.state.momentos.guardar_pesos(asig, request.state.usuario, datos.pesos)
-
-
-class Parcial(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    bloque: StrictInt = Field(ge=1, le=10)
-    momento: StrictInt | None = Field(default=None, ge=1, le=99)
 
 
 @router.get("/plan-evaluacion/lote")

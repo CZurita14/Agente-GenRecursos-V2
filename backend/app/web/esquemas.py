@@ -3,9 +3,9 @@
 Se movieron sin cambios desde los routers de FastAPI: los mismos campos, límites y `extra`. Cada entrega de la
 Tarea 10 agrega aquí los de su router. Este módulo no importa FastAPI ni Django.
 """
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints
 
 # --- auth (app/api/auth.py) -----------------------------------------------------------------------
 
@@ -49,3 +49,26 @@ class Edicion(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: StrictInt = Field(ge=0)
     contenido: list[dict[str, Any]] | dict[str, Any]
+
+
+# --- momentos, plan de evaluación y descargas (app/api/momentos.py) ----------------------------------
+
+
+class ContextoMomento(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: StrictInt = Field(ge=0)
+    texto: str = Field(max_length=8000)
+
+
+class PesosDocente(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # {"M2-S3/practico/practica_experimental": 7.5, …}: % de cada actividad dentro de su bloque. Solo números
+    # finitos (el JSON de Python acepta NaN e Infinity, que esquivarían las comparaciones) y claves acotadas.
+    pesos: dict[Annotated[str, StringConstraints(max_length=120)],
+                Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)]] = Field(max_length=400)
+
+
+class Parcial(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    bloque: StrictInt = Field(ge=1, le=10)
+    momento: StrictInt | None = Field(default=None, ge=1, le=99)
