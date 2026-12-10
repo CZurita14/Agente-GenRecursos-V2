@@ -1,7 +1,8 @@
 """Piezas del contrato que dependen de la implementación (API_IMPL) y comparación con el golden.
 
 - `API_IMPL=fastapi` (por omisión) construye la app con `crear_app`.
-- `API_IMPL=django` todavía no existe: falla con un mensaje claro al pedir la app, nunca al colectar.
+- `API_IMPL=django` usa `config.asgi.application` con un contenedor propio por cliente (`app_django`). Hasta
+  la Tarea 10 solo existe `/salud`: el resto de las rutas responde 404 y `rutas_de` no sabe leer el URLconf.
 - `CONTRATO_REGENERAR=1` reescribe los golden (solo con FastAPI). Cualquier otro valor compara.
 """
 from __future__ import annotations
@@ -35,14 +36,41 @@ def regenerar() -> bool:
 
 # --- App por implementación ---------------------------------------------------------------------
 
+class AppDjango:
+    """La app ASGI de Django (`config.asgi.application`) con su propio contenedor de servicios.
+
+    El contenedor del proceso es uno solo (`app.web.contenedor`): cada solicitud instala el de esta app y al
+    terminar restituye el anterior. Así conviven en una prueba clientes con configuraciones distintas (por
+    ejemplo, SGA y cuentas locales) y nada queda instalado entre pruebas.
+    """
+
+    def __init__(self, contenedor):
+        self.contenedor = contenedor
+
+    async def __call__(self, scope, receive, send):
+        from app.web import contenedor as modulo
+        anterior = modulo.fijar(self.contenedor)
+        try:
+            from config.asgi import application  # La primera importación arma `obtener()`: el instalado.
+            await application(scope, receive, send)
+        finally:
+            modulo.fijar(anterior)
+
+
+def app_django(config, *, conexion, transporte) -> AppDjango:
+    from app.web.contenedor import construir
+    servicios = construir(config, transporte=transporte, conexion=conexion)
+    servicios.iniciar()
+    return AppDjango(servicios)
+
+
 def construir_app(config, *, conexion, transporte):
     """App ASGI de la implementación elegida, sobre la base de la prueba y la IA simulada."""
     impl = api_impl()
     if impl == "fastapi":
         from app.api.aplicacion import crear_app
         return crear_app(config, transporte=transporte, conexion=conexion)
-    raise ImplementacionAusente("API_IMPL=django: la app Django aún no existe en esta rama "
-                                "(la construye la migración; hasta entonces use API_IMPL=fastapi)")
+    return app_django(config, conexion=conexion, transporte=transporte)
 
 
 def rutas_de(app) -> list[tuple[str, str]]:
@@ -65,15 +93,14 @@ def tumbar_base(cliente) -> None:
     """Punto de extensión «base caída»: cierra lo abierto y hace fallar las conexiones nuevas.
 
     - FastAPI: la fábrica inyectada levanta `psycopg.OperationalError` y el pool suelta sus conexiones.
-    - Django (pendiente): `connection.close()` y hacer fallar `ensure_connection` con `OperationalError`.
+    - Django: lo mismo sobre su contenedor (sus servicios usan la fábrica inyectada). Cuando las vistas usen
+      el ORM (etapa 4) habrá que cerrar además la conexión de Django y hacer fallar `ensure_connection`.
     """
-    impl = api_impl()
-    if impl == "fastapi":
-        cliente.fabrica.caida = True
+    cliente.fabrica.caida = True
+    if api_impl() == "fastapi":
         cliente.api.state.conexion.cerrar()
-        return
-    raise ImplementacionAusente("API_IMPL=django: tumbar_base debe cerrar la conexión de Django y "
-                                "hacer fallar ensure_connection")
+    else:
+        cliente.api.contenedor.conexion.cerrar()
 
 
 INICIO_FIJO = datetime(2026, 1, 1, tzinfo=UTC)

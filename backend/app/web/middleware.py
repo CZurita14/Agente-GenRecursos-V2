@@ -1,0 +1,93 @@
+"""`ControlAcceso`: el control de acceso de `app/api/aplicacion.py` (middleware `acceso`) en Django.
+
+Va después de `Cors` en `MIDDLEWARE`, así que sus rechazos también llevan CORS. Reglas, como hoy:
+- `GET`/`HEAD` exactos de `/salud/vivo` y `/salud/listo` pasan sin cuotas, sesión ni bitácora.
+- Cuota por IP (`control.ip`), salvo que `LimiteJSON` ya la cobró (marca `genrecursos.cuota_ip`).
+- `X-Forwarded-For` ilegible desde un proxy confiable → 400 «Cadena de proxy inválida».
+- Todo método que no sea GET, HEAD u OPTIONS exige `Origin` igual a `API_ORIGEN` → 403.
+- Públicas: GET/HEAD de `/salud`, `/auth/modo` y `/v1/*` (que se autentica con su token, ver
+  `app.web.identidad.autorizar_monitor`), y POST de `/auth/ingresar` y `/auth/prueba`. El resto exige la
+  cookie `sesion` vigente (`ServicioAuth.identificar`) → si no, 401 «Sesión requerida»; luego la cuota por
+  usuario (`control.usuario`).
+- Siempre, también en los rechazos, `control.registrar` con la IP, el usuario (si lo hay), la operación
+  sin datos de la URL, el método, el estado y la duración.
+
+`request.usuario` y `request.ip` quedan en la solicitud de Django. Las vistas de ingreso y de prueba fijan
+el usuario en `request._request.usuario` (la solicitud de Django detrás de la de DRF) para que la bitácora
+lo registre.
+
+Formato: un 204 conserva `Content-Type: application/json` (DRF lo quita cuando el cuerpo está vacío y
+FastAPI lo manda). Las excepciones de las vistas de Django que no son de DRF pasan por el mismo mapa que
+`manejador_drf` (`process_exception`).
+"""
+from __future__ import annotations
+
+import time
+
+from app.control.identidad import ProxyInvalido, operacion_segura
+from app.web.contenedor import obtener
+from app.web.cuerpo import MARCA_CUOTA
+from app.web.excepciones import respuesta_error, respuesta_json
+from app.web.identidad import ip_cliente_django
+
+SONDAS = frozenset({"/salud/vivo", "/salud/listo"})
+PUBLICAS_LECTURA = frozenset({"/salud", "/auth/modo"})
+PUBLICAS_POST = frozenset({"/auth/ingresar", "/auth/prueba"})
+
+
+def es_publica(metodo: str, ruta: str) -> bool:
+    return ((metodo in {"GET", "HEAD"} and (ruta in PUBLICAS_LECTURA or ruta.startswith("/v1/")))
+            or (metodo == "POST" and ruta in PUBLICAS_POST))
+
+
+class ControlAcceso:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.method in {"GET", "HEAD"} and request.path in SONDAS:
+            return self.get_response(request)
+        inicio = time.monotonic()
+        servicios = obtener()
+        config, control = servicios.config, servicios.control
+        request.usuario = None
+        try:
+            ip, proxy_invalido = ip_cliente_django(request, config.proxies_confiables), False
+        except ProxyInvalido:
+            ip, proxy_invalido = "proxy-invalido", True  # Cuota separada; nunca la del proxy legítimo.
+        request.ip = ip  # El registro de ingresos guarda la misma IP que usan las cuotas.
+        operacion = operacion_segura(request.path)
+        try:
+            respuesta = self._proteger(request, servicios, ip, operacion, proxy_invalido)
+        except Exception as exc:  # noqa: BLE001 - el mapa decide (429, 503 o 500 sin detalle)
+            respuesta = respuesta_error(exc)
+        if respuesta.status_code == 204 and not respuesta.has_header("Content-Type"):
+            respuesta["Content-Type"] = "application/json"
+        if control is not None:
+            control.registrar(ip, request.usuario, operacion, request.method, respuesta.status_code,
+                              int((time.monotonic() - inicio) * 1000))
+        return respuesta
+
+    def _proteger(self, request, servicios, ip, operacion, proxy_invalido):
+        config, control = servicios.config, servicios.control
+        if control is not None and not getattr(request, "scope", {}).get(MARCA_CUOTA):
+            control.ip(ip, operacion, request.method)
+        if proxy_invalido:
+            return respuesta_json({"detail": "Cadena de proxy inválida"}, 400)
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and request.headers.get("origin") != config.api_origen:
+            return respuesta_json({"detail": "Origen no permitido"}, 403)
+        if not es_publica(request.method, request.path):
+            usuario = None
+            token = request.COOKIES.get("sesion")
+            if servicios.auth is not None and token:
+                usuario = servicios.auth.identificar(token)
+            if usuario is None:
+                return respuesta_json({"detail": "Sesión requerida"}, 401)
+            request.usuario = usuario
+            if control is not None:
+                control.usuario(usuario, operacion, request.method)
+        return self.get_response(request)
+
+    def process_exception(self, request, exception):
+        """Vistas de Django que no son de DRF: el mismo mapa (DRF ya maneja las suyas con `manejador_drf`)."""
+        return respuesta_error(exception)

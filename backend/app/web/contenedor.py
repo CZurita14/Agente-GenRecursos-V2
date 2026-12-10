@@ -89,11 +89,18 @@ class Contenedor:
         with self._candado:
             self.asignaturas, self.momentos  # noqa: B018  (el acceso los arma y enlaza la autenticación)
 
-    def cliente_ia(self) -> httpx.AsyncClient:
-        """Cliente de `/salud` hacia el modelo; el llamador lo abre y lo cierra (`async with`)."""
+    def _opciones_ia(self) -> dict:
         verificar = contexto_tls(self.config.llm_tls_estricto) if self.transporte is None else True
-        return httpx.AsyncClient(timeout=5, transport=self.transporte, verify=verificar,
-                                 headers={"Authorization": f"Bearer {self.config.llm_api_key}"})
+        return {"timeout": 5, "transport": self.transporte, "verify": verificar,
+                "headers": {"Authorization": f"Bearer {self.config.llm_api_key}"}}
+
+    def cliente_ia(self) -> httpx.AsyncClient:
+        """Cliente de `/salud` hacia el modelo (FastAPI); el llamador lo abre y lo cierra (`async with`)."""
+        return httpx.AsyncClient(**self._opciones_ia())
+
+    def cliente_ia_sincrono(self) -> httpx.Client:
+        """El mismo cliente para las vistas síncronas de Django (`with`)."""
+        return httpx.Client(**self._opciones_ia())
 
     def cerrar(self) -> None:
         self.conexion.cerrar()

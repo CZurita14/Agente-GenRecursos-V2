@@ -15,9 +15,19 @@ def _ip(valor):
 
 
 def ip_cliente(request, proxies):
+    """IP de una solicitud de Starlette (FastAPI)."""
+    return ip_de(getattr(request.client, "host", None), request.headers.get("x-forwarded-for", ""), proxies)
+
+
+def ip_de(transporte, cabecera, proxies):
+    """IP del cliente a partir de la IP del transporte y de `X-Forwarded-For`, sin depender del framework.
+
+    `X-Forwarded-For` solo cuenta si el salto directo es un proxy confiable; una cadena ilegible desde un
+    proxy confiable es `ProxyInvalido`. Sin IP de transporte legible devuelve `"sin-ip"`.
+    """
     try:
-        directa = _ip(request.client.host)
-    except (ValueError, AttributeError):
+        directa = _ip(transporte)
+    except (ValueError, TypeError):
         return "sin-ip"
     redes = [ip_network(p) for p in proxies]
 
@@ -26,7 +36,6 @@ def ip_cliente(request, proxies):
 
     if not confiable(directa):
         return str(directa)
-    cabecera = request.headers.get("x-forwarded-for", "")
     if not cabecera:
         return str(directa)
     if len(cabecera) > 2048:

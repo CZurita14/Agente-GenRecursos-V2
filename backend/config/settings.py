@@ -92,12 +92,20 @@ def construir(entorno: Mapping[str, str], *, pruebas: bool) -> dict:
             "corsheaders",
             "app.nucleo",
         ],
-        # Sin sesiones ni CSRF: la API valida el Origin y la cookie de sesión por su cuenta.
+        # Sin sesiones ni CSRF: la API valida el Origin y la cookie de sesión por su cuenta (`ControlAcceso`).
+        # Antes de Django corre `LimiteJSON` (config/asgi.py). `Cors` es el middleware de corsheaders con las
+        # cabeceras de Starlette, y va primero para que los rechazos de `ControlAcceso` también lleven CORS.
         "MIDDLEWARE": [
-            "corsheaders.middleware.CorsMiddleware",
+            "app.web.cors.Cors",
             "django.middleware.security.SecurityMiddleware",
             "django.middleware.common.CommonMiddleware",
+            "app.web.middleware.ControlAcceso",
         ],
+        # El contrato congela las cabeceras de FastAPI: SecurityMiddleware no agrega `X-Content-Type-Options`,
+        # `Referrer-Policy` ni `Cross-Origin-Opener-Policy` (las descargas ponen `nosniff` ellas mismas).
+        "SECURE_CONTENT_TYPE_NOSNIFF": False,
+        "SECURE_REFERRER_POLICY": None,
+        "SECURE_CROSS_ORIGIN_OPENER_POLICY": None,
         "ROOT_URLCONF": "config.urls",
         "ASGI_APPLICATION": "config.asgi.application",
         "APPEND_SLASH": False,
@@ -112,12 +120,15 @@ def construir(entorno: Mapping[str, str], *, pruebas: bool) -> dict:
         "CORS_ALLOW_CREDENTIALS": True,
         "CORS_ALLOW_METHODS": ["GET", "POST", "PUT", "DELETE"],
         "CORS_ALLOW_HEADERS": ["Content-Type"],
+        "CORS_PREFLIGHT_MAX_AGE": 600,
         "REST_FRAMEWORK": {
             "DEFAULT_AUTHENTICATION_CLASSES": [],
             "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
+            "UNAUTHENTICATED_USER": None,
             "DEFAULT_METADATA_CLASS": None,
             "DEFAULT_PARSER_CLASSES": ["app.web.codificacion.ParserJSON"],
             "DEFAULT_RENDERER_CLASSES": ["app.web.codificacion.RenderizadorJSON"],
+            "DEFAULT_CONTENT_NEGOTIATION_CLASS": "app.web.codificacion.NegociacionFija",
             "EXCEPTION_HANDLER": "app.web.excepciones.manejador_drf",
             "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
         },

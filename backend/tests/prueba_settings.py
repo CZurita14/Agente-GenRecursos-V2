@@ -56,7 +56,12 @@ def test_cors_igual_que_fastapi():
     assert s["CORS_ALLOW_HEADERS"] == ["Content-Type"]
     # Sin API_ORIGEN, el mismo valor por omisión que app/config.py.
     assert _construir()["CORS_ALLOWED_ORIGINS"] == [Ajustes.model_fields["api_origen"].default]
-    assert "corsheaders.middleware.CorsMiddleware" in s["MIDDLEWARE"]
+    # T9: el middleware de corsheaders con las cabeceras de Starlette, primero; después el control de acceso.
+    from corsheaders.middleware import CorsMiddleware
+    from django.utils.module_loading import import_string
+    assert issubclass(import_string(s["MIDDLEWARE"][0]), CorsMiddleware)
+    assert s["MIDDLEWARE"][-1] == "app.web.middleware.ControlAcceso"
+    assert s["CORS_PREFLIGHT_MAX_AGE"] == 600
 
 
 def test_rest_framework():
