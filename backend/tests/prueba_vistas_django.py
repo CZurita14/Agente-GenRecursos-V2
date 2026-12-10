@@ -10,6 +10,9 @@
 - Momentos, plan de evaluación y descargas: `numero`, `bloque` y `momento` con los límites de FastAPI, los
   cuerpos (`Parcial`, `PesosDocente`, `ContextoMomento`), lector y ajenos (403), el candado del lote compartido
   entre las dos implementaciones (409) y el ZIP comparado por entradas.
+- Chat y regenerar: `limite`, `antes` y `{pedido}` con los límites de FastAPI, los cuerpos (`Pedido`,
+  `Regeneracion`), los 202, la deduplicación por `peticion_id` (409), la cuota de pendientes (429 con
+  `Retry-After`), la pregunta inexistente (404) y el lector y los ajenos (403), lado a lado con FastAPI.
 """
 import pytest
 from starlette.testclient import TestClient
@@ -105,6 +108,9 @@ def test_rutas_de_lee_el_urlconf(monkeypatch):
             ("GET", "/asignaturas/{asig}/plan-evaluacion/lote"), ("POST", "/asignaturas/{asig}/plan-evaluacion/lote"),
             ("PUT", "/asignaturas/{asig}/momentos/{numero}/contexto"), ("GET", "/asignaturas/{asig}/descarga/resumen"),
             ("GET", "/asignaturas/{asig}/descarga")} <= set(rutas)
+    assert {("POST", "/asignaturas/{asig}/chat"), ("GET", "/asignaturas/{asig}/chat"),
+            ("GET", "/asignaturas/{asig}/chat/{pedido}"),
+            ("POST", "/asignaturas/{asig}/recursos/{rid}/items/{item}/regenerar")} <= set(rutas)
     assert not [r for r in rutas if "OPTIONS" in r[0] or "HEAD" in r[0] and r[0] != "GET,HEAD"]
 
 
@@ -805,3 +811,195 @@ def test_pesos_y_lote_405_listan_los_metodos_de_la_vista(par, metodo, ruta, fast
     f, d = (clientes[i].request(metodo, ruta) for i in ("fastapi", "django"))
     assert (d.status_code, d.content) == (f.status_code, f.content) and f.status_code == 405
     assert (f.headers["allow"], d.headers["allow"]) == (fastapi, django)
+
+# --- chat y regenerar (10e) ---------------------------------------------------------------------------
+
+SIN_PERMISO = (403, {"detail": "Sin permiso sobre el Proyecto Formativo"})
+
+
+def _sin_cupo_por_hora():
+    """Cada POST de chat o regenerar consume el cupo por hora del correo (30), también los que dan 422: las
+    pruebas que envían muchos lo amplían para llegar a la cuota de pendientes del servicio."""
+    return config_sga(limite_generar_correo_hora=1000)
+
+
+def _pedido(**extra):
+    from uuid import uuid4
+    return {"peticion_id": str(uuid4()), "mensaje": "Revisa la redacción", "recurso_id": None, "revision": None, **extra}
+
+
+def _fila_pedido(conn, pid):
+    """El pedido y su trabajo sin lo que cambia en cada inserción (ids, orden e instante)."""
+    fila = conn.execute("select p.asignatura_id,p.usuario,p.mensaje,p.recurso_id,p.revision,p.estado,p.respuesta,"
+                        "p.accion,p.entrada_accion,p.silabo,p.trabajos,t.agente,t.ambito_tipo,t.ambito_id,t.herramienta,"
+                        "t.tipo,t.estado estado_trabajo,t.parametros from chat_pedido p join trabajo t on t.id=p.trabajo_id "
+                        "where p.id=%s", (pid,)).fetchone()
+    assert fila["parametros"] == {"pedido_id": str(pid)}
+    return {k: v for k, v in fila.items() if k != "parametros"}
+
+
+def _peticion_de(conn, pid):
+    return str(conn.execute("select peticion_id from chat_pedido where id=%s", (pid,)).fetchone()["peticion_id"])
+
+
+def _publico_estable(datos):
+    """La respuesta de un pedido sin `id`, `orden` ni `creado`, que cambian en cada inserción."""
+    return {k: v for k, v in datos.items() if k not in ("id", "orden", "creado")}
+
+
+def test_chat_historial_y_pedido_como_fastapi(par):
+    """`limite` (1..50), `antes` (1..2⁶³-1) y `{pedido}` con los límites de FastAPI, las grafías de UUID, la
+    paginación y el 404 del pedido ajeno o inexistente: estado, cabeceras y bytes idénticos."""
+    from uuid import uuid4
+    e, clientes = par.e, par()
+    assert clientes["fastapi"].post(f"/asignaturas/{e.aid}/chat", json=_pedido()).status_code == 202  # 2 pedidos
+    ruta = f"/asignaturas/{e.aid}/chat"
+    for params in ({}, {"limite": 1}, {"limite": 50}, {"limite": " 2 "}, {"limite": "02"}, {"limite": 0},
+                   {"limite": 51}, {"limite": ""}, {"limite": "1.5"}, {"limite": "uno"}, {"antes": 1},
+                   {"antes": 9223372036854775807}, {"antes": 9223372036854775808}, {"antes": 0}, {"antes": ""},
+                   {"otro": "x"}, [("limite", "uno"), ("limite", "1")], [("limite", "1"), ("limite", "uno")]):
+        d = _iguales(clientes, "GET", ruta, params=params)
+        if d.status_code == 422:
+            assert _estado(d) == NO_VALIDA and "uno" not in d.text
+    primera = _iguales(clientes, "GET", ruta, params={"limite": 1}).json()
+    assert len(primera["pedidos"]) == 1 and primera["siguiente"] is not None
+    resto = _iguales(clientes, "GET", ruta, params={"limite": 1, "antes": primera["siguiente"]}).json()
+    assert resto["pedidos"][0]["id"] == e.pedido_id and resto["siguiente"] is None
+    for asig in _grafias(e.aid):
+        assert _iguales(clientes, "GET", f"/asignaturas/{asig}/chat").status_code == 200
+        for pedido in _grafias(e.pedido_id):
+            assert _iguales(clientes, "GET", f"/asignaturas/{asig}/chat/{pedido}").json()["id"] == e.pedido_id
+    for asig, pedido in (("no-uuid", e.pedido_id), (e.aid, "123"), (e.aid, "%20"), (e.aid, "0" * 31)):
+        assert _estado(_iguales(clientes, "GET", f"/asignaturas/{asig}/chat/{pedido}")) == NO_VALIDA
+    assert _estado(_iguales(clientes, "GET", f"/asignaturas/{e.aid}/chat/{uuid4()}")) == (404, {"detail": "Pedido inexistente"})
+    assert _iguales(clientes, "GET", f"/asignaturas/{uuid4()}/chat").status_code == 404
+
+
+def test_chat_enviar_como_fastapi(par, conn):
+    """Cuerpos inválidos (422 sin encolar), recurso inexistente (404) o cambiado (409), el mismo pedido encolado
+    (202), la deduplicación por `peticion_id` entre implementaciones y la cuota de pendientes (429)."""
+    from uuid import uuid4
+    e, clientes = par.e, par(config=_sin_cupo_por_hora())
+    ruta = f"/asignaturas/{e.aid}/chat"
+    antes = conn.execute("select count(*) n from chat_pedido").fetchone()["n"]
+    fijo = str(uuid4())
+    invalidos = [{}, {"mensaje": "x"}, _pedido(mensaje=""), _pedido(mensaje="x" * 2001), _pedido(peticion_id="no-uuid"),
+                 _pedido(recurso_id=e.rid), _pedido(revision=0), _pedido(recurso_id=e.rid, revision="0"),
+                 _pedido(recurso_id=e.rid, revision=-1), _pedido(recurso_id=e.rid, revision=True),
+                 _pedido(recurso_id="no-uuid", revision=0), _pedido(extra=1), [], "texto"]
+    for datos in invalidos:
+        assert _estado(_iguales(clientes, "POST", ruta, json=datos)) == NO_VALIDA, datos
+    assert _estado(_iguales(clientes, "POST", ruta, content=b"")) == NO_VALIDA
+    assert _estado(_iguales(clientes, "POST", ruta, content=b'{"x"', headers={"Content-Type": "application/json"})) == NO_VALIDA
+    # Pasan el modelo y los rechaza el servicio, siempre con el mismo `peticion_id` (nada se inserta).
+    for datos, esperado in [
+        (_pedido(peticion_id=fijo, mensaje="   "), (422, {"detail": "Pedido de ajustes no válido"})),
+        (_pedido(peticion_id=fijo, recurso_id=str(uuid4()), revision=0),
+         (404, {"detail": "Recurso inexistente en este Proyecto Formativo"})),
+        (_pedido(peticion_id=fijo, recurso_id=e.rid, revision=99),
+         (409, {"detail": "El recurso cambió; recárgalo antes de ajustar"})),
+    ]:
+        assert _estado(_iguales(clientes, "POST", ruta, json=datos)) == esperado
+    assert conn.execute("select count(*) n from chat_pedido").fetchone()["n"] == antes
+    # El escenario tiene un pedido en cola: cada implementación encola uno sobre el cuestionario (3 pendientes).
+    f, d = (clientes[i].post(ruta, json=_pedido(recurso_id=e.rid, revision=0)) for i in ("fastapi", "django"))
+    assert (f.status_code, d.status_code) == (202, 202) and _cabeceras(d) == _cabeceras(f)
+    assert _publico_estable(d.json()) == _publico_estable(f.json()) and d.json()["id"] != f.json()["id"]
+    assert _fila_pedido(conn, d.json()["id"]) == _fila_pedido(conn, f.json()["id"])
+    # Deduplicación: el mismo pedido devuelve el ya creado aun con la cuota llena; con otro mensaje es 409.
+    repetido = {"peticion_id": _peticion_de(conn, f.json()["id"]), "mensaje": "Revisa la redacción",
+                "recurso_id": e.rid, "revision": 0}
+    for impl in ("django", "fastapi"):
+        r = clientes[impl].post(ruta, json=repetido)
+        assert (r.status_code, r.json()) == (202, f.json()), impl
+    assert _estado(_iguales(clientes, "POST", ruta, json={**repetido, "mensaje": "Otro"})) == (
+        409, {"detail": "Este identificador ya corresponde a otro pedido"})
+    d = _iguales(clientes, "POST", ruta, json=_pedido())
+    assert (_estado(d), d.headers["retry-after"]) == ((429, {"detail": "Espera a que terminen tus ajustes pendientes"}), "30")
+    assert conn.execute("select count(*) n from chat_pedido").fetchone()["n"] == antes + 2
+
+
+def test_regenerar_como_fastapi(par, conn):
+    """Pregunta inexistente (404), cuerpos y `rid` inválidos (422), revisión vieja (409); el mismo pedido de
+    ajuste con su `accion` (202), deduplicado entre implementaciones, y la cuota de pendientes (429)."""
+    from urllib.parse import quote
+    from uuid import uuid4
+    e, clientes = par.e, par(config=_sin_cupo_por_hora())
+
+    def ruta(rid=e.rid, item=e.item_id, asig=e.aid):
+        return f"/asignaturas/{asig}/recursos/{rid}/items/{item}/regenerar"
+
+    def valido(**extra):
+        return {"peticion_id": str(uuid4()), "revision": 0, "motivo": "Más precisión", **extra}
+
+    antes = conn.execute("select count(*) n from chat_pedido").fetchone()["n"]
+    for datos in ({}, valido(revision="0"), valido(revision=-1), valido(revision=True), valido(revision=None),
+                  valido(motivo=""), valido(motivo="x" * 2001), valido(peticion_id="no-uuid"), valido(extra=1), []):
+        assert _estado(_iguales(clientes, "POST", ruta(), json=datos)) == NO_VALIDA, datos
+    assert _estado(_iguales(clientes, "POST", ruta(), content=b"")) == NO_VALIDA
+    for r in (ruta(rid="no-uuid"), ruta(asig="no-uuid"), ruta(rid="0" * 31)):
+        assert _estado(_iguales(clientes, "POST", r, json=valido())) == NO_VALIDA
+    pregunta = (404, {"detail": "Pregunta inexistente"})
+    for item in ("no-existe", quote(" " + e.item_id), quote("ñ"), e.item_id.upper()):
+        assert _estado(_iguales(clientes, "POST", ruta(item=item), json=valido())) == pregunta, item
+    for rid in (e.rid_sin_validar, e.rid_presentacion):  # Contenido sin `item_id` o que no es una lista.
+        assert _estado(_iguales(clientes, "POST", ruta(rid=rid), json=valido())) == pregunta
+    assert _estado(_iguales(clientes, "POST", ruta(rid=uuid4()), json=valido())) == (
+        404, {"detail": "Recurso inexistente en este Proyecto Formativo"})
+    assert _estado(_iguales(clientes, "POST", ruta(), json=valido(revision=99))) == (
+        409, {"detail": "El recurso cambió; recárgalo antes de ajustar"})
+    assert conn.execute("select count(*) n from chat_pedido").fetchone()["n"] == antes
+    # El mismo pedido de ajuste en cada una (3 pendientes con el del escenario).
+    pf, pd = valido(), valido()
+    f, d = clientes["fastapi"].post(ruta(), json=pf), clientes["django"].post(ruta(), json=pd)
+    assert (f.status_code, d.status_code) == (202, 202) and _cabeceras(d) == _cabeceras(f)
+    assert _publico_estable(d.json()) == _publico_estable(f.json())
+    fila = _fila_pedido(conn, d.json()["id"])
+    assert fila == _fila_pedido(conn, f.json()["id"])
+    assert fila["accion"] == fila["entrada_accion"] == {
+        "accion": "ajustar_recurso", "mensaje_al_docente": "Ajuste de la pregunta solicitado.", "recurso_id": e.rid,
+        "items": [e.item_id], "rutas": [], "instrucciones": "Más precisión"}
+    # Deduplicación cruzada y conflicto por `peticion_id`; después, la cuota.
+    assert clientes["django"].post(ruta(), json=pf).json()["id"] == f.json()["id"]
+    assert clientes["fastapi"].post(ruta(), json=pd).json()["id"] == d.json()["id"]
+    assert _estado(_iguales(clientes, "POST", ruta(), json={**pf, "motivo": "Otro"})) == (
+        409, {"detail": "Este identificador ya corresponde a otro pedido"})
+    r = _iguales(clientes, "POST", ruta(), json=valido())
+    assert (r.status_code, r.headers["retry-after"]) == (429, "30")
+    assert conn.execute("select count(*) n from chat_pedido").fetchone()["n"] == antes + 2
+
+
+def test_chat_lector_y_ajenos_403_como_fastapi(par, conn):
+    """El chat exige edición también para leer: el lector y otro docente reciben el mismo 403 en las 4 rutas, sin
+    encolar; un Proyecto Formativo inexistente es 404."""
+    from uuid import uuid4
+    from tests.acceso import dar_acceso
+    e = par.e
+    dar_acceso(conn, e.aid, LECTOR, "lector")
+    antes = conn.execute("select count(*) n from chat_pedido").fetchone()["n"]
+    rutas = [("POST", "chat", {"json": _pedido()}), ("GET", "chat", {}), ("GET", f"chat/{e.pedido_id}", {}),
+             ("POST", f"recursos/{e.rid}/items/{e.item_id}/regenerar",
+              {"json": {"peticion_id": str(uuid4()), "revision": 0, "motivo": "Más precisión"}})]
+    for sesion in (LECTOR, "otro.docente@uti.edu.ec"):
+        clientes = par(sesion)
+        for metodo, ruta, kwargs in rutas:
+            assert _estado(_iguales(clientes, metodo, f"/asignaturas/{e.aid}/{ruta}", **kwargs)) == SIN_PERMISO, (sesion, ruta)
+    propios = par()
+    for metodo, ruta, kwargs in rutas:
+        assert _iguales(propios, metodo, f"/asignaturas/{uuid4()}/{ruta}", **kwargs).status_code == 404, ruta
+    assert conn.execute("select count(*) n from chat_pedido").fetchone()["n"] == antes
+
+
+def test_chat_405_con_allow(par):
+    """Estado y cuerpo idénticos. `Allow` coincide salvo en `/chat`: una sola vista atiende GET y POST y los
+    lista (cambio aceptado); Starlette da el `Allow` de la primera ruta que coincide (`POST`)."""
+    e, clientes = par.e, par()
+    casos = [("DELETE", "chat", "POST", "GET, POST"), ("PUT", "chat", "POST", "GET, POST"),
+             ("HEAD", "chat", "POST", "GET, POST"), ("POST", f"chat/{e.pedido_id}", "GET", "GET"),
+             ("DELETE", "chat/no-uuid", "GET", "GET"), ("HEAD", f"chat/{e.pedido_id}", "GET", "GET"),
+             ("GET", f"recursos/{e.rid}/items/{e.item_id}/regenerar", "POST", "POST"),
+             ("PUT", "recursos/no-uuid/items/x/regenerar", "POST", "POST")]
+    for metodo, ruta, fastapi, django in casos:
+        f, d = (clientes[i].request(metodo, f"/asignaturas/{e.aid}/{ruta}") for i in ("fastapi", "django"))
+        assert (d.status_code, d.content) == (f.status_code, f.content) and f.status_code == 405, (metodo, ruta)
+        assert (f.headers["allow"], d.headers["allow"]) == (fastapi, django), (metodo, ruta)
