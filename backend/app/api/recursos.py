@@ -1,41 +1,15 @@
 """Rutas A4: permisos y pertenencia se resuelven en ServicioRecursos."""
-from typing import Any, Literal
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Path, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from app.cola.trabajos import Ambito
 from app.exportar.html import cabecera_descarga
+from app.web.esquemas import Edicion, Generacion, Validacion
 
 router = APIRouter(prefix="/asignaturas/{asig}")
-
-
-class AmbitoSolicitud(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    tipo: Literal["clase", "momento", "asignatura"]
-    id: str = Field(min_length=1, max_length=100)
-
-
-class Generacion(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    ambito: AmbitoSolicitud
-    herramientas: list[str] = Field(min_length=1, max_length=20)
-    cantidad: StrictInt = Field(default=12, ge=1, le=40)
-    instrucciones: str = Field(default="", max_length=4000)
-    perfil_dificultad: Literal["fundamentacion", "profesional", "avanzado"] | None = None
-
-
-class Validacion(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    revision: StrictInt = Field(ge=0)
-
-
-class Edicion(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    revision: StrictInt = Field(ge=0)
-    contenido: list[dict[str, Any]] | dict[str, Any]
 
 
 @router.get("/herramientas")

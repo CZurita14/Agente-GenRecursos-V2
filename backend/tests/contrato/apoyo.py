@@ -97,8 +97,8 @@ def _rutas_django():
     atiende varios métodos. Por eso cada método sale por separado y HEAD solo aparece unido a GET cuando la
     vista lo declara (las sondas). OPTIONS no cuenta: ninguna ruta de FastAPI lo declara.
 
-    Solo cuentan los métodos de `http_method_names` que la vista implementa (`hasattr`); HEAD lo implementa
-    toda vista con GET, porque Django lo atiende con `get`.
+    Solo cuentan los métodos de `http_method_names` que la vista implementa (`hasattr`). HEAD declarado cuenta
+    si hay `get`: Django lo atiende con `get`. Sin declararlo en `http_method_names`, HEAD no cuenta (405).
     """
     from django.urls import URLPattern, get_resolver
 

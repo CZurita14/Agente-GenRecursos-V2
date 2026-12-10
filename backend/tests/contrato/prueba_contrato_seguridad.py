@@ -12,7 +12,7 @@ import pytest
 from app.llm.cliente import ServidorNoDisponible
 from app.recursos.servicio import ServicioRecursos
 from tests.contrato.apoyo import api_impl, esperar_minuto_holgado, tumbar_base
-from tests.contrato.escenario import (CLAVE_SGA, CUENTA_LOCAL, MODELO, TOKEN_MONITOR, USUARIO_SGA,
+from tests.contrato.escenario import (CLAVE_SGA, CUENTA_LOCAL, HASH_IMAGEN, MODELO, TOKEN_MONITOR, USUARIO_SGA,
                                       config_cuentas_locales, config_sga)
 
 SESION_REQUERIDA = {"detail": "Sesión requerida"}
@@ -366,12 +366,19 @@ def test_consumo_sin_desbloquear_403(escenario, abrir_cliente):
 
 # --- Base de datos e IA caídas ------------------------------------------------------------------
 
-@pytest.mark.parametrize("metodo,ruta", [("GET", "/auth/yo"), ("GET", "/auth/modo"), ("GET", "/asignaturas"),
-                                         ("POST", "/auth/ingresar")])
+@pytest.mark.parametrize("metodo,ruta", [
+    ("GET", "/auth/yo"), ("GET", "/auth/modo"), ("GET", "/asignaturas"), ("POST", "/auth/ingresar"),
+    ("GET", "/materias"), ("GET", "/asignaturas/{aid}/menu"),
+    ("GET", "/asignaturas/{aid}/herramientas"), ("GET", "/asignaturas/{aid}/trabajos"),
+    ("GET", "/asignaturas/{aid}/recursos"), ("GET", "/asignaturas/{aid}/recursos/{rid}"),
+    ("GET", "/asignaturas/{aid}/recursos/{rid_presentacion}/imagenes/{hash_}"),
+    ("GET", "/asignaturas/{aid}/recursos/{rid}/exportar")])
 def test_base_caida_503(escenario, abrir_cliente, metodo, ruta):
     c = abrir_cliente(config_sga(), escenario.sesion_docente)
     assert c.get("/auth/yo").status_code == 200  # La conexión ya estaba abierta en el pool.
     tumbar_base(c)
+    ruta = ruta.format(aid=escenario.aid, rid=escenario.rid, rid_presentacion=escenario.rid_presentacion,
+                       hash_=HASH_IMAGEN)
     r = c.request(metodo, ruta, json={"usuario": USUARIO_SGA, "clave": CLAVE_SGA})
     assert (r.status_code, r.json()) == (503, {"detail": "Servicio temporalmente no disponible"})
 

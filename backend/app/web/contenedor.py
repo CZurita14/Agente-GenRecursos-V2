@@ -91,7 +91,8 @@ class Contenedor:
 
     def _opciones_ia(self) -> dict:
         # Un solo `SSLContext` por contenedor: armarlo carga los certificados del sistema en cada `/salud`.
-        # Compartirlo entre clientes e hilos es seguro: no se modifica después de crearlo.
+        # Compartirlo entre clientes e hilos es seguro: httpcore llama `set_alpn_protocols(["http/1.1"])` en cada
+        # conexión, pero siempre escribe el mismo valor; nada más lo modifica después de crearlo.
         verificar = (self._diferido("tls", lambda: contexto_tls(self.config.llm_tls_estricto))
                      if self.transporte is None else True)
         return {"timeout": 5, "transport": self.transporte, "verify": verificar,

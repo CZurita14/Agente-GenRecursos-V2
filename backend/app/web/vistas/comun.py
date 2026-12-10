@@ -14,6 +14,7 @@ from __future__ import annotations
 from functools import lru_cache
 import json
 
+from django.http import HttpResponse
 from pydantic import TypeAdapter
 from rest_framework.exceptions import ParseError
 
@@ -31,6 +32,38 @@ def _adaptador(tipo) -> TypeAdapter:
 def parametro(valor: str, tipo):
     """El parámetro de ruta convertido a `tipo`; un `pydantic.ValidationError` es 422 en `traducir`."""
     return _adaptador(tipo).validate_python(valor)
+
+
+def consulta(request, nombre: str, tipo, omision=None, *, lista: bool = False):
+    """Un parámetro de query leído como FastAPI 0.165 (`_get_multidict_value`) y validado con `tipo`.
+
+    - Ausente → `omision`, sin validarla. Si es una lista (`lista=True`), una lista vacía también.
+    - Repetido sin ser lista → el último valor (lo mismo dan Starlette y `QueryDict.get`).
+    - Presente, aunque sea vacío (`?limite=`) → se valida: lo inválido es 422 sin eco.
+    `tipo` lleva los límites de FastAPI (`Annotated[int, Field(ge=…, le=…)]`); hay que declararlo a nivel de
+    módulo, porque `parametro` guarda en caché un `TypeAdapter` por tipo.
+    """
+    valor = request.query_params.getlist(nombre) if lista else request.query_params.get(nombre)
+    if valor is None or (lista and not valor):
+        return omision
+    return parametro(valor, tipo)
+
+
+def descarga(contenido: bytes | str, tipo: str | None, cabeceras: dict[str, str]) -> HttpResponse:
+    """Respuesta binaria con las cabeceras de `fastapi.responses.Response(contenido, media_type=tipo, headers=…)`.
+
+    Como Starlette: un `text/*` sin `charset` lleva `; charset=utf-8` (y el texto se codifica en UTF-8), y sin
+    tipo no hay `Content-Type`. `Content-Length` lo pone `CommonMiddleware`, como Starlette, con el largo
+    del cuerpo. Es un `HttpResponse` de Django: no pasa por el renderer JSON.
+    """
+    if tipo is not None and tipo.startswith("text/") and "charset=" not in tipo.lower():
+        tipo += "; charset=utf-8"
+    respuesta = HttpResponse(contenido, content_type=tipo or "application/octet-stream")
+    if tipo is None:
+        del respuesta["Content-Type"]
+    for nombre, valor in cabeceras.items():
+        respuesta[nombre] = valor
+    return respuesta
 
 
 def cuerpo(request, modelo):

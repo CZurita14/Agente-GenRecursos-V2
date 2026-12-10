@@ -3,7 +3,9 @@
 Se movieron sin cambios desde los routers de FastAPI: los mismos campos, límites y `extra`. Cada entrega de la
 Tarea 10 agrega aquí los de su router. Este módulo no importa FastAPI ni Django.
 """
-from pydantic import BaseModel, Field
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 # --- auth (app/api/auth.py) -----------------------------------------------------------------------
 
@@ -18,3 +20,32 @@ class Ingreso(BaseModel):
 
 class AccesoPrueba(BaseModel):
     correo: str | None = Field(default=None, max_length=254)  # Sin correo: cuenta de invitado compartida.
+
+
+# --- recursos, imágenes y exportar (app/api/recursos.py) ---------------------------------------------
+
+
+class AmbitoSolicitud(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tipo: Literal["clase", "momento", "asignatura"]
+    id: str = Field(min_length=1, max_length=100)
+
+
+class Generacion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ambito: AmbitoSolicitud
+    herramientas: list[str] = Field(min_length=1, max_length=20)
+    cantidad: StrictInt = Field(default=12, ge=1, le=40)
+    instrucciones: str = Field(default="", max_length=4000)
+    perfil_dificultad: Literal["fundamentacion", "profesional", "avanzado"] | None = None
+
+
+class Validacion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: StrictInt = Field(ge=0)
+
+
+class Edicion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: StrictInt = Field(ge=0)
+    contenido: list[dict[str, Any]] | dict[str, Any]
