@@ -338,3 +338,51 @@ def test_404_json(cliente):
     r = cliente.get("/no-existe")
     assert (r.status_code, r.json()) == (404, {"detail": "Not Found"})
     assert r.headers["content-type"] == "application/json"
+
+
+# --- Ronda de corrección 1 ------------------------------------------------------------------------
+
+def _app_sin_base():
+    from tests.contrato.apoyo import app_django
+    from tests.contrato.escenario import TransporteIA, config_sga
+
+    def sin_base():
+        raise AssertionError("esta prueba no debe tocar la base")
+
+    return config_sga(), app_django(config_sga(), conexion=sin_base, transporte=TransporteIA())
+
+
+def test_host_no_permitido_400_json_sin_registro(caplog):
+    from starlette.testclient import TestClient
+
+    config, app = _app_sin_base()
+    with caplog.at_level(logging.DEBUG), TestClient(app, base_url="https://intruso.example",
+                                                     headers={"Origin": config.api_origen}) as c:
+        r = c.get("/salud")
+    assert (r.status_code, r.json()) == (400, {"detail": "Solicitud incorrecta"})
+    assert r.headers["content-type"] == "application/json" and "Traceback" not in r.text
+    # Fuera del registro de httpx (el cliente de la prueba), nadie registra la solicitud ni el host.
+    servidor = [x for x in caplog.records if not x.name.startswith(("httpx", "httpcore", "asyncio"))]
+    assert servidor == [], [(x.name, x.getMessage()) for x in servidor]
+
+
+def test_403_json():
+    from django.core.exceptions import PermissionDenied
+    from django.test import RequestFactory
+
+    from config.urls import prohibido
+    r = prohibido(RequestFactory().get("/x"), PermissionDenied("secreto"))
+    assert (r.status_code, json.loads(r.content)) == (403, {"detail": "Acceso denegado"})
+    assert r["Content-Type"] == "application/json"
+
+
+def test_preflight_lleva_content_length():
+    from starlette.testclient import TestClient
+
+    config, app = _app_sin_base()
+    with TestClient(app, base_url="https://api.test") as c:
+        r = c.options("/auth/ingresar", headers={"Origin": config.api_origen, "Access-Control-Request-Method": "POST"})
+        assert (r.status_code, r.headers.get("content-length")) == (200, "2")
+        r = c.options("/auth/ingresar", headers={"Origin": "https://intruso.example",
+                                                 "Access-Control-Request-Method": "POST"})
+        assert (r.status_code, r.headers.get("content-length")) == (400, str(len(b"Disallowed CORS origin")))

@@ -12,6 +12,17 @@ Para POST, PUT y PATCH, en este orden:
 3. Lectura con plazo (`api_json_timeout_s`) → 408; más bytes que el tope → 413; desconexión → 400.
 4. La app recibe el cuerpo entero en un solo mensaje.
 
+Cualquier otro método (GET, HEAD, DELETE, OPTIONS…) que declare `Content-Length > 0` o `Transfer-Encoding`
+pasa por los pasos 2 y 3 con el mismo tope y el mismo plazo, sin cobrar cuota (las sondas siguen libres; la
+cuota de estos métodos la cobra `ControlAcceso`). Los bytes se leen y se descartan sin guardarlos, y Django
+recibe un cuerpo vacío, como FastAPI, que nunca los leía. Sin esto, Django volcaría cualquier cuerpo a un
+archivo temporal antes de sus middlewares: un cliente anónimo podría llenar el disco u ocupar la conexión
+goteando bytes. Solo el 413 y el 408 difieren de FastAPI.
+
+`control.ip` y `control.registrar` corren en el ejecutor por omisión (`thread_sensitive=False`): fuera del
+ciclo de una solicitud de Django no hay `ThreadSensitiveContext`, y con el valor por omisión todas las
+solicitudes del proceso harían fila en un único hilo. Cada llamada usa su propia conexión (`prestar()`).
+
 Cada rechazo lleva las cabeceras CORS de Starlette (`app.web.cors.cabeceras_simples`) y se registra en la
 bitácora de accesos (sin actor: todavía no se autenticó a nadie). Los errores de la cuota usan el mismo mapa
 que el resto (`app.web.excepciones.traducir`): 429 con `Retry-After`, 503 con la base caída y 500 si no.
@@ -37,6 +48,15 @@ def _servicios_del_proceso():
     return obtener()
 
 
+SONDAS = frozenset({"/salud/vivo", "/salud/listo"})
+
+
+def _declara_cuerpo(scope) -> bool:
+    """`Content-Length` distinto de 0 (o ilegible, que se rechaza después) o cualquier `Transfer-Encoding`."""
+    longitud = _cabecera(scope, b"content-length")
+    return _cabecera(scope, b"transfer-encoding") is not None or (longitud is not None and longitud.strip() != "0")
+
+
 def _cabecera(scope, nombre: bytes) -> str | None:
     for clave, valor in scope.get("headers", []):
         if clave.lower() == nombre:
@@ -50,7 +70,11 @@ class LimiteJSON:
         self.servicios = servicios
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope["method"] not in METODOS_CON_CUERPO:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        con_cuerpo = scope["method"] in METODOS_CON_CUERPO
+        if not con_cuerpo and not _declara_cuerpo(scope):
             await self.app(scope, receive, send)
             return
         inicio = time.monotonic()
@@ -61,16 +85,18 @@ class LimiteJSON:
         except ProxyInvalido:
             ip = "proxy-invalido"  # Cuota separada para rechazos (ControlAcceso responde 400 después).
         operacion = operacion_segura(scope.get("path", ""))
+        # Las sondas no dejan bitácora ni cobran cuota, tampoco cuando se rechaza su cuerpo.
+        sonda = scope["method"] in {"GET", "HEAD"} and scope.get("path") in SONDAS
 
         async def responder(estado, detalle, cabeceras=None):
             await self._responder(send, scope, config, estado, detalle, cabeceras or {})
-            if control is not None:
-                await sync_to_async(control.registrar)(ip, None, operacion, scope["method"], estado,
-                                                       int((time.monotonic() - inicio) * 1000))
+            if control is not None and not sonda:
+                await sync_to_async(control.registrar, thread_sensitive=False)(
+                    ip, None, operacion, scope["method"], estado, int((time.monotonic() - inicio) * 1000))
 
-        if control is not None:
+        if control is not None and con_cuerpo:
             try:
-                await sync_to_async(control.ip)(ip, operacion, scope["method"])
+                await sync_to_async(control.ip, thread_sensitive=False)(ip, operacion, scope["method"])
             except Exception as exc:  # noqa: BLE001 - el mapa decide (429, 503 o 500 sin detalle)
                 await responder(*traducir(exc))
                 return
@@ -87,7 +113,7 @@ class LimiteJSON:
         if declarado < 0 or declarado > maximo:
             await responder(413, "Solicitud demasiado grande")
             return
-        cuerpo = bytearray()
+        cuerpo, leidos = bytearray(), 0
         try:
             async with asyncio.timeout(config.api_json_timeout_s):
                 while True:
@@ -96,15 +122,21 @@ class LimiteJSON:
                         await responder(400, "Carga interrumpida")
                         return
                     bloque = mensaje.get("body", b"")
-                    if len(cuerpo) + len(bloque) > maximo:
+                    leidos += len(bloque)
+                    if leidos > maximo:
                         await responder(413, "Solicitud demasiado grande")
                         return
-                    cuerpo.extend(bloque)
+                    if con_cuerpo:
+                        cuerpo.extend(bloque)  # Los demás métodos descartan sus bytes sin guardarlos.
                     if not mensaje.get("more_body", False):
                         break
         except TimeoutError:
             await responder(408, "Se agotó el tiempo de carga")
             return
+        if not con_cuerpo:
+            # Django recibe una solicitud sin cuerpo, como si nunca lo hubiera tenido.
+            scope = {**scope, "headers": [(k, v) for k, v in scope.get("headers", [])
+                                          if k.lower() not in (b"content-length", b"transfer-encoding")]}
 
         entregado = False
 

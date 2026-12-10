@@ -194,3 +194,81 @@ def test_tope_propio_del_pdf_con_cuentas_locales():
     estado, *_ = _correr(config_sga(api_json_max_bytes=6, silabo_pdf_max_bytes=2048), metodo="POST",
                          ruta="/silabos/pdf", cuerpo=(b"x" * 100,))
     assert estado == 413
+
+
+# --- Ronda de corrección 1 ------------------------------------------------------------------------
+
+def test_cuotas_concurrentes_no_hacen_fila_en_un_solo_hilo():
+    """La cuota de varias solicitudes a la vez corre en paralelo, no detrás de un único hilo del proceso."""
+    import time
+
+    class Lento(_Control):
+        def ip(self, ip, operacion, metodo):
+            time.sleep(0.3)
+
+    config, n = config_sga(), 5
+
+    async def una():
+        cuerpo = [b"{}"]
+
+        async def recibir():
+            return {"type": "http.request", "body": cuerpo.pop() if cuerpo else b"", "more_body": False}
+
+        async def enviar(mensaje):
+            pass
+
+        async def app(scope, receive, send):
+            await receive()
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        control = Lento()
+        scope = {"type": "http", "method": "POST", "path": "/auth/ingresar", "client": ("203.0.113.9", 1),
+                 "headers": [(b"content-length", b"2")]}
+        await LimiteJSON(app, servicios=lambda: _Servicios(config, control))(scope, recibir, enviar)
+
+    async def todas():
+        await asyncio.gather(*(una() for _ in range(n)))
+
+    inicio = time.monotonic()
+    asyncio.run(todas())
+    assert time.monotonic() - inicio < 0.3 * n * 0.6  # En fila serían 1,5 s.
+
+
+@pytest.mark.parametrize("metodo", ["GET", "HEAD", "DELETE", "OPTIONS"])
+def test_metodo_sin_cuerpo_con_cuerpo_grande_413(metodo):
+    control = _Control()
+    estado, cabeceras, contenido, recibido, _ = _correr(config_sga(api_json_max_bytes=6), metodo=metodo,
+                                                        ruta="/auth/yo", cuerpo=(b"x" * 7,), control=control)
+    assert (estado, json.loads(contenido), recibido) == (413, {"detail": "Solicitud demasiado grande"}, [])
+    assert cabeceras["access-control-allow-origin"] == "https://materiales.example"
+    assert control.ips == []  # La cuota de estos métodos la cobra ControlAcceso, no LimiteJSON.
+
+
+def test_get_con_cuerpo_fragmentado_sin_longitud_413():
+    estado, *_ = _correr(config_sga(api_json_max_bytes=6), metodo="GET", ruta="/auth/yo",
+                         cuerpo=(b"xxxx", b"xxxx"), cabeceras=[(b"transfer-encoding", b"chunked")])
+    assert estado == 413
+
+
+def test_get_con_cuerpo_lento_408():
+    estado, _, contenido, recibido, _ = _correr(config_sga(api_json_timeout_s=0.05), metodo="GET",
+                                                ruta="/auth/yo", cuerpo=(b"{", b"}"), pausa=1.0)
+    assert (estado, json.loads(contenido), recibido) == (408, {"detail": "Se agotó el tiempo de carga"}, [])
+
+
+def test_get_con_cuerpo_chico_pasa_con_cuerpo_vacio():
+    """Como FastAPI, que nunca leía estos cuerpos: la vista no recibe nada y la respuesta no cambia."""
+    control = _Control()
+    estado, _, _, recibido, scope = _correr(config_sga(), metodo="GET", ruta="/auth/yo", cuerpo=(b'{"a"', b":1}"),
+                                            control=control)
+    assert (estado, recibido) == (200, [b""])
+    assert control.ips == [] and "genrecursos.cuota_ip" not in scope
+
+
+@pytest.mark.parametrize("metodo", ["GET", "HEAD"])
+@pytest.mark.parametrize("ruta", ["/salud/vivo", "/salud/listo"])
+def test_sondas_con_cuerpo_nunca_cobran_cuota(metodo, ruta):
+    control = _Control(agotado=True)
+    estado, *_ = _correr(config_sga(), metodo=metodo, ruta=ruta, cuerpo=(b"{}",), control=control)
+    assert estado == 200 and control.ips == [] and control.registros == []

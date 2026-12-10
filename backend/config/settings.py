@@ -147,6 +147,8 @@ def construir(entorno: Mapping[str, str], *, pruebas: bool) -> dict:
             "loggers": {
                 "django.request": {"handlers": ["nulo"], "level": "CRITICAL", "propagate": False},
                 "django.server": {"handlers": ["nulo"], "level": "CRITICAL", "propagate": False},
+                # El rechazo de un `Host` no permitido registraría el host recibido (dato del cliente).
+                "django.security.DisallowedHost": {"handlers": ["nulo"], "level": "CRITICAL", "propagate": False},
             },
         },
     }

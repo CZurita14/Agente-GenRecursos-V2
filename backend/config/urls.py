@@ -13,6 +13,15 @@ urlpatterns = [
 ]
 
 
+def solicitud_incorrecta(request, exception=None):
+    """400 de Django (p. ej. `Host` no permitido): JSON sin traza ni eco de lo recibido."""
+    return respuesta_json({"detail": "Solicitud incorrecta"}, 400)
+
+
+def prohibido(request, exception=None):
+    return respuesta_json({"detail": "Acceso denegado"}, 403)
+
+
 def no_encontrado(request, exception=None):
     return respuesta_json({"detail": NO_ENCONTRADO}, 404)
 
@@ -21,5 +30,7 @@ def error_interno(request):
     return respuesta_json({"detail": ERROR_INTERNO}, 500)
 
 
+handler400 = "config.urls.solicitud_incorrecta"
+handler403 = "config.urls.prohibido"
 handler404 = "config.urls.no_encontrado"
 handler500 = "config.urls.error_interno"

@@ -14,7 +14,7 @@ from __future__ import annotations
 from corsheaders.middleware import CorsMiddleware
 from django.http import HttpResponse
 
-from app.web.contenedor import obtener
+from app.web import contenedor
 
 METODOS = ("GET", "POST", "PUT", "DELETE")
 # Los de la lista segura de CORS más `Content-Type`, ordenados (así los arma Starlette).
@@ -60,6 +60,8 @@ def respuesta_preflight(origen: str, permitido: str, metodo: str, cabeceras: str
         fallas.append("private-network")
     texto, estado = ("Disallowed CORS " + ", ".join(fallas), 400) if fallas else ("OK", 200)
     respuesta = HttpResponse(texto, status=estado, content_type="text/plain; charset=utf-8")
+    # Explícita: el preflight vuelve antes de CommonMiddleware, que es quien la agrega a las demás respuestas.
+    encabezados["Content-Length"] = str(len(respuesta.content))
     for nombre, valor in encabezados.items():
         respuesta[nombre] = valor
     return respuesta
@@ -74,7 +76,7 @@ class Cors(CorsMiddleware):
                                    and "access-control-request-method" in request.headers)
         if not request._cors_preflight:
             return None
-        return respuesta_preflight(origen, obtener().config.api_origen,
+        return respuesta_preflight(origen, contenedor.obtener().config.api_origen,
                                    request.headers["access-control-request-method"],
                                    request.headers.get("access-control-request-headers"),
                                    request.headers.get("access-control-request-private-network"))
@@ -83,6 +85,6 @@ class Cors(CorsMiddleware):
         if getattr(request, "_cors_preflight", False):
             return response  # El preflight ya lleva sus cabeceras completas.
         vary = response.get("Vary")
-        for nombre, valor in cabeceras_simples(request.headers.get("origin"), obtener().config.api_origen, vary):
+        for nombre, valor in cabeceras_simples(request.headers.get("origin"), contenedor.obtener().config.api_origen, vary):
             response[nombre] = valor
         return response

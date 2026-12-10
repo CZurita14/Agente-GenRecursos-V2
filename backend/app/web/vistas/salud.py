@@ -10,7 +10,7 @@ import httpx
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from app.web.contenedor import obtener
+from app.web import contenedor
 
 
 def _modelo_disponible(servicios) -> bool:
@@ -33,7 +33,7 @@ class Salud(APIView):
     http_method_names = ["get"]  # Como FastAPI: solo GET (HEAD y OPTIONS dan 405).
 
     def get(self, request):
-        servicios = obtener()
+        servicios = contenedor.obtener()
         disponible = _modelo_disponible(servicios)
         return Response({"estado": "ok" if disponible else "degradado", "ia": disponible,
                          "agentes": sorted(servicios.perfiles)}, status=200 if disponible else 503)

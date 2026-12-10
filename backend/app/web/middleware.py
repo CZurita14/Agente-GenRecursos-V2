@@ -25,12 +25,11 @@ from __future__ import annotations
 import time
 
 from app.control.identidad import ProxyInvalido, operacion_segura
-from app.web.contenedor import obtener
-from app.web.cuerpo import MARCA_CUOTA
+from app.web import contenedor
+from app.web.cuerpo import MARCA_CUOTA, SONDAS
 from app.web.excepciones import respuesta_error, respuesta_json
 from app.web.identidad import ip_cliente_django
 
-SONDAS = frozenset({"/salud/vivo", "/salud/listo"})
 PUBLICAS_LECTURA = frozenset({"/salud", "/auth/modo"})
 PUBLICAS_POST = frozenset({"/auth/ingresar", "/auth/prueba"})
 
@@ -65,7 +64,7 @@ class ControlAcceso:
         if request.method in {"GET", "HEAD"} and request.path in SONDAS:
             return self.get_response(request)
         inicio = time.monotonic()
-        servicios = obtener()
+        servicios = contenedor.obtener()
         config, control = servicios.config, servicios.control
         request.usuario = None
         try:
