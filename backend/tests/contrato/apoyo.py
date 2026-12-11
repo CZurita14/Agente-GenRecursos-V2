@@ -124,8 +124,11 @@ def tumbar_base(cliente) -> None:
     """Punto de extensión «base caída»: cierra lo abierto y hace fallar las conexiones nuevas.
 
     - FastAPI: la fábrica inyectada levanta `psycopg.OperationalError` y el pool suelta sus conexiones.
-    - Django: lo mismo sobre su contenedor (sus servicios usan la fábrica inyectada). Cuando las vistas usen
-      el ORM (etapa 4) habrá que cerrar además la conexión de Django y hacer fallar `ensure_connection`.
+    - Django: lo mismo sobre su contenedor (sus servicios usan la fábrica inyectada).
+    Desde la 12a, `listar`, `materias` y `menu` de asignaturas van por el ORM, que esto no tumba: sus 503 de
+    `test_base_caida_503` los da antes la sesión (`ControlAcceso` y `ServicioAuth`, que siguen en la fábrica).
+    Cuando la sesión pase al ORM (12d) habrá que cerrar además la conexión de Django y hacer fallar
+    `ensure_connection`.
     """
     cliente.fabrica.caida = True
     if api_impl() == "fastapi":
