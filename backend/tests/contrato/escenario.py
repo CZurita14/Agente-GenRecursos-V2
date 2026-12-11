@@ -150,7 +150,7 @@ def escenario_completo(conn) -> Escenario:
     """Siembra todo lo que las rutas necesitan para responder 2xx, en el esquema de `conn`."""
     fabrica = FabricaConexiones(conn._esquema)
     perfiles = cargar_perfiles(RAIZ / "agentes")
-    asignaturas = ServicioAsignaturas(fabrica, cargar_catalogo(RAIZ / "kb/catalogo.yaml"), perfiles)
+    asignaturas = ServicioAsignaturas(cargar_catalogo(RAIZ / "kb/catalogo.yaml"), perfiles)
     auth = ServicioAuth(fabrica, SECRETO, ProveedorSimulado(SGA), asignaturas)
     recursos = ServicioRecursos(fabrica, perfiles)
     momentos = ServicioMomentos(fabrica, recursos)

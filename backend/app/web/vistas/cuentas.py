@@ -14,8 +14,6 @@ El PDF no tiene modelo: modo (404) → `Content-Type` (415) → cuenta local (40
 """
 from __future__ import annotations
 
-from contextlib import closing
-
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -97,9 +95,7 @@ class SilaboPdf(APIView):
             raise ErrorDominio(403, "Tus materias vienen del SGA")
         datos = request._request.body
         try:
-            with closing(servicios.conexion()) as conn:
-                conn.autocommit = True
-                estado = pdf.importar(conn, correo, datos, servicios.asignaturas)
+            estado = pdf.importar(correo, datos, servicios.asignaturas)
         except pdf.PdfNoDisponible as e:
             raise ErrorDominio(503, str(e)) from None
         except pdf.SilaboPdfIlegible as e:

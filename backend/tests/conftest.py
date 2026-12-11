@@ -1,11 +1,14 @@
 """Fixtures compartidas de las pruebas del backend."""
 import copy
 import json
+import threading
 import uuid
+import weakref
 from pathlib import Path
 
 import psycopg
 import pytest
+from django.db.backends.signals import connection_created
 
 from app.config import ajustes
 from app.db.conexion import conectar
@@ -67,6 +70,69 @@ def bd_django(django_db_setup, django_db_blocker):
         yield
 
 
+# --- El ORM sobre el esquema de la prueba (Tarea 12a) -------------------------------------------
+# Cada prueba con `conn` trabaja en su propio esquema, que el puente fija con `set search_path` en sus
+# préstamos. La conexión por hilo del ORM no pasa por ahí: este receptor de `connection_created` (Django
+# lo emite en cada `connect()`, también al tomar del pool) le pone el esquema activo de la prueba, o
+# `public` si no hay ninguno, para no heredar el de una conexión reciclada (el pool de Django no hace
+# `reset` del `search_path`). Los préstamos del puente (`connections.create_connection`, fuera del registro
+# por hilo) vuelven al `search_path` del servidor, como antes: quien los necesita en el esquema lo fija.
+# Solo existe en pruebas: fuera de ellas nadie conecta el receptor.
+_ESQUEMA_ORM: str | None = None
+_ORM_ABIERTAS: "weakref.WeakSet" = weakref.WeakSet()
+_CANDADO_ORM = threading.Lock()
+
+
+def _fijar_esquema_orm(esquema: str | None) -> None:
+    global _ESQUEMA_ORM
+    _ESQUEMA_ORM = esquema
+
+
+def _search_path_orm(sender, connection, **kwargs) -> None:
+    from django.db import connections
+    if connection.alias != "default":
+        return
+    if connections[connection.alias] is not connection:
+        connection.connection.execute("reset search_path")  # Préstamo del puente.
+        return
+    with _CANDADO_ORM:
+        _ORM_ABIERTAS.add(connection)
+    # `public` va detrás: las tablas de la app salen del esquema de la prueba (las tiene todas) y las de
+    # Django (`django_migrations`, que lee la sonda `/salud/listo`) de la base de pruebas, como antes.
+    connection.connection.execute(f"set search_path to {_ESQUEMA_ORM + ', public' if _ESQUEMA_ORM else 'public'}")
+
+
+connection_created.connect(_search_path_orm, dispatch_uid="pruebas_search_path_orm")
+
+
+def _cerrar_conexiones_orm() -> None:
+    """Devuelve al pool las conexiones del ORM de cualquier hilo (TestClient, `ThreadPoolExecutor`).
+
+    Así ningún hilo reutiliza en la prueba siguiente una conexión con otro `search_path`, y los hilos que
+    terminan no se llevan un cupo del pool. Las que están dentro de un `atomic()` (las de `django_db`) las
+    cierra pytest-django.
+    """
+    with _CANDADO_ORM:
+        abiertas = list(_ORM_ABIERTAS)
+    for envoltura in abiertas:
+        if envoltura.connection is None or envoltura.in_atomic_block:
+            continue
+        envoltura.inc_thread_sharing()
+        try:
+            envoltura.close()
+        except Exception:  # noqa: BLE001 - una conexión rota no debe tumbar la prueba
+            pass
+        finally:
+            envoltura.dec_thread_sharing()
+
+
+@pytest.fixture(autouse=True)
+def _orm_sin_conexiones_viejas():
+    _cerrar_conexiones_orm()
+    yield
+    _cerrar_conexiones_orm()
+
+
 @pytest.fixture
 def conn(bd_django):
     """Conexión autocommit del puente (base de pruebas de Django) a un esquema propio con las migraciones."""
@@ -79,8 +145,12 @@ def conn(bd_django):
             c.execute(f"set search_path to {esquema}")
             aplicar_migraciones(c)
             c._esquema = esquema
+            _cerrar_conexiones_orm()  # Las abiertas antes conservan otro `search_path`.
+            _fijar_esquema_orm(esquema)
             yield c
         finally:
+            _fijar_esquema_orm(None)
+            _cerrar_conexiones_orm()  # Antes de borrar el esquema que usan.
             if not c.closed and c.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
                 c.rollback()  # Una prueba que termina con la transacción abierta no deja el esquema.
             c.execute(f"drop schema if exists {esquema} cascade")

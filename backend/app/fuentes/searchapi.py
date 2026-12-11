@@ -136,6 +136,7 @@ def buscar(clave: str, url: str, pedidos: list, *, verificar_tls=True, http=None
     return [{"id": f"F{k}", **f} for k, f in enumerate(fuentes, 1)], gastados, error
 
 
+# TEMPORAL: la retira la 12e (`orquestador._fuentes_guia` la llama con el `conn` del puente del worker).
 def fuentes_momento(conn, config, asignatura_id, numero: int, contenidos: list[str], carrera: str,
                     *, bases=("google_scholar",), desde: int | None = None, http=None) -> list[dict]:
     """Fuentes web guardadas del momento; si no hay y SearchAPI está configurado, las busca una vez."""
@@ -161,6 +162,37 @@ def fuentes_momento(conn, config, asignatura_id, numero: int, contenidos: list[s
         conn.execute("insert into fuente_momento (asignatura_id,momento,fuentes,consultas,creditos,error) "
                      "values (%s,%s,%s,%s,%s,%s) on conflict (asignatura_id,momento) do nothing",
                      (asignatura_id, numero, Jsonb(fuentes), Jsonb([p["q"] for p in pedidos]), gastados, error))
+    return fuentes
+
+
+def fuentes_momento_orm(config, asignatura_id, numero: int, contenidos: list[str], carrera: str,
+                        *, bases=("google_scholar",), desde: int | None = None, http=None) -> list[dict]:
+    """`fuentes_momento` sobre el ORM (autocommit): cada consulta anotada se confirma al enviarse."""
+    from app.nucleo.models import BusquedaWeb, FuenteMomento
+    guardadas = next(iter(FuenteMomento.objects.filter(asignatura_id=asignatura_id, momento=numero)
+                          .values_list("fuentes", flat=True)), None)
+    if guardadas is not None:
+        return guardadas
+    if config.searchapi_key is None:
+        return []
+    pedidos = consultas(contenidos, carrera, config.searchapi_consultas_por_momento, bases=bases, desde=desde)
+    if not pedidos:
+        return []
+
+    def anotar(motor, consulta, ok, resultados, error, segundos):
+        BusquedaWeb.objects.create(asignatura_id=asignatura_id, momento=numero, motor=motor,
+                                   consulta=consulta[:300], ok=ok, resultados=resultados, error=error,
+                                   segundos=segundos)
+
+    fuentes, gastados, error = buscar(config.searchapi_key.get_secret_value(), config.searchapi_url, pedidos,
+                                      verificar_tls=config.llm_tls_estricto, http=http, anotar=anotar)
+    if fuentes or not error:
+        # Un fallo total no se guarda: el próximo intento vuelve a buscar. `ignore_conflicts` emite
+        # `on conflict do nothing` sin columnas: la única restricción única es la PK (asignatura_id, momento).
+        FuenteMomento.objects.bulk_create(
+            [FuenteMomento(asignatura_id=asignatura_id, momento=numero, fuentes=fuentes,
+                           consultas=[p["q"] for p in pedidos], creditos=gastados, error=error)],
+            ignore_conflicts=True)
     return fuentes
 
 

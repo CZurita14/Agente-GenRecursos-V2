@@ -69,7 +69,7 @@ class Contenedor:
     @property
     def asignaturas(self) -> ServicioAsignaturas:
         def fabrica():
-            servicio = ServicioAsignaturas(self.conexion, cargar_catalogo(RAIZ / "kb/catalogo.yaml"), self.perfiles)
+            servicio = ServicioAsignaturas(cargar_catalogo(RAIZ / "kb/catalogo.yaml"), self.perfiles)
             if isinstance(self.auth, ServicioAuth) and self.auth.asignaturas is None:
                 self.auth.asignaturas = servicio
             return servicio

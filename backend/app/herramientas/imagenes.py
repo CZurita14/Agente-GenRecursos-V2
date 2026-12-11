@@ -196,14 +196,31 @@ def crear_buscador(*, pexels_clave: str | None = None, unsplash_clave: str | Non
     return buscar
 
 
+# TEMPORAL: la retira la 12e (`workers/clase.py` la llama con un `conn` del puente).
 def guardar(conn, imagen: Imagen) -> None:
     conn.execute("insert into imagen (hash,tipo,datos) values (%s,%s,%s) on conflict (hash) do nothing",
                  (imagen.hash, imagen.tipo, imagen.datos))
 
 
+# TEMPORAL: la retira la 12b (`recursos/servicio.py` la llama con su `conn` del puente).
 def leer(conn, hash_: str) -> tuple[bytes, str] | None:
     fila = conn.execute("select datos,tipo from imagen where hash=%s", (hash_,)).fetchone()
     return (bytes(fila["datos"]), fila["tipo"]) if fila else None
+
+
+def guardar_orm(imagen: Imagen) -> None:
+    """`guardar` sobre el ORM. `ignore_conflicts` emite `on conflict do nothing` sin columnas: la única
+    restricción única de `imagen` es su PK (`hash`), así que equivale a `on conflict (hash) do nothing`."""
+    from app.nucleo.models import Imagen as ImagenModelo
+    ImagenModelo.objects.bulk_create([ImagenModelo(hash=imagen.hash, tipo=imagen.tipo, datos=imagen.datos)],
+                                     ignore_conflicts=True)
+
+
+def leer_orm(hash_: str) -> tuple[bytes, str] | None:
+    """`leer` sobre el ORM."""
+    from app.nucleo.models import Imagen as ImagenModelo
+    fila = next(iter(ImagenModelo.objects.filter(hash=hash_).values_list("datos", "tipo")), None)
+    return (bytes(fila[0]), fila[1]) if fila else None
 
 
 def hashes(contenido) -> set[str]:

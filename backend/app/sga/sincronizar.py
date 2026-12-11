@@ -8,7 +8,10 @@ y `fallos` nombran rutas de campos, nunca valores del sílabo.
 import time
 from dataclasses import dataclass, field
 
+from django.db import transaction
 from psycopg.types.json import Jsonb
+
+from app.nucleo.expresiones import Ahora
 
 from app.sga.proveedor import SGANoDisponible, SilaboNoDisponible
 from app.sga import contrato_validador
@@ -33,6 +36,7 @@ class ResultadoSync:
     materias: list[MateriaEstado]
 
 
+# TEMPORAL: la retira la 12d (`sincronizar`, que la llama con el `conn` del puente de auth).
 def _procesar(conn, proveedor, permiso, materia, correo, servicio, pedir=True) -> MateriaEstado:
     """Importa el sílabo de una materia; devuelve su estado sin tocar `materia_sga`.
 
@@ -41,6 +45,19 @@ def _procesar(conn, proveedor, permiso, materia, correo, servicio, pedir=True) -
     """
     previa = conn.execute("select id,version_silabo from asignatura where dueno=%s and codigo_pf=%s",
                           (correo, materia.codigo_pf)).fetchone()
+    return _estado(previa, proveedor, permiso, materia, correo, servicio, pedir)
+
+
+def procesar(proveedor, permiso, materia, correo, servicio, pedir=True) -> MateriaEstado:
+    """`_procesar` sobre el ORM: importa el sílabo de una materia sin tocar `materia_sga`."""
+    from app.nucleo.models import Asignatura
+    previa = next(iter(Asignatura.objects.filter(dueno=correo, codigo_pf=materia.codigo_pf)
+                       .values("id", "version_silabo")), None)
+    return _estado(previa, proveedor, permiso, materia, correo, servicio, pedir)
+
+
+def _estado(previa, proveedor, permiso, materia, correo, servicio, pedir) -> MateriaEstado:
+    """`previa`: la fila (`id`, `version_silabo`) de la asignatura ya importada, o None."""
     previa_id = str(previa["id"]) if previa else None
     base = dict(id_sga=materia.id_sga, codigo_pf=materia.codigo_pf, paralelo=materia.paralelo, nombre=materia.nombre)
     if not pedir:
@@ -71,6 +88,7 @@ def _procesar(conn, proveedor, permiso, materia, correo, servicio, pedir=True) -
                          clases_cambiadas=guardado["clases_cambiadas"])
 
 
+# TEMPORAL: la retira la 12d (`sincronizar`, que la llama con el `conn` del puente de auth).
 def registrar_materia(conn, correo, materia, estado: MateriaEstado) -> None:
     """Deja la materia y el resultado de importar su sílabo en `materia_sga` (lo que lista /materias)."""
     with conn.transaction():
@@ -85,6 +103,21 @@ def registrar_materia(conn, correo, materia, estado: MateriaEstado) -> None:
              materia.carrera, materia.estado, estado.estado, Jsonb(estado.fallos), estado.asignatura_id))
 
 
+def registrar_materia_orm(correo, materia, estado: MateriaEstado) -> None:
+    """`registrar_materia` sobre el ORM: el mismo upsert por (correo, id_sga), con `sincronizada = now()`."""
+    from app.nucleo.models import MateriaSga
+    fila = MateriaSga(correo=correo, id_sga=materia.id_sga, codigo_pf=materia.codigo_pf,
+                      paralelo=materia.paralelo, nombre=materia.nombre, carrera=materia.carrera,
+                      estado_sga=materia.estado, estado=estado.estado, fallos=estado.fallos,
+                      asignatura_id=estado.asignatura_id, sincronizada=Ahora())
+    with transaction.atomic():
+        MateriaSga.objects.bulk_create(
+            [fila], update_conflicts=True, unique_fields=["correo", "id_sga"],
+            update_fields=["codigo_pf", "paralelo", "nombre", "carrera", "estado_sga", "estado", "fallos",
+                           "asignatura", "sincronizada"])
+
+
+# TEMPORAL: la retira la 12d (la llama auth con el `conn` del puente).
 def sincronizar(conn, proveedor, identidad, permiso, servicio, *, presupuesto_s: float | None = None,
                 reloj=time.monotonic) -> ResultadoSync:
     """Si el SGA no entrega la lista de materias, el error se propaga y no cambia nada.

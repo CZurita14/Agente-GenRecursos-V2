@@ -32,7 +32,7 @@ def reloj():
 
 @pytest.fixture
 def auth(nueva_conexion, reloj):
-    asignaturas = ServicioAsignaturas(nueva_conexion, cargar_catalogo(RAIZ / "kb/catalogo.yaml"),
+    asignaturas = ServicioAsignaturas(cargar_catalogo(RAIZ / "kb/catalogo.yaml"),
                                       cargar_perfiles(RAIZ / "agentes"))
     return ServicioAuth(nueva_conexion, "s" * 48, ProveedorSimulado(SGA), asignaturas,
                         ahora=lambda: reloj[0], cuentas_locales=True)

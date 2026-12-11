@@ -41,7 +41,7 @@ class Envoltorio:
 
 @pytest.fixture
 def servicio(nueva_conexion):
-    return ServicioAsignaturas(nueva_conexion, cargar_catalogo(RAIZ / "kb/catalogo.yaml"),
+    return ServicioAsignaturas(cargar_catalogo(RAIZ / "kb/catalogo.yaml"),
                                cargar_perfiles(RAIZ / "agentes"))
 
 

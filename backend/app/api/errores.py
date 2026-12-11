@@ -1,4 +1,5 @@
 """Errores HTTP sin el contenido de peticiones ni excepciones internas."""
+import django.db
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -27,6 +28,11 @@ def registrar_errores(app: FastAPI) -> None:
 
     @app.exception_handler(psycopg.Error)
     async def base_datos(request: Request, exc: psycopg.Error):
+        return JSONResponse({"detail": "Servicio temporalmente no disponible"}, status_code=503)
+
+    # Los servicios que pasan al ORM (Tarea 12) levantan los errores de Django, que envuelven a los de psycopg.
+    @app.exception_handler(django.db.Error)
+    async def base_datos_orm(request: Request, exc: django.db.Error):
         return JSONResponse({"detail": "Servicio temporalmente no disponible"}, status_code=503)
 
     @app.exception_handler(RequestValidationError)

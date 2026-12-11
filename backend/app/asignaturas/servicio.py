@@ -1,13 +1,21 @@
-"""Permisos por UUID de asignatura, comprobados dentro de la transacción."""
-from contextlib import closing
+"""Permisos por UUID de asignatura, comprobados dentro de la transacción.
+
+Los servicios van por el ORM de Django (conexión por hilo, `transaction.atomic()`). `exigir_acceso(conn, …)`
+conserva su versión SQL sobre la conexión del puente de quien llama: el `for share` tiene que vivir en la
+transacción de esa conexión. Los servicios de este módulo usan `exigir_acceso_orm` dentro de su `atomic()`.
+"""
+from django.db import connection, transaction
+from django.db.models import Case, F, FilteredRelation, Q, TextField, Value, When
+from django.db.models.fields.json import KT
 
 from app.errores import ErrorDominio
 
-from app.agentes.orquestador import crear_asignatura
+from app.agentes.facultades import enrutar
 from app.silabo.menu import clases_cambiadas, construir_menu
 from app.silabo.modelo import SilaboUTI
 
 
+# TEMPORAL: la retiran la 12b (momentos, recursos) y la 12c (chat), que la llaman con su `conn` del puente.
 def exigir_acceso(conn, aid, correo, *, editar=False):
     """Requiere transacción externa; retiene a la asignatura hasta terminar la operación.
 
@@ -26,58 +34,98 @@ def exigir_acceso(conn, aid, correo, *, editar=False):
     return fila, rol
 
 
+def exigir_acceso_orm(aid, correo, *, editar=False):
+    """`exigir_acceso` sobre la conexión del ORM: requiere un `transaction.atomic()` abierto.
+
+    Devuelve la `Asignatura` (retenida con `for share` hasta el fin del `atomic()`) y el rol.
+    """
+    from app.nucleo.models import Asignatura, AsignaturaAcceso
+    if not connection.in_atomic_block:
+        raise RuntimeError("exigir_acceso_orm requiere transaction.atomic()")
+    # `select_for_update()` solo emite FOR UPDATE / FOR NO KEY UPDATE: el ORM no expresa FOR SHARE, que
+    # deja leer y retener la fila a varios a la vez. Se usa `raw()` con el SQL literal.
+    fila = next(iter(Asignatura.objects.raw("select * from asignatura where id=%s for share", [aid])), None)
+    if fila is None or not fila.activa_sga:
+        raise ErrorDominio(404, "Proyecto Formativo inexistente")
+    # Nueva sentencia, nueva instantánea READ COMMITTED DESPUÉS de obtener el lock.
+    permiso = AsignaturaAcceso.objects.filter(asignatura_id=aid, correo=correo).values_list("rol", flat=True)
+    permiso = next(iter(permiso), None)
+    rol = "dueno" if fila.dueno == correo else permiso
+    if rol is None or (editar and rol == "lector"):
+        raise ErrorDominio(403, "Sin permiso sobre el Proyecto Formativo")
+    return fila, rol
+
+
+def _lock_timeout() -> None:
+    with connection.cursor() as cur:
+        cur.execute("set local lock_timeout to '2s'")
+
+
 def _menu(silabo):
     return [s.model_dump(mode="json") for s in construir_menu(silabo)]
 
 
+# TEMPORAL: la retira la 12e. Copia del upsert de `agentes.orquestador.crear_asignatura(conn)`, que corre
+# sobre el puente y no puede entrar en el `atomic()` de `guardar`.
+def _crear_asignatura(*, dueno: str, silabo: SilaboUTI, catalogo, perfiles):
+    from app.nucleo.models import Asignatura
+    agente = enrutar(silabo.facultad, catalogo, perfiles)
+    pf = silabo.proyecto_formativo
+    # insert … on conflict (dueno,codigo_pf) do update set version_silabo, agente, silabo … returning id.
+    fila = Asignatura(dueno=dueno, codigo_pf=pf.codigo, version_silabo=pf.version, agente=agente,
+                      silabo=silabo.model_dump(mode="json"))
+    Asignatura.objects.bulk_create([fila], update_conflicts=True, unique_fields=["dueno", "codigo_pf"],
+                                   update_fields=["version_silabo", "agente", "silabo"])
+    return fila.pk
+
+
 class ServicioAsignaturas:
-    def __init__(self, conexion, catalogo, perfiles):
-        self.conexion, self.catalogo, self.perfiles = conexion, catalogo, perfiles
+    def __init__(self, catalogo, perfiles):
+        self.catalogo, self.perfiles = catalogo, perfiles
 
     def guardar(self, correo, silabo):
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            with conn.transaction():
-                conn.execute("set local lock_timeout to '2s'")
-                # FOR UPDATE no puede bloquear una fila que aún no existe.
-                clave = f"{len(correo)}:{correo}{silabo.proyecto_formativo.codigo}"
-                conn.execute("select pg_advisory_xact_lock(hashtextextended(%s,0))", (clave,))
-                anterior = conn.execute("select silabo from asignatura where dueno=%s and codigo_pf=%s for update",
-                                        (correo, silabo.proyecto_formativo.codigo)).fetchone()
-                aid = crear_asignatura(conn, dueno=correo, silabo=silabo,
-                                       catalogo=self.catalogo, perfiles=self.perfiles)
-                cambios = (clases_cambiadas(SilaboUTI.model_validate(anterior["silabo"]), silabo)
-                           if anterior else {s.id for m in silabo.momentos for s in m.sesiones})
-                fila = conn.execute("select agente from asignatura where id=%s", (aid,)).fetchone()
-                return {"id": str(aid), "agente": fila["agente"], "menu": _menu(silabo),
-                        "clases_cambiadas": sorted(cambios)}
+        from app.nucleo.models import Asignatura
+        with transaction.atomic():
+            _lock_timeout()
+            # FOR UPDATE no puede bloquear una fila que aún no existe.
+            clave = f"{len(correo)}:{correo}{silabo.proyecto_formativo.codigo}"
+            with connection.cursor() as cur:
+                cur.execute("select pg_advisory_xact_lock(hashtextextended(%s,0))", (clave,))
+            anterior = next(iter(Asignatura.objects.select_for_update()
+                                 .filter(dueno=correo, codigo_pf=silabo.proyecto_formativo.codigo)
+                                 .values_list("silabo", flat=True)), None)
+            aid = _crear_asignatura(dueno=correo, silabo=silabo, catalogo=self.catalogo, perfiles=self.perfiles)
+            cambios = (clases_cambiadas(SilaboUTI.model_validate(anterior), silabo)
+                       if anterior is not None else {s.id for m in silabo.momentos for s in m.sesiones})
+            agente = Asignatura.objects.filter(id=aid).values_list("agente", flat=True).get()
+            return {"id": str(aid), "agente": agente, "menu": _menu(silabo),
+                    "clases_cambiadas": sorted(cambios)}
 
     def materias(self, correo):
         """Las materias que el SGA lista al docente y el resultado de importar cada sílabo."""
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            filas = conn.execute(
-                "select id_sga,codigo_pf,paralelo,nombre,carrera,estado_sga,estado,asignatura_id "
-                "from materia_sga where correo=%s order by codigo_pf,paralelo,id_sga", (correo,)).fetchall()
+        from app.nucleo.models import MateriaSga
+        filas = (MateriaSga.objects.filter(correo=correo).order_by("codigo_pf", "paralelo", "id_sga")
+                 .values("id_sga", "codigo_pf", "paralelo", "nombre", "carrera", "estado_sga", "estado",
+                         "asignatura_id"))
         return [{**f, "asignatura_id": str(f["asignatura_id"]) if f["asignatura_id"] else None} for f in filas]
 
     def listar(self, correo):
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            filas = conn.execute(
-                "select a.id,a.dueno,a.codigo_pf,a.version_silabo,a.agente,"
-                "a.silabo#>>'{proyecto_formativo,nombre}' nombre,"
-                "case when a.dueno=%s then 'dueno' else p.rol end rol "
-                "from asignatura a left join asignatura_acceso p on p.asignatura_id=a.id and p.correo=%s "
-                "where (a.dueno=%s or p.correo=%s) and a.activa_sga order by a.creado,a.id",
-                (correo, correo, correo, correo)).fetchall()
-            return filas
+        from app.nucleo.models import Asignatura
+        # left join asignatura_acceso p on p.asignatura_id=a.id and p.correo=<correo>: la condición va en el
+        # ON (FilteredRelation), así cada asignatura sale una vez aunque tenga otros accesos.
+        filas = (Asignatura.objects
+                 .alias(p=FilteredRelation("asignaturaacceso", condition=Q(asignaturaacceso__correo=correo)))
+                 .filter(Q(dueno=correo) | Q(p__correo=correo), activa_sga=True)
+                 .annotate(nombre=KT("silabo__proyecto_formativo__nombre"),
+                           rol=Case(When(dueno=correo, then=Value("dueno")), default=F("p__rol"),
+                                    output_field=TextField()))
+                 .order_by("creado", "id")
+                 .values("id", "dueno", "codigo_pf", "version_silabo", "agente", "nombre", "rol"))
+        return list(filas)
 
     def menu(self, aid, correo):
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            with conn.transaction():
-                conn.execute("set local lock_timeout to '2s'")
-                fila, rol = exigir_acceso(conn, aid, correo)
-                silabo = SilaboUTI.model_validate(fila["silabo"])
-                return {"id": str(aid), "rol": rol, "version_silabo": fila["version_silabo"], "menu": _menu(silabo)}
+        with transaction.atomic():
+            _lock_timeout()
+            fila, rol = exigir_acceso_orm(aid, correo)
+            silabo = SilaboUTI.model_validate(fila.silabo)
+            return {"id": str(aid), "rol": rol, "version_silabo": fila.version_silabo, "menu": _menu(silabo)}

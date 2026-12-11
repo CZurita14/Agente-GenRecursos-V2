@@ -32,7 +32,7 @@ def _config(**extra):
 def cliente(nueva_conexion):
     def _crear(**extra):
         config = _config(**extra)
-        asignaturas = ServicioAsignaturas(nueva_conexion, cargar_catalogo(RAIZ / "kb/catalogo.yaml"),
+        asignaturas = ServicioAsignaturas(cargar_catalogo(RAIZ / "kb/catalogo.yaml"),
                                           cargar_perfiles(RAIZ / "agentes"))
         auth = ServicioAuth(nueva_conexion, "s" * 48, ProveedorSimulado(SGA), asignaturas,
                             cuentas_locales=config.cuentas_locales)

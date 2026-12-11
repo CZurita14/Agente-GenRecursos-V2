@@ -51,7 +51,7 @@ def reloj():
 
 @pytest.fixture
 def asignaturas(nueva_conexion):
-    return ServicioAsignaturas(nueva_conexion, cargar_catalogo(RAIZ / "kb/catalogo.yaml"),
+    return ServicioAsignaturas(cargar_catalogo(RAIZ / "kb/catalogo.yaml"),
                                cargar_perfiles(RAIZ / "agentes"))
 
 

@@ -4,7 +4,6 @@
   clave y activar o desactivar. El rol de administrador sale de la configuración.
 - Docente con cuenta local: cambiar su clave y subir el PDF de su sílabo.
 """
-from contextlib import closing
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
@@ -72,9 +71,7 @@ async def subir_pdf(request: Request):
 
 def _importar(request: Request, correo: str, datos: bytes):
     try:
-        with closing(request.app.state.conexion()) as conn:
-            conn.autocommit = True
-            estado = pdf.importar(conn, correo, datos, request.app.state.asignaturas)
+        estado = pdf.importar(correo, datos, request.app.state.asignaturas)
     except pdf.PdfNoDisponible as e:
         raise HTTPException(503, str(e)) from None
     except pdf.SilaboPdfIlegible as e:

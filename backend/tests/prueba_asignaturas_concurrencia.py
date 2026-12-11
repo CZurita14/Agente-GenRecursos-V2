@@ -5,6 +5,7 @@ import time
 
 from app.errores import ErrorDominio
 import pytest
+from django.db import connection
 from psycopg.types.json import Jsonb
 
 from app.asignaturas.servicio import exigir_acceso
@@ -61,21 +62,22 @@ def test_permiso_se_relee_despues_de_esperar(conn, nueva_conexion, silabo, cambi
 def test_dos_primeras_subidas_mismo_dueno_se_serializan(conn, nueva_conexion, silabo):
     pids, listos = [], threading.Event()
 
-    def conexion():
-        c = nueva_conexion()
-        pids.append(c.info.backend_pid)
+    servicio = ServicioAsignaturas(cargar_catalogo(RAIZ / "kb/catalogo.yaml"), cargar_perfiles(RAIZ / "agentes"))
+    correo = "dueno@uti.edu.ec"
+
+    def guardar():
+        # El servicio usa la conexión del ORM de este hilo: su pid es el que espera el candado.
+        connection.ensure_connection()
+        pids.append(connection.connection.info.backend_pid)
         if len(pids) == 2:
             listos.set()
-        return c
+        return servicio.guardar(correo, silabo)
 
-    servicio = ServicioAsignaturas(conexion, cargar_catalogo(RAIZ / "kb/catalogo.yaml"),
-                                    cargar_perfiles(RAIZ / "agentes"))
-    correo = "dueno@uti.edu.ec"
     clave = f"{len(correo)}:{correo}{silabo.proyecto_formativo.codigo}"
     with ThreadPoolExecutor(max_workers=2) as pool:
         with conn.transaction():
             conn.execute("select pg_advisory_xact_lock(hashtextextended(%s,0))", (clave,))
-            futuros = [pool.submit(servicio.guardar, correo, silabo) for _ in range(2)]
+            futuros = [pool.submit(guardar) for _ in range(2)]
             assert listos.wait(timeout=2)
             esperar_locks(conn, pids, 2)
         resultados = [f.result(timeout=5) for f in futuros]
