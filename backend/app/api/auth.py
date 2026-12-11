@@ -1,6 +1,7 @@
 """Rutas de ingreso con el SGA y sesiones. El middleware comprueba origen y sesión."""
 from fastapi import APIRouter, HTTPException, Request, Response
 
+from app.api.orm import con_orm
 from app.auth.servicio import AuthError, normalizar_correo
 from app.web.esquemas import AccesoPrueba, Ingreso
 
@@ -18,6 +19,7 @@ COOKIE = dict(max_age=7 * 24 * 3600, httponly=True, secure=True, samesite="lax",
 
 
 @router.post("/ingresar")
+@con_orm  # Sincroniza con el SGA (`ServicioAsignaturas.guardar`) y lista las materias.
 def ingresar(datos: Ingreso, request: Request, response: Response):
     usuario = datos.usuario.strip()
     if request.app.state.control is not None:

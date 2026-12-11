@@ -8,6 +8,7 @@
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
+from app.api.orm import con_orm
 from app.asignaturas import pdf
 from app.auth.cuentas import correo_institucional
 from app.web.esquemas import CambioClave, Clave, Estado, NuevaCuenta
@@ -69,6 +70,7 @@ async def subir_pdf(request: Request):
     return await run_in_threadpool(_importar, request, correo, datos)
 
 
+@con_orm  # Corre en `run_in_threadpool`: el mismo hilo que el cuerpo.
 def _importar(request: Request, correo: str, datos: bytes):
     try:
         estado = pdf.importar(correo, datos, request.app.state.asignaturas)
