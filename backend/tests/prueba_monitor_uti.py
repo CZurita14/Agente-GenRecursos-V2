@@ -1,4 +1,9 @@
-"""API UTI v1 para el Monitor de Agentes: token, capacidades, salud y eventos sin datos personales."""
+"""API UTI v1 para el Monitor de Agentes: token, capacidades, salud y eventos sin datos personales.
+
+Cada prueba corre contra tres apps: la API de FastAPI (`crear_app`), la de Django (`config.asgi`) y el servidor
+aparte del Monitor en Django (`config.asgi_monitor`), que solo expone `/v1/*`. El servidor del Monitor se
+compara además, solicitud por solicitud, con el de FastAPI (`crear_app_monitor`).
+"""
 from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -21,19 +26,63 @@ AGENTE = "generador-recursos-uti"
 CORREO = "docente.privado@uti.edu.ec"
 
 
+IMPLEMENTACIONES = ("fastapi", "django", "monitor")
+
+
+class AppDjango:
+    """`config.asgi` o `config.asgi_monitor` con su propio contenedor (el del proceso se restituye al salir)."""
+
+    def __init__(self, modulo: str, contenedor):
+        self.modulo, self.contenedor = modulo, contenedor
+
+    @property
+    def asignaturas(self):
+        return self.contenedor.asignaturas
+
+    async def __call__(self, scope, receive, send):
+        import importlib
+        from app.web import contenedor as modulo
+        anterior = modulo.fijar(self.contenedor)
+        try:
+            await importlib.import_module(self.modulo).application(scope, receive, send)
+        finally:
+            modulo.fijar(anterior)
+
+
+def app_django(modulo, config, *, auth=None, conexion):
+    from app.web.contenedor import construir
+    servicios = construir(config, auth=auth, conexion=conexion)
+    servicios.iniciar()
+    return AppDjango(modulo, servicios)
+
+
+def _asignaturas(app):
+    return app.asignaturas if isinstance(app, AppDjango) else app.state.asignaturas
+
+
+@pytest.fixture(params=IMPLEMENTACIONES)
+def impl(request):
+    return request.param
+
+
 @pytest.fixture
-def entorno(nueva_conexion):
+def entorno(nueva_conexion, impl):
     auth = ServicioAuth(nueva_conexion, "s" * 48, ProveedorSimulado(SGA))
 
     def construir(**kw):
         kw.setdefault("monitor_token_hash", hashlib.sha256(TOKEN.encode()).hexdigest())
         config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                          llm_model="m", api_origen=ORIGEN, auth_secreto="s" * 48, **kw)
-        return crear_app(config, auth=auth, conexion=nueva_conexion)
+        if impl == "fastapi":
+            return crear_app(config, auth=auth, conexion=nueva_conexion)
+        modulo = "config.asgi" if impl == "django" else "config.asgi_monitor"
+        return app_django(modulo, config, auth=auth, conexion=nueva_conexion)
 
     with ExitStack() as pila:
         def cliente(app):
-            return pila.enter_context(TestClient(app, base_url=ORIGEN))
+            # La API de Django valida `Host` (`ALLOWED_HOSTS`); el servidor del Monitor no, como Starlette.
+            base = "https://api.test" if impl == "django" else ORIGEN
+            return pila.enter_context(TestClient(app, base_url=base))
         yield construir, cliente
 
 
@@ -58,7 +107,7 @@ def sembrado(entorno, silabo, conn):
     construir, cliente = entorno
     app = construir()
     c = cliente(app)
-    aid = app.state.asignaturas.guardar(CORREO, silabo)["id"]
+    aid = _asignaturas(app).guardar(CORREO, silabo)["id"]
     _trabajo(conn, aid, "tarjetas", "listo", hace=timedelta(minutes=30))
     _trabajo(conn, aid, "cuestionario", "requiere_revision", hace=timedelta(minutes=20))
     _trabajo(conn, aid, "presentacion", "error", hace=timedelta(minutes=10), error="JsonInvalido: no se pudo completar el trabajo")
@@ -86,9 +135,10 @@ def test_sin_token_configurado_503(entorno):
     assert c.get("/v1/capabilities", headers=_h()).status_code == 503
 
 
-def test_el_token_del_monitor_no_abre_el_resto_de_la_api(sembrado):
+def test_el_token_del_monitor_no_abre_el_resto_de_la_api(sembrado, impl):
     _, c = sembrado
-    assert c.get("/asignaturas", headers=_h()).status_code == 401
+    # La API pide la sesión; el servidor del Monitor ni siquiera tiene la ruta.
+    assert c.get("/asignaturas", headers=_h()).status_code == (404 if impl == "monitor" else 401)
 
 
 # --- capacidades y salud ---------------------------------------------------------------------
@@ -114,7 +164,7 @@ def test_salud_degradada_con_muchos_fallos(entorno, silabo, conn):
     construir, cliente = entorno
     app = construir()
     c = cliente(app)
-    aid = app.state.asignaturas.guardar(CORREO, silabo)["id"]
+    aid = _asignaturas(app).guardar(CORREO, silabo)["id"]
     for _ in range(3):
         _trabajo(conn, aid, "tarjetas", "error")
     assert c.get("/v1/health", headers=_h()).json()["status"] == "degraded"
@@ -209,14 +259,84 @@ def test_comando_token_monitor(tmp_path, capsys):
 # --- servidor aparte del monitor (8766) --------------------------------------------------------
 
 
-def test_servidor_del_monitor_solo_expone_v1(nueva_conexion):
-    from app.monitor_servidor import crear_app_monitor
-    config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1", llm_model="m",
-                     auth_secreto="s" * 48, monitor_token_hash=hashlib.sha256(TOKEN.encode()).hexdigest())
-    with TestClient(crear_app_monitor(config, conexion=nueva_conexion)) as c:
+def _config_monitor(**kw):
+    kw.setdefault("monitor_token_hash", hashlib.sha256(TOKEN.encode()).hexdigest())
+    return Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1", llm_model="m",
+                   auth_secreto="s" * 48, **kw)
+
+
+def _servidor_monitor(impl, config, conexion):
+    if impl == "fastapi":
+        from app.monitor_servidor import crear_app_monitor
+        return crear_app_monitor(config, conexion=conexion)
+    return app_django("config.asgi_monitor", config, conexion=conexion)
+
+
+@pytest.mark.parametrize("servidor", ["fastapi", "django"])
+def test_servidor_del_monitor_solo_expone_v1(nueva_conexion, servidor):
+    with TestClient(_servidor_monitor(servidor, _config_monitor(), nueva_conexion)) as c:
         assert c.get("/v1/capabilities", headers=_h()).json()["agentId"] == AGENTE
         assert c.get("/v1/health", headers=_h()).status_code == 200
         assert c.get("/v1/events", headers=_h()).status_code == 200
         assert c.get("/v1/capabilities").status_code == 401
-        for ruta in ("/asignaturas", "/auth/yo", "/salud", "/consumo", "/docs", "/openapi.json"):
+        for ruta in ("/asignaturas", "/auth/yo", "/salud", "/consumo", "/docs", "/openapi.json", "/esquema",
+                     "/salud/vivo", "/auth/modo"):
             assert c.get(ruta, headers=_h()).status_code == 404, ruta
+        # Barra final: FastAPI redirige (307); Django responde 404 JSON (cambio aceptado).
+        r = c.get("/v1/capabilities/", headers=_h(), follow_redirects=False)
+        assert r.status_code == (307 if servidor == "fastapi" else 404)
+
+
+def _comparable(r):
+    """Estado, cabeceras y cuerpo; de `/v1/health` se quitan las métricas del proceso (cambian entre lecturas)."""
+    cuerpo = r.content
+    if r.request.url.path == "/v1/health" and r.status_code == 200:
+        datos = r.json()
+        datos["metrics"] = {k: v for k, v in datos["metrics"].items() if k not in {"cpuPercent", "memoryMb"}}
+        cuerpo = datos
+    cabeceras = sorted((k, v) for k, v in r.headers.items() if not (k == "content-length" and isinstance(cuerpo, dict)))
+    return r.status_code, cabeceras, cuerpo
+
+
+def test_servidor_del_monitor_django_igual_a_fastapi(nueva_conexion, silabo, conn, monkeypatch):
+    """El contrato `/v1/*` contra `config.asgi_monitor`: cada solicitud, igual que en `crear_app_monitor`."""
+    from app.control import monitor
+    monkeypatch.setattr(monitor, "INICIO_SERVICIO", datetime(2026, 1, 1, tzinfo=timezone.utc))
+    auth = ServicioAuth(nueva_conexion, "s" * 48, ProveedorSimulado(SGA))
+    api = app_django("config.asgi", _config_monitor(), auth=auth, conexion=nueva_conexion)
+    aid = api.asignaturas.guardar(CORREO, silabo)["id"]
+    _trabajo(conn, aid, "tarjetas", "listo", hace=timedelta(minutes=30))
+    _trabajo(conn, aid, "presentacion", "error", hace=timedelta(minutes=10), error="JsonInvalido: fallo")
+    _trabajo(conn, aid, "chat", "listo", tipo="chat", hace=timedelta(minutes=5))
+    sin_token = _config_monitor(monitor_token_hash=None)
+    with ExitStack() as pila:
+        def abrir(impl, config):
+            return pila.enter_context(TestClient(_servidor_monitor(impl, config, nueva_conexion), base_url=ORIGEN))
+        pares = [{i: abrir(i, _config_monitor()) for i in ("fastapi", "django")},
+                 {i: abrir(i, sin_token) for i in ("fastapi", "django")}]
+        cursor = pares[0]["fastapi"].get("/v1/events", headers=_h(), params={"limit": 2}).json()["nextCursor"]
+        casos = [("GET", ruta, cabeceras, params)
+                 for ruta in ("/v1/capabilities", "/v1/health", "/v1/events")
+                 for cabeceras in (_h(), {}, _h("otro"), {"Authorization": f"Basic {TOKEN}"},
+                                   {"Authorization": "Bearer "}, {"Authorization": TOKEN})
+                 for params in ({},)]
+        casos += [("GET", "/v1/events", _h(), p) for p in (
+            {"limit": 1}, {"limit": 2}, {"limit": 100}, {"limit": 0}, {"limit": 101}, {"limit": "x"}, {"limit": ""},
+            {"cursor": cursor}, {"cursor": cursor, "limit": 1}, {"cursor": "basura"}, {"cursor": ""},
+            {"limit": 101, "cursor": "basura"}, [("limit", "x"), ("limit", "3")])]
+        casos += [("GET", "/v1/events", {}, {"limit": 101}), ("GET", "/v1/events", {}, {"cursor": "basura"})]
+        casos += [(m, "/v1/capabilities", _h(), {}) for m in ("POST", "PUT", "DELETE", "HEAD", "OPTIONS")]
+        casos += [("GET", r, _h(), {}) for r in ("/v1", "/v1/config", "/v1/healthz", "/nada", "/")]
+        casos += [("POST", "/v1/events", {**_h(), "Content-Type": "application/json"}, {})]
+        for clientes in pares:
+            for metodo, ruta, cabeceras, params in casos:
+                f, d = (clientes[i].request(metodo, ruta, headers=cabeceras, params=params) for i in ("fastapi", "django"))
+                if f.status_code == 422:
+                    # Única diferencia: `crear_app_monitor` no registra los manejadores de la API y su 422 repite
+                    # lo recibido; Django responde como la API (`/v1/*` de `config.asgi` y de FastAPI), sin eco.
+                    assert (d.status_code, d.json()) == (422, {"detail": "Solicitud no válida"}), params
+                    continue
+                assert _comparable(d) == _comparable(f), (metodo, ruta, cabeceras, params)
+        # Un cuerpo enviado a una ruta GET no se lee: mismo 405 que FastAPI.
+        f, d = (pares[0][i].post("/v1/events", headers=_h(), content=b"x" * 2_000_000) for i in ("fastapi", "django"))
+        assert _comparable(d) == _comparable(f)

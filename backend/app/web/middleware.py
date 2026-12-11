@@ -106,3 +106,30 @@ class ControlAcceso:
     def process_exception(self, request, exception):
         """Vistas de Django que no son de DRF: el mismo mapa (DRF ya maneja las suyas con `manejador_drf`)."""
         return respuesta_error(exception)
+
+
+class SoloMonitor:
+    """Única capa del servidor aparte del Monitor (`config.asgi_monitor`), como `crear_app_monitor` de FastAPI.
+
+    Sin CORS, sesión, `Origin`, cuotas ni bitácora: `/v1/*` se autentica con su token en la vista. Tampoco
+    valida `Host` (no hay `CommonMiddleware`), como Starlette: el Monitor escucha en la IP institucional y la
+    lista `ALLOWED_HOSTS` de la API no se amplía. Lo que sí hace:
+    - resuelve con `config.urls_monitor` (solo `/v1/*`; el resto es 404 JSON);
+    - deja `Allow` y el 204 como FastAPI (`_formato_fastapi`) y pone `Content-Length` (lo hacía Starlette);
+    - las excepciones fuera de DRF pasan por el mismo mapa (`respuesta_error`).
+    """
+    URLCONF = "config.urls_monitor"
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        request.urlconf = self.URLCONF
+        respuesta = self.get_response(request)
+        _formato_fastapi(respuesta)
+        if not respuesta.streaming and not respuesta.has_header("Content-Length"):
+            respuesta["Content-Length"] = str(len(respuesta.content))
+        return respuesta
+
+    def process_exception(self, request, exception):
+        return respuesta_error(exception)

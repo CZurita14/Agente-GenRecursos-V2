@@ -10,11 +10,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
         parser.error("Puerto fuera de rango")
-    # Las conexiones de la API salen del pool de Django (app.db.conexion): sus settings se cargan antes.
-    from app.db.conexion import asegurar_django
-    asegurar_django()
-    uvicorn.run("app.api.aplicacion:crear_app", factory=True, host=args.host, port=args.port,
-                proxy_headers=False, access_log=False)
+    # La API de Django (`config.asgi`): al importarse carga los settings y arma el contenedor de servicios.
+    uvicorn.run("config.asgi:application", host=args.host, port=args.port, proxy_headers=False, access_log=False)
 
 
 if __name__ == "__main__":

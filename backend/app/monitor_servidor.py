@@ -3,6 +3,9 @@
 Puede escuchar en la IP institucional (p. ej. 172.18.3.25:8766) sin exponer en la red el resto de la
 API, que sigue en 127.0.0.1. Usa la misma base de datos y el mismo token del monitor
 (MONITOR_TOKEN_HASH). Uso: python -m app.monitor_servidor --host 172.18.3.25 --port 8766
+
+`main` sirve la versión de Django (`config.asgi_monitor`). `crear_app_monitor` (FastAPI) queda para volver
+atrás hasta que la Tarea 13 retire FastAPI.
 """
 import argparse
 from contextlib import asynccontextmanager
@@ -47,8 +50,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
         parser.error("Puerto fuera de rango")
-    uvicorn.run("app.monitor_servidor:crear_app_monitor", factory=True, host=args.host, port=args.port,
-                proxy_headers=False, access_log=False)
+    uvicorn.run("config.asgi_monitor:application", host=args.host, port=args.port, proxy_headers=False,
+                access_log=False)
 
 
 if __name__ == "__main__":

@@ -1021,3 +1021,102 @@ def test_chat_y_regenerar_comparten_el_cupo_por_hora(par, conn):
             assert int(r.headers["retry-after"]) >= 1
     assert clientes["django"].get(f"/asignaturas/{e.aid}/chat").status_code == 200  # Las lecturas no lo consumen.
     assert conn.execute("select count(*) n from chat_pedido").fetchone()["n"] == antes
+
+
+# --- 10f: inventario, vistas síncronas y /esquema ------------------------------------------------------------
+
+
+def _vistas(patrones):
+    from django.urls import URLPattern
+    for p in patrones:
+        if isinstance(p, URLPattern):
+            yield str(p.pattern), p.callback
+        else:
+            yield from _vistas(p.url_patterns)
+
+
+@pytest.mark.parametrize("urlconf", ["config.urls", "config.urls_monitor"])
+def test_sin_vistas_async(urlconf):
+    """Ninguna vista (de la API ni del Monitor) es una corrutina: todas son síncronas, como pide la Tarea 10."""
+    import asyncio
+    import importlib
+    import inspect
+
+    vistas = list(_vistas(importlib.import_module(urlconf).urlpatterns))
+    assert vistas
+    async_ = []
+    for patron, vista in vistas:
+        cls = getattr(vista, "cls", None) or getattr(vista, "view_class", None)
+        funciones = [vista] + [getattr(cls, m) for m in getattr(cls, "http_method_names", []) if hasattr(cls, m)]
+        if any(asyncio.iscoroutinefunction(f) or inspect.iscoroutinefunction(f) for f in funciones):
+            async_.append(patron)
+        if cls is not None and getattr(cls, "view_is_async", False):
+            async_.append(patron)
+    assert async_ == []
+
+
+def test_inventario_de_django_igual_a_fastapi(monkeypatch):
+    from tests.contrato.apoyo import rutas_de
+    from tests.contrato.prueba_contrato_rutas import RUTAS
+    monkeypatch.setenv("API_IMPL", "django")
+    assert rutas_de(None) == RUTAS and len(RUTAS) == 46
+
+
+def test_urls_del_monitor_solo_v1():
+    from config import urls, urls_monitor
+    rutas = [patron for patron, _ in _vistas(urls_monitor.urlpatterns)]
+    assert rutas == ["v1/capabilities", "v1/health", "v1/events"]
+    assert set(rutas) <= {patron for patron, _ in _vistas(urls.urlpatterns)}
+
+
+@pytest.fixture
+def urls_con_debug():
+    """Recarga `config.urls` con el `DEBUG` pedido y al final lo deja como estaba."""
+    import importlib
+
+    from django.test import override_settings
+    from django.urls import clear_url_caches
+
+    from config import urls
+    pila = []
+
+    def recargar(debug: bool):
+        ajuste = override_settings(DEBUG=debug)
+        ajuste.enable()
+        pila.append(ajuste)
+        clear_url_caches()
+        return importlib.reload(urls)
+
+    yield recargar
+    for ajuste in reversed(pila):
+        ajuste.disable()
+    clear_url_caches()
+    importlib.reload(urls)
+
+
+def test_esquema_solo_con_debug(urls_con_debug):
+    from django.urls import Resolver404, resolve
+    from drf_spectacular.views import SpectacularAPIView
+
+    urls_con_debug(False)
+    with pytest.raises(Resolver404):
+        resolve("/esquema")
+    urls_con_debug(True)
+    assert resolve("/esquema").func.cls is SpectacularAPIView
+    urls_con_debug(False)
+    with pytest.raises(Resolver404):
+        resolve("/esquema")
+
+
+def test_esquema_con_debug_describe_la_api(urls_con_debug, abrir):
+    """Con `DEBUG`, `/esquema` responde (con sesión, como toda ruta no pública) el OpenAPI de las 46 rutas."""
+    urls_con_debug(True)
+    cliente = abrir(config_sga(), "docente.uno@uti.edu.ec")
+    r = cliente.get("/esquema", headers={"Accept": "application/vnd.oai.openapi+json"})
+    assert r.status_code == 200, r.text[:300]
+    assert "/v1/events" in r.text and "/admin/cuentas/{correo}/clave" in r.text
+
+
+def test_esquema_sin_debug_404(abrir):
+    r = abrir(config_sga(), "docente.uno@uti.edu.ec").get("/esquema")
+    assert (r.status_code, r.json()) == (404, {"detail": "Not Found"})
