@@ -78,9 +78,17 @@ services:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
 
+  # Una ejecución: `manage.py adoptar_esquema` (vía app.operacion, que valida la configuración y responde
+  # solo un JSON). Volumen vacío → `migrate`; base con los 23 SQL → compara la firma y la adopta
+  # (`migrate nucleo 0001 --fake` + `migrate`); cualquier diferencia → sale con 1 y la nombra por stderr.
+  # api y worker arrancan solo si termina bien y no migran (MIGRAR_AL_INICIO=0): exigen que Django no
+  # tenga migraciones pendientes (/salud/listo y el arranque del worker).
   migrar:
     <<: *backend
     command: [python, -m, app.operacion, migrar]
+    environment:
+      <<: *entorno
+      DJANGO_SETTINGS_MODULE: config.settings
     networks: [datos]
     depends_on:
       db: {condition: service_healthy}
