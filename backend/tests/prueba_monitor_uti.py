@@ -340,3 +340,27 @@ def test_servidor_del_monitor_django_igual_a_fastapi(nueva_conexion, silabo, con
         # Un cuerpo enviado a una ruta GET no se lee: mismo 405 que FastAPI.
         f, d = (pares[0][i].post("/v1/events", headers=_h(), content=b"x" * 2_000_000) for i in ("fastapi", "django"))
         assert _comparable(d) == _comparable(f)
+
+
+def test_monitor_django_con_la_base_caida(nueva_conexion):
+    """`config.asgi_monitor` con la base caída: `/v1/events` da 503 JSON (como la API) y `/v1/health`, `not_ready`."""
+    import psycopg
+
+    caida = False
+
+    def conexion():
+        if caida:
+            raise psycopg.OperationalError("base caída (prueba)")
+        return nueva_conexion()
+
+    app = app_django("config.asgi_monitor", _config_monitor(), conexion=conexion)
+    with TestClient(app, base_url=ORIGEN) as c:
+        assert c.get("/v1/events", headers=_h()).status_code == 200
+        caida = True
+        app.contenedor.conexion.cerrar()  # Suelta lo abierto: cada conexión nueva falla.
+        r = c.get("/v1/events", headers=_h())
+        assert (r.status_code, r.headers["content-type"], r.json()) == (
+            503, "application/json", {"detail": "Servicio temporalmente no disponible"})
+        r = c.get("/v1/health", headers=_h())
+        assert r.status_code == 200 and r.json()["status"] == "not_ready"
+        assert c.get("/v1/capabilities", headers=_h()).status_code == 200  # No toca la base.
