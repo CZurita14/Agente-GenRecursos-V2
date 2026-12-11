@@ -7,41 +7,13 @@
 from contextlib import closing
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from app.asignaturas import pdf
 from app.auth.cuentas import correo_institucional
+from app.web.esquemas import CambioClave, Clave, Estado, NuevaCuenta
 
 router = APIRouter()
-
-
-class NuevaCuenta(BaseModel):
-    correo: str = Field(min_length=3, max_length=254)
-    nombre: str = Field(default="", max_length=200)
-    clave: str = Field(min_length=1, max_length=256)
-
-    def __repr__(self):
-        return "NuevaCuenta(...)"
-
-
-class Clave(BaseModel):
-    clave: str = Field(min_length=1, max_length=256)
-
-    def __repr__(self):
-        return "Clave(...)"
-
-
-class CambioClave(BaseModel):
-    actual: str = Field(min_length=1, max_length=256)
-    nueva: str = Field(min_length=1, max_length=256)
-
-    def __repr__(self):
-        return "CambioClave(...)"
-
-
-class Estado(BaseModel):
-    activa: bool
 
 
 def _modo(request: Request):

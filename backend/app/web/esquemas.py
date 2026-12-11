@@ -97,3 +97,44 @@ class Regeneracion(BaseModel):
     peticion_id: UUID
     revision: StrictInt = Field(ge=0)
     motivo: str = Field(min_length=1, max_length=2000)
+
+
+# --- cuentas locales (app/api/cuentas.py) ---------------------------------------------------------
+
+
+class NuevaCuenta(BaseModel):
+    correo: str = Field(min_length=3, max_length=254)
+    nombre: str = Field(default="", max_length=200)
+    clave: str = Field(min_length=1, max_length=256)
+
+    def __repr__(self):
+        return "NuevaCuenta(...)"
+
+
+class Clave(BaseModel):
+    clave: str = Field(min_length=1, max_length=256)
+
+    def __repr__(self):
+        return "Clave(...)"
+
+
+class CambioClave(BaseModel):
+    actual: str = Field(min_length=1, max_length=256)
+    nueva: str = Field(min_length=1, max_length=256)
+
+    def __repr__(self):
+        return "CambioClave(...)"
+
+
+class Estado(BaseModel):
+    activa: bool
+
+
+# --- panel de consumo (app/api/consumo.py) --------------------------------------------------------
+
+
+class Desbloqueo(BaseModel):
+    clave: str = Field(min_length=1, max_length=256)
+
+    def __repr__(self):  # La clave no debe aparecer en trazas ni en mensajes de error.
+        return "Desbloqueo(...)"

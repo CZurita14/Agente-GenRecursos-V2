@@ -1,4 +1,4 @@
-"""Chat de ajustes y regenerar una pregunta (`/asignaturas/{asig}/…`): el puerto de `app/api/chat.py`.
+"""Chat de ajustes y regenerar una pregunta (`/asignaturas/{aid}/…`): el puerto de `app/api/chat.py`.
 
 `ControlAcceso` ya exigió la sesión; `request.usuario` es el correo, como `request.state.usuario` en FastAPI.
 Pertenencia y permisos (404/403, siempre con `editar=True`), la deduplicación por `peticion_id` (409), las
@@ -37,13 +37,13 @@ class Chat(APIView):
     """POST encola un pedido de ajustes (202); GET lista el historial del usuario en el Proyecto Formativo."""
     http_method_names = ["get", "post"]
 
-    def post(self, request, asig: str):
-        aid = parametro(asig, UUID)
+    def post(self, request, aid: str):
+        aid = parametro(aid, UUID)
         datos = cuerpo(request, Pedido)
         return Response(_servicio().enviar(aid, request.usuario, **datos.model_dump()), status=202)
 
-    def get(self, request, asig: str):
-        aid = parametro(asig, UUID)
+    def get(self, request, aid: str):
+        aid = parametro(aid, UUID)
         limite, antes = consulta(request, "limite", LIMITE, 20), consulta(request, "antes", ANTES)
         return Response(_servicio().listar(aid, request.usuario, limite, antes))
 
@@ -51,16 +51,16 @@ class Chat(APIView):
 class PedidoChat(APIView):
     http_method_names = ["get"]
 
-    def get(self, request, asig: str, pedido: str):
-        aid, pid = parametro(asig, UUID), parametro(pedido, UUID)
+    def get(self, request, aid: str, pedido: str):
+        aid, pid = parametro(aid, UUID), parametro(pedido, UUID)
         return Response(_servicio().obtener(aid, request.usuario, pid))
 
 
 class Regenerar(APIView):
     http_method_names = ["post"]
 
-    def post(self, request, asig: str, rid: str, item: str):
-        aid, recurso = parametro(asig, UUID), parametro(rid, UUID)
+    def post(self, request, aid: str, rid: str, item: str):
+        aid, recurso = parametro(aid, UUID), parametro(rid, UUID)
         datos = cuerpo(request, Regeneracion)
         return Response(_servicio().regenerar(aid, request.usuario, recurso, item, datos.peticion_id, datos.revision,
                                               datos.motivo), status=202)

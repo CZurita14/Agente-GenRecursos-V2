@@ -141,14 +141,12 @@ INICIO_FIJO = datetime(2026, 1, 1, tzinfo=UTC)
 def fijar_inicio_servicio(monkeypatch) -> None:
     """Fija el instante de `servicio.iniciado` de /v1/events antes de sembrar el escenario.
 
-    FastAPI lo toma al importar `app.api.monitor_uti` (`INICIO_SERVICIO`). Según qué prueba importe
-    primero el módulo, el evento quedaba antes o después de lo sembrado y cambiaba de lugar en el golden.
-    La versión Django tendrá que fijar su instante de inicio igual (anterior a cualquier dato sembrado).
+    Se toma al importar `app.control.monitor` (`INICIO_SERVICIO`), que comparten FastAPI y Django. Según qué
+    prueba importe primero el módulo, el evento quedaba antes o después de lo sembrado y cambiaba de lugar en
+    el golden.
     """
-    if api_impl() == "fastapi":
-        from app.api import monitor_uti
-        monkeypatch.setattr(monitor_uti, "INICIO_SERVICIO", INICIO_FIJO)
-    # Django (pendiente): fijar aquí el instante de inicio que use su vista de /v1/events.
+    from app.control import monitor
+    monkeypatch.setattr(monitor, "INICIO_SERVICIO", INICIO_FIJO)
 
 
 def esperar_minuto_holgado(margen_s: float = 3.0) -> None:

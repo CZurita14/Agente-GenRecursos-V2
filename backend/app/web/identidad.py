@@ -9,11 +9,8 @@ Diferencia con Starlette, a propósito: con varias cabeceras `X-Forwarded-For`, 
 """
 from __future__ import annotations
 
-import hashlib
-import hmac
-
 from app.control.identidad import ip_de
-from app.errores import ErrorDominio
+from app.control.monitor import autorizar
 
 
 def ip_cliente_django(request, proxies) -> str:
@@ -32,11 +29,4 @@ def autorizar_monitor(request, config) -> str:
     Mismos mensajes que FastAPI: 503 sin token configurado y 401 ante cualquier otra cosa (sin esquema
     Bearer, token vacío o distinto). La sesión de los docentes no sirve aquí.
     """
-    if config.monitor_token_hash is None:
-        raise ErrorDominio(503, "El acceso del monitor no está configurado")
-    esquema, _, token = request.headers.get("authorization", "").partition(" ")
-    calculado = hashlib.sha256(token.strip().encode()).hexdigest()
-    if esquema.lower() != "bearer" or not token.strip() or not hmac.compare_digest(
-            calculado, config.monitor_token_hash.get_secret_value().strip().lower()):
-        raise ErrorDominio(401, "Token del monitor inválido")
-    return config.monitor_agent_id
+    return autorizar(request.headers.get("authorization", ""), config)

@@ -1,12 +1,17 @@
 """Rutas de Django. FastAPI sigue sirviendo la API hasta el corte; la Tarea 10 agrega el resto de las vistas.
 
+`/v1/*` son las mismas rutas del servidor del Monitor (`config.urls_monitor`). `/esquema` solo con `DEBUG`.
+
 Sin barra final (`APPEND_SLASH = False`). Lo que no existe responde 404 JSON y un fallo no previsto 500 JSON,
 con los textos de FastAPI.
 """
+from django.conf import settings
 from django.urls import path
+from drf_spectacular.views import SpectacularAPIView
 
 from app.web.excepciones import ERROR_INTERNO, NO_ENCONTRADO, respuesta_json
-from app.web.vistas import asignaturas, auth, chat, momentos, privacidad, recursos, salud
+from app.web.vistas import asignaturas, auth, chat, consumo, cuentas, momentos, privacidad, recursos, salud
+from config.urls_monitor import URLS_MONITOR
 
 urlpatterns = [
     path("salud", salud.Salud.as_view()),
@@ -36,10 +41,23 @@ urlpatterns = [
     path("asignaturas/<str:asig>/plan-evaluacion/lote", momentos.Lote.as_view()),
     path("asignaturas/<str:asig>/descarga/resumen", momentos.ResumenDescarga.as_view()),
     path("asignaturas/<str:asig>/descarga", momentos.Descarga.as_view()),
-    path("asignaturas/<str:asig>/chat", chat.Chat.as_view()),
-    path("asignaturas/<str:asig>/chat/<str:pedido>", chat.PedidoChat.as_view()),
-    path("asignaturas/<str:asig>/recursos/<str:rid>/items/<str:item>/regenerar", chat.Regenerar.as_view()),
+    path("asignaturas/<str:aid>/chat", chat.Chat.as_view()),
+    path("asignaturas/<str:aid>/chat/<str:pedido>", chat.PedidoChat.as_view()),
+    path("asignaturas/<str:aid>/recursos/<str:rid>/items/<str:item>/regenerar", chat.Regenerar.as_view()),
+    path("admin/consumo", consumo.ConsumoAdmin.as_view()),
+    path("consumo", consumo.Consumo.as_view()),
+    path("consumo/desbloquear", consumo.Desbloquear.as_view()),
+    path("admin/cuentas", cuentas.Cuentas.as_view()),
+    path("admin/cuentas/<str:correo>/clave", cuentas.ClaveCuenta.as_view()),
+    path("admin/cuentas/<str:correo>/estado", cuentas.EstadoCuenta.as_view()),
+    path("auth/clave", cuentas.CambiarClave.as_view()),
+    path("silabos/pdf", cuentas.SilaboPdf.as_view()),
+    *URLS_MONITOR,
 ]
+
+if settings.DEBUG:
+    # El esquema OpenAPI (drf-spectacular) solo en desarrollo: en producción la API no publica su forma.
+    urlpatterns.append(path("esquema", SpectacularAPIView.as_view()))
 
 
 def solicitud_incorrecta(request, exception=None):

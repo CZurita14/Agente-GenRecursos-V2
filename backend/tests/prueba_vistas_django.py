@@ -108,9 +108,9 @@ def test_rutas_de_lee_el_urlconf(monkeypatch):
             ("GET", "/asignaturas/{asig}/plan-evaluacion/lote"), ("POST", "/asignaturas/{asig}/plan-evaluacion/lote"),
             ("PUT", "/asignaturas/{asig}/momentos/{numero}/contexto"), ("GET", "/asignaturas/{asig}/descarga/resumen"),
             ("GET", "/asignaturas/{asig}/descarga")} <= set(rutas)
-    assert {("POST", "/asignaturas/{asig}/chat"), ("GET", "/asignaturas/{asig}/chat"),
-            ("GET", "/asignaturas/{asig}/chat/{pedido}"),
-            ("POST", "/asignaturas/{asig}/recursos/{rid}/items/{item}/regenerar")} <= set(rutas)
+    assert {("POST", "/asignaturas/{aid}/chat"), ("GET", "/asignaturas/{aid}/chat"),
+            ("GET", "/asignaturas/{aid}/chat/{pedido}"),
+            ("POST", "/asignaturas/{aid}/recursos/{rid}/items/{item}/regenerar")} <= set(rutas)
     assert not [r for r in rutas if "OPTIONS" in r[0] or "HEAD" in r[0] and r[0] != "GET,HEAD"]
 
 
