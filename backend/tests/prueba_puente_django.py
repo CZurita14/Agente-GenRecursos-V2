@@ -1,6 +1,6 @@
 """Puente de conexión (Tarea 6): el SQL de siempre sobre las conexiones que administra Django."""
 import uuid
-from contextlib import closing
+from contextlib import closing, contextmanager
 
 import psycopg
 import pytest
@@ -228,7 +228,7 @@ def test_acceso_previo_al_candado_no_espera_para_siempre(conn, nueva_conexion, s
     aid = conn.execute("insert into asignatura (dueno, codigo_pf, version_silabo, agente, silabo) values "
                        "('docente@uti.edu.ec', 'PF-BLOQUEO', 'v1', 'general', %s) returning id",
                        (Jsonb(silabo.model_dump(mode="json")),)).fetchone()["id"]
-    momentos = ServicioMomentos(nueva_conexion, recursos=None, candado=lambda: pytest.fail("no debe tomarlo"))
+    momentos = ServicioMomentos(recursos=None, conexion=nueva_conexion, candado=lambda: pytest.fail("no debe tomarlo"))
     resultado = []
 
     def preparar():
@@ -246,6 +246,12 @@ def test_acceso_previo_al_candado_no_espera_para_siempre(conn, nueva_conexion, s
     hilo.join(8)
     assert not colgado
     assert len(resultado) == 1 and isinstance(resultado[0], psycopg.errors.LockNotAvailable)
+
+
+@contextmanager
+def _sin_permiso(*_, **__):
+    """Sustituto de `acceso_orm` (T12b; antes se sustituía `exigir_acceso`): el permiso siempre alcanza."""
+    yield {}, "editor"
 
 
 def test_bitacora_sigue_con_dos_lotes_en_curso(bd_django, monkeypatch):
@@ -277,7 +283,7 @@ def test_bitacora_sigue_con_dos_lotes_en_curso(bd_django, monkeypatch):
         except Exception as error:  # pragma: no cover - solo para reportar
             errores.append(error)
 
-    monkeypatch.setattr("app.momentos.servicio.exigir_acceso", lambda *a, **k: ({}, "editor"))
+    monkeypatch.setattr("app.momentos.servicio.acceso_orm", _sin_permiso)
     with TestClient(app):  # La vida de la app crea los servicios.
         monkeypatch.setattr(app.state.momentos, "lote_parcial", lote_retenido)
         hilos = [threading.Thread(target=preparar, args=(str(uuid.uuid4()),)) for _ in range(2)]
@@ -340,7 +346,7 @@ def test_muchos_preparar_a_la_vez_no_se_bloquean(bd_django, monkeypatch):
         except ErrorDominio as error:
             return error.codigo
 
-    monkeypatch.setattr("app.momentos.servicio.exigir_acceso", lambda *a, **k: ({}, "editor"))
+    monkeypatch.setattr("app.momentos.servicio.acceso_orm", _sin_permiso)
     with TestClient(app):
         monkeypatch.setattr(app.state.momentos, "lote_parcial", lote_que_usa_la_base)
         inicio = time.monotonic()
@@ -366,7 +372,7 @@ def test_lector_no_toma_el_candado_del_lote(conn, silabo):
                        (Jsonb(silabo.model_dump(mode="json")),)).fetchone()["id"]
     dar_acceso(conn, aid, "lector@uti.edu.ec", "lector")
     candados = []
-    momentos = ServicioMomentos(lambda: _Compartida(conn), recursos=None,
+    momentos = ServicioMomentos(recursos=None, conexion=lambda: _Compartida(conn),
                                 candado=lambda: candados.append(1) or closing(_Compartida(conn)))
     with pytest.raises(ErrorDominio) as error:
         momentos.preparar_parcial(aid, "lector@uti.edu.ec", 1)

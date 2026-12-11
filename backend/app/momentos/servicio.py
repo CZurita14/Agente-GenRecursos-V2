@@ -12,12 +12,13 @@ import re
 import unicodedata
 import zipfile
 
-from app.errores import ErrorDominio
-from psycopg.types.json import Jsonb
+from django.db.models import BooleanField, Case, ExpressionWrapper, F, JSONField, Q, When
 from psycopg_pool import PoolTimeout
 
+from app.errores import ErrorDominio
+
 from app.agentes.verificador import PALABRAS_POR_PAGINA, palabras_guia
-from app.asignaturas.servicio import exigir_acceso
+from app.asignaturas.servicio import acceso_orm, exigir_acceso
 from app.exportar.html import CON_RESPUESTAS, NOMBRES
 from app.momentos.contexto import ContextoInvalido, validar_contexto
 from app.momentos.trazabilidad import fase, numero_momento
@@ -61,8 +62,28 @@ def _iso(valor):
     return valor.isoformat() if valor is not None else None
 
 
+_ACTIVOS = ("en_cola", "en_espera", "generando", "verificando", "revisando")
+
+
+def _soltar_orm() -> None:
+    """Devuelve al pool la conexión del ORM de este hilo si no hay un `atomic()` abierto.
+
+    Antes, cada paso cerraba su préstamo del puente antes del siguiente. La conexión del ORM, en cambio, queda
+    con el hilo hasta el fin de la solicitud: si después se pide otra de `default` (el puente, o el lote con su
+    candado tomado), un hilo ocuparía dos cupos y N «Preparar» a la vez podrían agotar el pool (Tarea 6). Con
+    `CONN_MAX_AGE = 0`, `close()` la devuelve al pool; el ORM abre otra al volver a usarse.
+    """
+    from django.db import connection
+    if not connection.in_atomic_block:
+        connection.close()
+
+
 class ServicioMomentos:
-    def __init__(self, conexion, recursos, *, candado=None):
+    # TEMPORAL: `conexion` (fábrica del puente) la retira la 12c. La usan los helpers de `evaluacion.servicio`
+    # (`plan_evaluacion`, `guardar_pesos`, `restaurar_pesos`) y el candado por omisión.
+    def __init__(self, recursos, *, conexion=None, candado=None):
+        if conexion is None:
+            from app.db.conexion import conectar as conexion
         self.conexion, self.recursos = conexion, recursos
         # Conexión del candado de sesión del lote. En producción, `crudo.candado` (alias `candados`): quien
         # retiene el candado no ocupa cupos del pool que el propio lote necesita, así N «Preparar» a la vez no
@@ -70,22 +91,23 @@ class ServicioMomentos:
         self.candado = candado or (lambda: closing(self.conexion()))
 
     def momentos(self, aid, correo):
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            with conn.transaction():
-                conn.execute("set local lock_timeout to '2s'")
-                a, rol = exigir_acceso(conn, aid, correo)
-                return {"rol": rol, "momentos": self._momentos(conn, aid, a)}
+        with acceso_orm(aid, correo) as (a, rol):
+            return {"rol": rol, "momentos": self._momentos(aid, a)}
 
-    def _momentos(self, conn, aid, a):
+    def _momentos(self, aid, a):
+        from app.nucleo.models import MomentoContexto, Recurso
         silabo = SilaboUTI.model_validate(a["silabo"])
-        contextos = {f["momento"]: f for f in conn.execute(
-            "select momento,texto,revision,actualizado,verificaciones from momento_contexto where asignatura_id=%s",
-            (aid,)).fetchall()}
-        recursos = conn.execute(
-            "select distinct on (herramienta,ambito_id) id,herramienta,ambito_id,estado,creado,validado_en,"
-            "validado_por is not null validado,case when herramienta='guia_estudio' then contenido end contenido "
-            "from recurso where asignatura_id=%s order by herramienta,ambito_id,creado desc", (aid,)).fetchall()
+        contextos = {f["momento"]: f for f in MomentoContexto.objects.filter(asignatura_id=aid).values(
+            "momento", "texto", "revision", "actualizado", "verificaciones")}
+        # select distinct on (herramienta,ambito_id) … order by herramienta,ambito_id,creado desc. La columna
+        # `contenido` (solo de la guía) se anota como `guia`: una anotación no puede llamarse como un campo.
+        recursos = [{**{k: v for k, v in f.items() if k != "guia"}, "contenido": f["guia"]} for f in (
+            Recurso.objects.filter(asignatura_id=aid)
+            .annotate(validado=ExpressionWrapper(Q(validado_por__isnull=False), output_field=BooleanField()),
+                      guia=Case(When(herramienta="guia_estudio", then=F("contenido")), default=None,
+                                output_field=JSONField()))
+            .order_by("herramienta", "ambito_id", "-creado").distinct("herramienta", "ambito_id")
+            .values("id", "herramienta", "ambito_id", "estado", "creado", "validado_en", "validado", "guia"))]
         salida = []
         for m in sorted(silabo.momentos, key=lambda x: x.numero):
             n, mid = m.numero, f"M{m.numero}"
@@ -143,9 +165,14 @@ class ServicioMomentos:
         from app.evaluacion.servicio import huella, pesos_confirmados, plan_actividades, solicitar_clasificacion
         from app.recursos.servicio import _restriccion
 
+        # Antes, `exigir_acceso` en autocommit: su FOR SHARE se soltaba al terminar la sentencia. Aquí va en un
+        # `atomic()` corto (sin lock_timeout, como antes) y los helpers de la 12c siguen después por el puente.
+        with acceso_orm(aid, correo, lock_timeout=False) as (a, rol):
+            pass
+        _soltar_orm()  # Un solo cupo de `default` a la vez, como antes: el puente pide el suyo enseguida.
+        # TEMPORAL: la retira la 12c (los helpers de `evaluacion.servicio` reciben el `conn` del puente).
         with closing(self.conexion()) as conn:
             conn.autocommit = True
-            a, rol = exigir_acceso(conn, aid, correo)
             silabo = SilaboUTI.model_validate(a["silabo"])
             actividades, estado_ia = plan_actividades(conn, aid, silabo)
             if estado_ia in ("pendiente", "error") and rol != "lector":
@@ -231,12 +258,11 @@ class ServicioMomentos:
         nombre = next((b["nombre"] for b in plan["bloques"] if b["numero"] == bloque), "Todo el periodo")
         actividades = [a for a in plan["actividades"] if a["evaluable"]
                        and (a["bloque"] == bloque or not plan["bloques"])]
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            existentes = {(f["herramienta"], f["ambito_id"]) for f in conn.execute(
-                "select herramienta, ambito_id from recurso where asignatura_id=%s union "
-                "select herramienta, ambito_id from trabajo where asignatura_id=%s and tipo='generacion' "
-                "and estado in ('en_cola','en_espera','generando','verificando','revisando')", (aid, aid)).fetchall()}
+        from app.nucleo.models import Recurso, Trabajo
+        # select herramienta, ambito_id from recurso … union select … from trabajo …, en autocommit como antes.
+        existentes = set(Recurso.objects.filter(asignatura_id=aid).values_list("herramienta", "ambito_id").union(
+            Trabajo.objects.filter(asignatura_id=aid, tipo="generacion", estado__in=_ACTIVOS)
+            .values_list("herramienta", "ambito_id")))
         pedidos, vistos, ya = [], set(), 0
         for a in actividades:
             for h in a["herramientas"]:
@@ -271,11 +297,9 @@ class ServicioMomentos:
         ocupado = ErrorDominio(409, "Ya se está preparando un parcial de este Proyecto Formativo; espera un momento.")
         # El permiso de edición se comprueba antes del candado: quien no puede encolar (un lector, o sin acceso)
         # no ocupa una conexión del pool de candados ni toma el candado del lote.
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            with conn.transaction():
-                conn.execute("set local lock_timeout to '2s'")
-                exigir_acceso(conn, aid, correo, editar=True)
+        with acceso_orm(aid, correo, editar=True):
+            pass
+        _soltar_orm()  # Como antes: la conexión del permiso vuelve al pool antes de tomar el candado.
         with ExitStack() as pila:
             try:
                 candado = pila.enter_context(self.candado())
@@ -307,6 +331,8 @@ class ServicioMomentos:
         from app.evaluacion.pesos import validar_ajustes
         from app.evaluacion.servicio import guardar_pesos, huella, plan_actividades
 
+        # TEMPORAL: la retira la 12c. Sigue entero en el puente: el permiso y los helpers de `evaluacion.servicio`
+        # van en una sola transacción (regla T12-4 b).
         with closing(self.conexion()) as conn:
             with conn.transaction():
                 a, _ = exigir_acceso(conn, aid, correo, editar=True)
@@ -326,6 +352,7 @@ class ServicioMomentos:
         """Vuelve a los pesos sugeridos para la versión actual del sílabo."""
         from app.evaluacion.servicio import borrar_pesos, huella
 
+        # TEMPORAL: la retira la 12c. Sigue en el puente: el permiso y `borrar_pesos` van en una transacción.
         with closing(self.conexion()) as conn:
             with conn.transaction():
                 a, _ = exigir_acceso(conn, aid, correo, editar=True)
@@ -337,47 +364,46 @@ class ServicioMomentos:
             limpio, controles = validar_contexto(texto)
         except ContextoInvalido as e:
             raise ErrorDominio(422, "El contexto no pasó la validación: " + " ".join(e.motivos)) from None
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            with conn.transaction():
-                conn.execute("set local lock_timeout to '2s'")
-                a, _ = exigir_acceso(conn, aid, correo, editar=True)
-                silabo = SilaboUTI.model_validate(a["silabo"])
-                if not any(m.numero == numero for m in silabo.momentos):
-                    raise ErrorDominio(404, "Momento inexistente en este Proyecto Formativo")
-                actual = conn.execute("select texto,revision from momento_contexto where asignatura_id=%s and "
-                                      "momento=%s for update", (aid, numero)).fetchone()
-                if (actual["revision"] if actual else 0) != revision:
-                    raise ErrorDominio(409, "El contexto cambió; recárguelo antes de guardar")
-                if actual is not None and actual["texto"] == limpio:
-                    return self._uno(conn, aid, a, numero)
-                nueva = revision + 1
-                conn.execute(
-                    "insert into momento_contexto (asignatura_id,momento,texto,revision,actualizado_por,verificaciones) "
-                    "values (%s,%s,%s,%s,%s,%s) on conflict (asignatura_id,momento) do update set texto=excluded.texto,"
-                    "revision=excluded.revision,actualizado_por=excluded.actualizado_por,actualizado=clock_timestamp(),"
-                    "verificaciones=excluded.verificaciones", (aid, numero, limpio, nueva, correo, Jsonb(controles)))
-                conn.execute("insert into momento_contexto_historial (asignatura_id,momento,revision,texto_anterior,"
-                             "texto_nuevo,usuario) values (%s,%s,%s,%s,%s,%s)",
-                             (aid, numero, nueva, actual["texto"] if actual else "", limpio, correo))
-                return self._uno(conn, aid, a, numero)
+        from app.nucleo.models import MomentoContexto, MomentoContextoHistorial
+        with acceso_orm(aid, correo, editar=True) as (a, _):
+            silabo = SilaboUTI.model_validate(a["silabo"])
+            if not any(m.numero == numero for m in silabo.momentos):
+                raise ErrorDominio(404, "Momento inexistente en este Proyecto Formativo")
+            # select texto,revision from momento_contexto where … for update
+            actual = next(iter(MomentoContexto.objects.select_for_update()
+                               .filter(asignatura_id=aid, momento=numero).values("texto", "revision")), None)
+            if (actual["revision"] if actual else 0) != revision:
+                raise ErrorDominio(409, "El contexto cambió; recárguelo antes de guardar")
+            if actual is not None and actual["texto"] == limpio:
+                return self._uno(aid, a, numero)
+            nueva = revision + 1
+            # insert … on conflict (asignatura_id,momento) do update set texto, revision, actualizado_por,
+            # actualizado, verificaciones = excluded.…; `actualizado` no se envía y toma su DEFAULT
+            # clock_timestamp(), así que excluded.actualizado es clock_timestamp() de esta misma sentencia.
+            MomentoContexto.objects.bulk_create(
+                [MomentoContexto(asignatura_id=aid, momento=numero, texto=limpio, revision=nueva,
+                                 actualizado_por=correo, verificaciones=controles)],
+                update_conflicts=True, unique_fields=["asignatura_id", "momento"],
+                update_fields=["texto", "revision", "actualizado_por", "actualizado", "verificaciones"])
+            MomentoContextoHistorial.objects.create(asignatura_id=aid, momento=numero, revision=nueva,
+                                                    texto_anterior=actual["texto"] if actual else "",
+                                                    texto_nuevo=limpio, usuario=correo)
+            return self._uno(aid, a, numero)
 
-    def _uno(self, conn, aid, a, numero):
-        return next(m for m in self._momentos(conn, aid, a) if m["numero"] == numero)
+    def _uno(self, aid, a, numero):
+        return next(m for m in self._momentos(aid, a) if m["numero"] == numero)
 
     # --- Descarga del perfil docente ------------------------------------------------
 
     def _validados(self, aid, correo):
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            with conn.transaction():
-                a, rol = exigir_acceso(conn, aid, correo)
-                filas = conn.execute(
-                    "select distinct on (herramienta,ambito_id) id,herramienta,ambito_id from recurso "
-                    "where asignatura_id=%s and validado_por is not null "
-                    "order by herramienta,ambito_id,validado_en desc", (aid,)).fetchall()
-                docente = conn.execute("select nombre from docente where correo=%s", (a["dueno"],)).fetchone()
-                momentos = self._momentos(conn, aid, a)
+        from app.nucleo.models import Docente, Recurso
+        with acceso_orm(aid, correo, lock_timeout=False) as (a, rol):
+            # select distinct on (herramienta,ambito_id) … order by herramienta,ambito_id,validado_en desc
+            filas = list(Recurso.objects.filter(asignatura_id=aid, validado_por__isnull=False)
+                         .order_by("herramienta", "ambito_id", "-validado_en").distinct("herramienta", "ambito_id")
+                         .values("id", "herramienta", "ambito_id"))
+            docente = next(iter(Docente.objects.filter(correo=a["dueno"]).values("nombre")), None)
+            momentos = self._momentos(aid, a)
         nombre = docente["nombre"] if docente and docente["nombre"].strip() else a["dueno"].split("@")[0]
         silabo = SilaboUTI.model_validate(a["silabo"])
         raiz = f"{slug(nombre, 30)}_{slug(silabo.proyecto_formativo.nombre, 30)}"

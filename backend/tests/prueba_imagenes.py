@@ -86,7 +86,7 @@ def test_guardar_y_leer_por_hash(conn):
     imagen = Imagen(PNG, "image/png", "Ana", "Licencia Pexels", "Pexels", "")
     guardar(conn, imagen)
     guardar(conn, imagen)  # Idempotente.
-    assert leer(conn, imagen.hash) == (PNG, "image/png") and leer(conn, "0" * 64) is None
+    assert leer(imagen.hash) == (PNG, "image/png") and leer("0" * 64) is None
 
 
 def _presentacion(silabo, con_imagen=True):

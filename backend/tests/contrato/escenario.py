@@ -152,8 +152,8 @@ def escenario_completo(conn) -> Escenario:
     perfiles = cargar_perfiles(RAIZ / "agentes")
     asignaturas = ServicioAsignaturas(cargar_catalogo(RAIZ / "kb/catalogo.yaml"), perfiles)
     auth = ServicioAuth(fabrica, SECRETO, ProveedorSimulado(SGA), asignaturas)
-    recursos = ServicioRecursos(fabrica, perfiles)
-    momentos = ServicioMomentos(fabrica, recursos)
+    recursos = ServicioRecursos(perfiles, conexion=fabrica)
+    momentos = ServicioMomentos(recursos, conexion=fabrica)
     try:
         # Proyecto Formativo importado del SGA simulado (ingreso real con el proveedor simulado).
         sesion_docente = auth.ingresar(USUARIO_SGA, CLAVE_SGA, "127.0.0.1")

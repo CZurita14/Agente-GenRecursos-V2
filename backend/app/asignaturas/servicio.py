@@ -4,7 +4,10 @@ Los servicios van por el ORM de Django (conexión por hilo, `transaction.atomic(
 conserva su versión SQL sobre la conexión del puente de quien llama: el `for share` tiene que vivir en la
 transacción de esa conexión. Los servicios de este módulo usan `exigir_acceso_orm` dentro de su `atomic()`.
 """
-from django.db import connection, transaction
+from contextlib import contextmanager
+
+from django.db import OperationalError, connection, transaction
+from psycopg.errors import LockNotAvailable
 from django.db.models import Case, F, FilteredRelation, Q, TextField, Value, When
 from django.db.models.fields.json import KT
 
@@ -15,7 +18,8 @@ from app.silabo.menu import clases_cambiadas, construir_menu
 from app.silabo.modelo import SilaboUTI
 
 
-# TEMPORAL: la retiran la 12b (momentos, recursos) y la 12c (chat), que la llaman con su `conn` del puente.
+# TEMPORAL: la retira la 12c. La llaman con su `conn` del puente `chat/*`, `ServicioRecursos._acceso` (que usa
+# chat) y `ServicioMomentos.guardar_pesos`/`restaurar_pesos` (comparten transacción con `evaluacion.servicio`).
 def exigir_acceso(conn, aid, correo, *, editar=False):
     """Requiere transacción externa; retiene a la asignatura hasta terminar la operación.
 
@@ -54,6 +58,32 @@ def exigir_acceso_orm(aid, correo, *, editar=False):
     if rol is None or (editar and rol == "lector"):
         raise ErrorDominio(403, "Sin permiso sobre el Proyecto Formativo")
     return fila, rol
+
+
+def como_fila(asignatura) -> dict:
+    """La `Asignatura` como la fila de `select *` que devolvía el puente (columna → valor)."""
+    return {f.attname: getattr(asignatura, f.attname) for f in asignatura._meta.concrete_fields}
+
+
+@contextmanager
+def acceso_orm(aid, correo, *, editar=False, lock_timeout=True):
+    """`transaction.atomic()` con el permiso comprobado: entrega (fila de la asignatura, rol).
+
+    Reemplaza a `conn.transaction()` + `set local lock_timeout to '2s'` + `exigir_acceso(conn, …)`: el FOR
+    SHARE y la relectura del permiso quedan en la misma transacción que la operación que protegen.
+    """
+    with transaction.atomic():
+        if lock_timeout:
+            _lock_timeout()
+        try:
+            fila, rol = exigir_acceso_orm(aid, correo, editar=editar)
+        except OperationalError as error:
+            # El ORM envuelve el error de psycopg. El `lock_timeout` del permiso se entrega como antes
+            # (`psycopg.errors.LockNotAvailable`), que FastAPI y las vistas responden con 503.
+            if isinstance(error.__cause__, LockNotAvailable):
+                raise error.__cause__ from None
+            raise
+        yield como_fila(fila), rol
 
 
 def _lock_timeout() -> None:

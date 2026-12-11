@@ -237,17 +237,15 @@ def test_ediciones_concurrentes_no_se_sobrescriben(entorno, nueva_conexion, conn
     app, _, _, aid, producir = entorno
     recurso = producir()
     servicio = app.state.recursos
-    original = servicio.conexion
     pids, listos = [], threading.Event()
 
-    def conexion():
-        c = nueva_conexion()
-        pids.append(c.info.backend_pid)
+    def editar(n):
+        # El servicio usa la conexión del ORM del hilo (ya no una fábrica): su pid se anota antes de editar.
+        from django.db import connection
+        connection.ensure_connection()
+        pids.append(connection.connection.info.backend_pid)
         if len(pids) == 2:
             listos.set()
-        return c
-
-    def editar(n):
         contenido = deepcopy(recurso["contenido"])
         contenido[0]["contexto"] += f" Caso ficticio adicional {n}."
         try:
@@ -256,17 +254,13 @@ def test_ediciones_concurrentes_no_se_sobrescriben(entorno, nueva_conexion, conn
         except ErrorDominio as exc:
             return exc.codigo
 
-    servicio.conexion = conexion
-    try:
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            with conn.transaction():
-                conn.execute("select id from recurso where id=%s for update", (recurso["id"],))
-                futuros = [pool.submit(editar, n) for n in range(2)]
-                assert listos.wait(timeout=2)
-                esperar_locks(conn, pids, 2)
-            assert sorted(f.result(timeout=5) for f in futuros) == [200, 409]
-    finally:
-        servicio.conexion = original
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with conn.transaction():
+            conn.execute("select id from recurso where id=%s for update", (recurso["id"],))
+            futuros = [pool.submit(editar, n) for n in range(2)]
+            assert listos.wait(timeout=2)
+            esperar_locks(conn, pids, 2)
+        assert sorted(f.result(timeout=5) for f in futuros) == [200, 409]
     assert conn.execute("select count(*) n from recurso_edicion").fetchone()["n"] == 1
 
 

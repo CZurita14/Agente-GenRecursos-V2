@@ -11,7 +11,7 @@ from app.asignaturas.servicio import ServicioAsignaturas, exigir_acceso_orm
 from app.config import RAIZ
 from app.errores import ErrorDominio
 from app.fuentes.searchapi import fuentes_momento_orm
-from app.herramientas.imagenes import Imagen, guardar_orm, leer_orm
+from app.herramientas.imagenes import Imagen, guardar_orm, leer
 from app.sga.sincronizar import MateriaEstado, procesar, registrar_materia_orm
 from tests.prueba_fuentes import _asignatura, _config, _http
 from tests.prueba_imagenes import PNG
@@ -95,7 +95,7 @@ def test_imagenes_orm_guardar_es_idempotente_y_leer(conn):
     imagen = Imagen(PNG, "image/png", "Ana", "Licencia Pexels", "Pexels", "")
     guardar_orm(imagen)
     guardar_orm(imagen)
-    assert leer_orm(imagen.hash) == (PNG, "image/png") and leer_orm("0" * 64) is None
+    assert leer(imagen.hash) == (PNG, "image/png") and leer("0" * 64) is None
     assert conn.execute("select count(*) n from imagen").fetchone()["n"] == 1
 
 

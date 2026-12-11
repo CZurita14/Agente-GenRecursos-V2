@@ -77,12 +77,13 @@ class Contenedor:
 
     @property
     def recursos(self) -> ServicioRecursos:
-        return self._diferido("recursos", lambda: ServicioRecursos(self.conexion, self.perfiles))
+        return self._diferido("recursos", lambda: ServicioRecursos(self.perfiles, conexion=self.conexion))
 
     @property
     def momentos(self) -> ServicioMomentos:
         return self._diferido("momentos",
-                              lambda: ServicioMomentos(self.conexion, self.recursos, candado=self._del_lote))
+                              lambda: ServicioMomentos(self.recursos, conexion=self.conexion,
+                                                      candado=self._del_lote))
 
     def iniciar(self) -> None:
         """Arma lo que se difiere (perfiles, catálogo y servicios) y enlaza la autenticación. Idempotente."""
