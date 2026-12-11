@@ -8,6 +8,7 @@ import json
 import signal
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
@@ -173,12 +174,20 @@ def sin_ultima_migracion(bd_django):
         c.close()
 
 
+@contextmanager
 def _cliente(impl, monkeypatch):
+    """Cliente de la API elegida sobre la base de pruebas (su pool real del puente), con la IA prohibida."""
     from tests.contrato.apoyo import construir_app
     from tests.contrato.escenario import config_sga
     monkeypatch.setenv("API_IMPL", impl)
     ia = httpx.MockTransport(lambda _: pytest.fail("las sondas no consultan la IA"))
-    return TestClient(construir_app(config_sga(), conexion=None, transporte=ia), base_url="https://api.test")
+    app = construir_app(config_sga(), conexion=None, transporte=ia)
+    try:
+        with TestClient(app, base_url="https://api.test") as c:
+            yield c
+    finally:
+        if impl == "django":
+            app.contenedor.cerrar()  # FastAPI cierra su pool al apagarse; el contenedor de Django, aquí.
 
 
 @pytest.mark.parametrize("impl", ["fastapi", "django"])
@@ -194,9 +203,12 @@ def test_salud_listo_503_con_migraciones_pendientes(impl, sin_ultima_migracion, 
 
 @pytest.mark.parametrize("impl", ["fastapi", "django"])
 def test_salud_listo_200_sin_migraciones_pendientes(impl, bd_django, monkeypatch):
+    en_uso = _en_uso()
     with _cliente(impl, monkeypatch) as c:
-        r = c.get("/salud/listo")
-        assert (r.status_code, r.json()) == (200, {"estado": "ok"})
+        for _ in range(3):
+            r = c.get("/salud/listo")
+            assert (r.status_code, r.json()) == (200, {"estado": "ok"})
+    assert _en_uso() == en_uso  # La sonda devuelve al pool la conexión que usó.
 
 
 def test_migrar_adopta_base_existente(conn, django_en, monkeypatch, capsys):
