@@ -1120,3 +1120,190 @@ def test_esquema_con_debug_describe_la_api(urls_con_debug, abrir):
 def test_esquema_sin_debug_404(abrir):
     r = abrir(config_sga(), "docente.uno@uti.edu.ec").get("/esquema")
     assert (r.status_code, r.json()) == (404, {"detail": "Not Found"})
+
+
+# --- admin, cuentas, PDF y consumo (10f) ------------------------------------------------------------------------
+
+from tests.contrato.escenario import ADMIN, CLAVE_CONSUMO, CLAVE_LOCAL, CUENTA_LOCAL  # noqa: E402
+
+def _sin_largo(r):
+    return [(k, v) for k, v in _cabeceras(r) if k != "content-length"]
+
+
+FECHAS = [{}, {"desde": "2026-01-01", "hasta": "2026-01-31"}, {"desde": "2026-01-01", "hasta": "2026-02-01"},
+          {"desde": "2026-02-01", "hasta": "2026-01-01"}, {"hasta": "2026-03-01"}, {"desde": "2026-03-01"},
+          {"hasta": "0001-01-03"}, {"desde": "0001-01-01", "hasta": "0001-01-03"}, {"hasta": "9999-12-31"},
+          {"desde": "9999-12-30", "hasta": "9999-12-31"}, {"desde": "2026-13-01"}, {"hasta": ""}, {"desde": "x"},
+          {"desde": "2026-1-1"}, {"desde": "20260101"}, {"hasta": "1700000000"}, {"desde": " 2026-01-01"},
+          [("desde", "x"), ("desde", "2026-01-01")], [("desde", "2026-01-01"), ("desde", "x")]]
+
+
+def test_admin_consumo_como_fastapi(par):
+    clientes = par(ADMIN)
+    for params in FECHAS:
+        _iguales(clientes, "GET", "/admin/consumo", params=params)
+    # El docente: los parámetros inválidos dan 422 antes del 403 «Solo administradores».
+    clientes = par(DOCENTE)
+    for params in FECHAS:
+        d = _iguales(clientes, "GET", "/admin/consumo", params=params)
+        assert d.status_code in (403, 422)
+
+
+def test_consumo_como_fastapi(par):
+    e = par.e
+    clientes = par(ADMIN)  # El administrador entra sin desbloquear; no tiene Proyectos Formativos.
+    for params in FECHAS + [{"asignatura": e.aid}, {"asignatura": e.aid.upper()}, {"asignatura": "x"},
+                            {"asignatura": ""}, {"asignatura": "00000000-0000-0000-0000-000000000000"}]:
+        _iguales(clientes, "GET", "/consumo", params=params)
+    clientes = par(DOCENTE)  # Sin desbloquear: 422 antes del 403.
+    for params in ({}, {"desde": "x"}, {"asignatura": "x"}, {"asignatura": e.aid}):
+        d = _iguales(clientes, "GET", "/consumo", params=params)
+        assert d.status_code == (403 if params in ({}, {"asignatura": e.aid}) else 422)
+
+
+def test_desbloquear_como_fastapi(par):
+    e = par.e
+    clientes = par(DOCENTE)
+    for contenido in (b"", b"null", b"[]", b"{}", b'{"clave": ""}', b'{"clave": 5}', b"{roto",
+                      b'{"clave": "' + b"x" * 257 + b'"}'):
+        d = _iguales(clientes, "POST", "/consumo/desbloquear", content=contenido,
+                     headers={"Content-Type": "application/json"})
+        assert d.json() == {"detail": "Solicitud no válida"} and b"xxxx" not in d.content
+    _iguales(par(DOCENTE, config_sga(consumo_clave_hash=None)), "POST", "/consumo/desbloquear", json={"clave": "x"})
+    # Cuota `consumo_clave_usuario_15min` (5 por usuario), compartida: 2 fallidos + 2 aciertos.
+    _iguales(clientes, "POST", "/consumo/desbloquear", json={"clave": "otra"})
+    f, d = (clientes[i].post("/consumo/desbloquear", json={"clave": CLAVE_CONSUMO}) for i in ("fastapi", "django"))
+    assert (d.status_code, d.content, d.headers["content-type"]) == (f.status_code, f.content, f.headers["content-type"])
+    patron = r"consumo=\d+\.[0-9a-f]{64}; HttpOnly; Max-Age=1800; Path=/; SameSite=lax; Secure"
+    import re
+    assert re.fullmatch(patron, d.headers["set-cookie"]) and re.fullmatch(patron, f.headers["set-cookie"])
+    for params in ({}, {"asignatura": e.aid}, {"asignatura": "00000000-0000-0000-0000-000000000000"},
+                   {"desde": "2026-01-01", "hasta": "2026-03-01"}):
+        _iguales(clientes, "GET", "/consumo", params=params)
+    # La cookie de una sesión no sirve con otra (la firma liga el hash del token de sesión).
+    ajena = par(DOCENTE)
+    for i in ("fastapi", "django"):
+        ajena[i].cookies.set("consumo", clientes[i].cookies["consumo"])
+    _iguales(ajena, "GET", "/consumo")
+    # Quinto intento: lo consume FastAPI; Django ya encuentra la cuota agotada.
+    f, d = (clientes[i].post("/consumo/desbloquear", json={"clave": "otra"}) for i in ("fastapi", "django"))
+    assert (f.status_code, d.status_code, d.json()) == (403, 429, {"detail": "Demasiadas solicitudes"})
+    assert "retry-after" in d.headers
+
+
+def test_cuentas_como_fastapi(par):
+    local = config_cuentas_locales()
+    clientes = par(ADMIN, local)
+    _iguales(clientes, "GET", "/admin/cuentas")
+    invalidos = [b"", b"null", b"{}", b'{"correo": "a@uti.edu.ec"}', b'{"correo": "a", "clave": "c"}',
+                 b'{"correo": "a@uti.edu.ec", "clave": ""}', b'{"correo": "a@uti.edu.ec", "clave": "c", "nombre": 5}',
+                 b'{"correo": "a@uti.edu.ec", "clave": "' + b"c" * 257 + b'"}', b"{roto"]
+    for contenido in invalidos:
+        _iguales(clientes, "POST", "/admin/cuentas", content=contenido, headers={"Content-Type": "application/json"})
+    for datos in ({"correo": "x@gmail.com", "clave": "clave-larga-1"}, {"correo": "nueva@uti.edu.ec", "clave": "c"}):
+        _iguales(clientes, "POST", "/admin/cuentas", json=datos)  # Correo ajeno o clave débil: 422 del servicio.
+    nueva = {"correo": " Nueva.Uno@UTI.edu.ec ", "nombre": "Nueva  Uno", "clave": "clave-inicial-9"}
+    f = clientes["fastapi"].post("/admin/cuentas", json=nueva)
+    d = clientes["django"].post("/admin/cuentas", json={**nueva, "correo": "nueva.dos@uti.edu.ec"})
+    assert (f.status_code, f.json(), d.status_code, d.json()) == (201, {"correo": "nueva.uno@uti.edu.ec"},
+                                                                201, {"correo": "nueva.dos@uti.edu.ec"})
+    assert _sin_largo(f) == _sin_largo(d)  # El correo cambia el largo del cuerpo; el resto, igual.
+    _iguales(clientes, "POST", "/admin/cuentas", json=nueva)  # Ya existe: 422.
+    _iguales(clientes, "GET", "/admin/cuentas")
+    for correo in ("nueva.uno@uti.edu.ec", "NUEVA.UNO@uti.edu.ec", "no.existe@uti.edu.ec", "x@gmail.com", "nueva%20uno"):
+        for sufijo, datos in (("clave", {"clave": "clave-restablecida-3"}), ("clave", {"clave": ""}),
+                              ("clave", {}), ("estado", {"activa": True}), ("estado", {"activa": "x"}),
+                              ("estado", {})):
+            _iguales(clientes, "POST", f"/admin/cuentas/{correo}/{sufijo}", json=datos)
+    _iguales(clientes, "POST", "/admin/cuentas/nueva.dos@uti.edu.ec/estado", json={"activa": False})
+    _iguales(clientes, "GET", "/admin/cuentas")
+    # Docente sin rol: el cuerpo inválido sigue siendo 422; el válido, 403.
+    docente = par(DOCENTE, local)
+    _iguales(docente, "GET", "/admin/cuentas")
+    for contenido in (b"{}", b'{"correo": "z@uti.edu.ec", "clave": "clave-larga-1"}'):
+        _iguales(docente, "POST", "/admin/cuentas", content=contenido, headers={"Content-Type": "application/json"})
+    _iguales(docente, "POST", "/admin/cuentas/nueva.uno@uti.edu.ec/clave", json={"clave": "otra-clave-9"})
+    _iguales(docente, "POST", "/admin/cuentas/nueva.uno@uti.edu.ec/estado", json={"activa": False})
+    # Sin el modo de cuentas locales: 404 «No encontrado» después de validar el cuerpo.
+    sga = par(ADMIN)
+    _iguales(sga, "GET", "/admin/cuentas")
+    for ruta, datos in (("/admin/cuentas", {}), ("/admin/cuentas", nueva), ("/admin/cuentas/a@uti.edu.ec/clave", {}),
+                        ("/admin/cuentas/a@uti.edu.ec/clave", {"clave": "x"}),
+                        ("/admin/cuentas/a@uti.edu.ec/estado", {"activa": True})):
+        _iguales(sga, "POST", ruta, json=datos)
+
+
+def test_cambiar_clave_como_fastapi(par):
+    local = config_cuentas_locales()
+    clientes = par(CUENTA_LOCAL, local)
+    for contenido in (b"", b"{}", b'{"actual": "a"}', b'{"actual": "", "nueva": "n"}', b'{"actual": 1, "nueva": "n"}'):
+        _iguales(clientes, "POST", "/auth/clave", content=contenido, headers={"Content-Type": "application/json"})
+    # Cada intento con cuerpo válido consume la cuota compartida (5 por usuario): 2 rechazos + 2 cambios + 1.
+    _iguales(clientes, "POST", "/auth/clave", json={"actual": "mala-clave-1", "nueva": "clave-nueva-10"})
+    f = clientes["fastapi"].post("/auth/clave", json={"actual": CLAVE_LOCAL, "nueva": "clave-nueva-10"})
+    d = clientes["django"].post("/auth/clave", json={"actual": "clave-nueva-10", "nueva": "clave-nueva-11"})
+    assert (d.status_code, _cabeceras(d), d.content) == (f.status_code, _cabeceras(f), f.content) == \
+        (204, _cabeceras(f), b"")
+    f, d = (clientes[i].post("/auth/clave", json={"actual": "clave-nueva-11", "nueva": "clave-nueva-11"})
+            for i in ("fastapi", "django"))
+    assert (f.status_code, d.status_code, d.json()) == (422, 429, {"detail": "Demasiadas solicitudes"})
+    # Mismos rechazos del servicio, ahora con otra cuenta local recién creada (cuota propia).
+    admin = par(ADMIN, local)
+    for correo in ("otra.local@uti.edu.ec", "tercera.local@uti.edu.ec"):
+        assert admin["fastapi"].post("/admin/cuentas", json={"correo": correo, "clave": "clave-inicial-9"}).status_code == 201
+    f = par("otra.local@uti.edu.ec", local)["fastapi"]
+    d = par("tercera.local@uti.edu.ec", local)["django"]
+    for datos in ({"actual": "clave-inicial-9", "nueva": "clave-inicial-9"}, {"actual": "clave-inicial-9", "nueva": "c"},
+                  {"actual": "mala-clave-1", "nueva": "clave-nueva-10"}):
+        rf, rd = f.post("/auth/clave", json=datos), d.post("/auth/clave", json=datos)
+        assert (rd.status_code, _cabeceras(rd), rd.content) == (rf.status_code, _cabeceras(rf), rf.content), datos
+    # Sin el modo: 404 (la cuota se cobra antes, como en FastAPI). El docente del SGA no tiene clave local.
+    _iguales(par(DOCENTE), "POST", "/auth/clave", json={"actual": "a", "nueva": "clave-nueva-1"})
+    _iguales(par(DOCENTE, local), "POST", "/auth/clave", json={"actual": "a", "nueva": "clave-nueva-1"})
+
+
+def test_silabo_pdf_como_fastapi(par, monkeypatch):
+    import json as js
+
+    from app.asignaturas import pdf
+    from tests.contrato.escenario import SGA
+
+    local = config_cuentas_locales()
+    clientes = par(CUENTA_LOCAL, local)
+    for tipo in (None, "", "application/json", "Application/PDF", "application/pdf-x", "text/plain"):
+        cabeceras = {"Content-Type": tipo} if tipo is not None else {}
+        _iguales(clientes, "POST", "/silabos/pdf", content=b"%PDF-1.7 x", headers=cabeceras)
+    for contenido in (b"", b"no es un pdf", b"%PDF-1.7 roto"):
+        for tipo in ("application/pdf", "application/pdf; charset=binary", " application/pdf "):
+            _iguales(clientes, "POST", "/silabos/pdf", content=contenido, headers={"Content-Type": tipo})
+    # Tope propio del PDF (`silabo_pdf_max_bytes`): 413 en las dos.
+    chico = par(CUENTA_LOCAL, config_cuentas_locales(silabo_pdf_max_bytes=1024))
+    d = _iguales(chico, "POST", "/silabos/pdf", content=b"%" * 1025, headers={"Content-Type": "application/pdf"})
+    assert d.status_code == 413
+    _iguales(chico, "POST", "/silabos/pdf", content=b"%" * 1024, headers={"Content-Type": "application/pdf"})
+    # Cuenta del SGA (403) y sin el modo (404, antes del 415).
+    _iguales(par(DOCENTE, local), "POST", "/silabos/pdf", content=b"%PDF", headers={"Content-Type": "application/pdf"})
+    sga = par(CUENTA_LOCAL)
+    for tipo in ("application/pdf", "text/plain"):
+        _iguales(sga, "POST", "/silabos/pdf", content=b"%PDF", headers={"Content-Type": tipo})
+    # Legible: las dos importan el mismo sílabo y responden lo mismo.
+    silabo = js.loads((SGA / "sga_silabos" / "S91-SIMU-3-90002-9002.json").read_text(encoding="utf-8"))
+    monkeypatch.setattr(pdf, "leer", lambda datos: silabo)
+    f, d = (clientes[i].post("/silabos/pdf", content=b"%PDF-1.7", headers={"Content-Type": "application/pdf"})
+            for i in ("fastapi", "django"))
+    assert (f.status_code, f.json()["estado"]) == (200, "importada")
+    assert (d.status_code, d.json()) == (200, {**f.json(), "estado": "sin_cambios"})  # La segunda no cambia nada.
+    assert _sin_largo(d) == _sin_largo(f)
+
+
+@pytest.mark.parametrize("metodo,ruta", [
+    ("GET", "/auth/clave"), ("PUT", "/admin/cuentas"), ("GET", "/admin/cuentas/a@uti.edu.ec/clave"),
+    ("DELETE", "/admin/cuentas/a@uti.edu.ec/estado"), ("GET", "/silabos/pdf"), ("POST", "/consumo"),
+    ("GET", "/consumo/desbloquear"), ("POST", "/admin/consumo"), ("POST", "/v1/events"), ("HEAD", "/v1/health"),
+])
+def test_10f_405_con_allow_como_fastapi(par, metodo, ruta):
+    clientes = par(ADMIN, config_cuentas_locales())
+    f, d = (clientes[i].request(metodo, ruta) for i in ("fastapi", "django"))
+    # `Allow` lista los métodos de la vista (cambio aceptado): `/admin/cuentas` declara GET y POST.
+    allow = "GET, POST" if ruta == "/admin/cuentas" else f.headers.get("allow")
+    assert (d.status_code, d.headers.get("allow"), d.content) == (405, allow, f.content) and f.status_code == 405

@@ -84,6 +84,9 @@ class Cors(CorsMiddleware):
     def add_response_headers(self, request, response):
         if getattr(request, "_cors_preflight", False):
             return response  # El preflight ya lleva sus cabeceras completas.
+        if response.status_code == 204 and response.has_header("Content-Length"):
+            # Como Starlette, un 204 va sin `Content-Length` (lo agregó `CommonMiddleware`, que corre por dentro).
+            del response["Content-Length"]
         vary = response.get("Vary")
         for nombre, valor in cabeceras_simples(request.headers.get("origin"), contenedor.obtener().config.api_origen, vary):
             response[nombre] = valor

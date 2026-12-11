@@ -1,9 +1,8 @@
 """Piezas del contrato que dependen de la implementación (API_IMPL) y comparación con el golden.
 
 - `API_IMPL=fastapi` (por omisión) construye la app con `crear_app`.
-- `API_IMPL=django` usa `config.asgi.application` con un contenedor propio por cliente (`app_django`). La
-  Tarea 10 agrega las vistas por router; hasta la 10f, las rutas sin vista responden 404 y el inventario de
-  `rutas_de` (que lee el URLconf) no llega a 46.
+- `API_IMPL=django` usa `config.asgi.application` con un contenedor propio por cliente (`app_django`). Con la
+  10f están las 46 rutas: el inventario de `rutas_de` (que lee el URLconf) es el mismo que el de FastAPI.
 - `CONTRATO_REGENERAR=1` reescribe los golden (solo con FastAPI). Cualquier otro valor compara.
 """
 from __future__ import annotations
