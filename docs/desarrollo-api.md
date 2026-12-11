@@ -3,11 +3,11 @@
 Desde `backend`, con el PostgreSQL configurado en `.env`:
 
 ```powershell
-../.venv/Scripts/python.exe -c "from app.db.conexion import conectar; from app.db.migrar import aplicar_migraciones; c=conectar(); c.autocommit=True; print(aplicar_migraciones(c)); c.close()"
+../.venv/Scripts/python.exe -m app.operacion migrar
 ../.venv/Scripts/python.exe -m app.servidor
 ```
 
-La API no aplica migraciones al iniciar. `004_auth.sql` crea las sesiones; el aplicador es idempotente. Las pruebas usan un esquema temporal por prueba, sin modificar las tablas de la aplicación.
+La API no aplica migraciones al iniciar. `migrar` ejecuta `manage.py adoptar_esquema` y es idempotente. `/salud/listo` y el worker con `MIGRAR_AL_INICIO=0` exigen que Django no tenga migraciones pendientes: aplicar solo los 23 SQL con `app/db/migrar.py` ya no basta. Las pruebas usan un esquema temporal por prueba, sin modificar las tablas de la aplicación.
 
 Los 23 SQL viven en `backend/app/nucleo/sql/`. La migración `0001_initial` de la app `nucleo` de Django los ejecuta tal cual (los lleva incrustados), crea la tabla `migracion` y registra los 23 SQL. Para que Django adopte una base que ya existe, sin tocar columnas ni datos, ejecuta `python manage.py adoptar_esquema`. Si la base está vacía, ejecuta `migrate`. Si la base tiene los 23 SQL aplicados, compara la firma del esquema y, si coincide, marca la 0001 como aplicada (`--fake`). Si encuentra cualquier diferencia o un estado intermedio, se detiene y la nombra.
 
