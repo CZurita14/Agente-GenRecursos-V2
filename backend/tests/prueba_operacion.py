@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from app.config import Ajustes
 from app.api.aplicacion import crear_app
 from app.db import migrar
+from tests.prueba_paridad_esquema import django_en  # noqa: F401 - fixture: alias de Django sobre un esquema
 
 
 def config(**kw):
@@ -76,12 +77,16 @@ def test_salud_interna_sin_cuotas_ni_ia(ruta, metodo):
         assert 'privada' not in r.text
 
 
-def test_preparado_exige_migraciones_y_perfiles(monkeypatch):
+def test_preparado_exige_migraciones_y_perfiles(conn, django_en):
+    """Tarea 11: «sin migraciones pendientes según Django», no la tabla `migracion` heredada.
+
+    El esquema de `conn` tiene los 23 SQL (la tabla `migracion` completa) pero ninguna migración de Django."""
     from app.operacion import preparado
-    nombres = [p.name for p in migrar.DIR.glob('*.sql')]
-    assert preparado(config(), conexion=lambda: BD(nombres), perfiles={'general': object()})
-    assert not preparado(config(), conexion=lambda: BD(nombres[:-1]), perfiles={'general': object()})
-    assert not preparado(config(), conexion=lambda: BD(nombres), perfiles={})
+    general = {'general': object()}
+    assert preparado(config(), conexion=lambda: BD(), perfiles=general)  # Base de pruebas: migrate completo.
+    assert not preparado(config(), conexion=lambda: BD(), perfiles=general, database=django_en(conn._esquema))
+    assert not preparado(config(), conexion=lambda: BD(), perfiles={})
+    assert not preparado(config(), conexion=lambda: BD(error=True), perfiles=general)
 
 
 def test_latido_todos_consumidores_y_reinicio(tmp_path):

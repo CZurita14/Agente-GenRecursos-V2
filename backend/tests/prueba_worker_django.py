@@ -105,7 +105,8 @@ def test_sigterm_drena(conn, silabo, perfiles, monkeypatch, tmp_path):
     from django.db import connections
 
     aid = asignatura(conn, silabo, perfiles)
-    primero, segundo = crear_trabajos(conn, solicitud(aid, ["cuestionario", "ficha_clase"]))
+    primero = crear_trabajos(conn, solicitud(aid))[0]
+    segundo = crear_trabajos(conn, solicitud(aid))[0]  # Mismo carril, encolado después: espera al primero.
     salud = tmp_path / "worker-salud.json"
     monkeypatch.setenv("WORKER_SALUD_ARCHIVO", str(salud))
     monkeypatch.setenv("MIGRAR_AL_INICIO", "0")

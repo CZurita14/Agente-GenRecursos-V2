@@ -1,7 +1,13 @@
 """Proceso de consumidores: python worker.py; SIGTERM/SIGINT drenan trabajos.
 
-MIGRAR_AL_INICIO=0 exige esquema preparado sin aplicar SQL. WORKER_GRACIA_S
-(default 570, máximo 590) acota el drenaje antes del límite de Compose (600 s).
+Corre sobre Django (`django.setup()` al arrancar): el SQL de la cola sale del pool de Django por el puente
+(`app.db.conexion`). Cada trabajo usa su propio préstamo y `close_old_connections()` antes y después, así
+ninguna conexión (del puente ni del ORM del hilo) pasa de un trabajo al siguiente. Los consumidores son
+hilos de un solo proceso: el worker nunca hace `fork` (el hilo de conexiones olvidadas del puente sigue vivo).
+
+MIGRAR_AL_INICIO=0 exige esquema sin migraciones pendientes (según Django) sin aplicar nada; con 1, el
+arranque ejecuta `adoptar_esquema`. WORKER_GRACIA_S (default 570, máximo 590) acota el drenaje antes del
+límite de Compose (600 s).
 """
 import logging
 import os
@@ -10,16 +16,18 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
+import django.db
 import psycopg
+from django.db import DEFAULT_DB_ALIAS, close_old_connections
 
 from app.agentes.facultades import cargar_perfiles
 from app.agentes.orquestador import procesar_uno
 from app.config import RAIZ, ajustes
 from app.db.conexion import asegurar_django, conectar
 from app.db.crudo import independiente
-from app.db.migrar import aplicar_migraciones, migraciones_preparadas
 from app.llm.cliente import ClienteVLLM
-from app.operacion import LatidoWorker, cargar_razonador, plazo_latido, ruta_latido, validar_configuracion
+from app.operacion import (LatidoWorker, cargar_razonador, migrar, plazo_latido, ruta_latido,
+                           sin_migraciones_pendientes, validar_configuracion)
 from app.razonador import RazonadorInvalido
 
 registro = logging.getLogger(__name__)
@@ -42,14 +50,28 @@ def registrar_llamada_aparte(datos):
         registrar_llamada(conn, datos)
 
 
-def preparar_esquema(config):
-    with conectar(config.database_url) as conn:
-        conn.autocommit = True
-        if os.environ.get('MIGRAR_AL_INICIO', '1') == '0':
-            if not migraciones_preparadas(conn):
-                raise RuntimeError('Esquema no preparado')
-        else:
-            aplicar_migraciones(conn)
+def preparar_esquema(config, *, database=DEFAULT_DB_ALIAS):
+    if os.environ.get('MIGRAR_AL_INICIO', '1') == '0':
+        if not sin_migraciones_pendientes(database):
+            raise RuntimeError('Esquema no preparado')
+    else:
+        migrar(database)
+
+
+def trabajar_uno(config, cliente, perfiles, worker_id, *, razonador=None) -> bool:
+    """Toma y procesa un trabajo con un préstamo propio del pool; False si la cola está vacía.
+
+    `close_old_connections()` antes y después: la conexión por hilo del ORM no pasa de un trabajo a otro
+    (con `CONN_MAX_AGE = 0` vuelve al pool) y el préstamo del puente se devuelve limpio al salir del `with`.
+    """
+    close_old_connections()
+    try:
+        with conectar(config.database_url) as conn:
+            conn.autocommit = True
+            return procesar_uno(conn, cliente, perfiles, worker_id, config.lease_s,
+                                razonador=razonador, config=config)
+    finally:
+        close_old_connections()
 
 
 class ClienteConLatido(ClienteVLLM):
@@ -97,7 +119,7 @@ def main():
         registro.error('configuración inválida: %s', error)  # Mensajes fijos, sin rutas ni valores.
         raise
     plazo_latido(config)  # Rechaza timeouts sin límite antes de lanzar consumidores.
-    asegurar_django()  # Las conexiones salen del pool de Django: falla aquí si sus settings no cargan.
+    asegurar_django()  # django.setup(): las conexiones salen de su pool; falla aquí si sus settings no cargan.
     gracia = float(os.environ.get('WORKER_GRACIA_S', '570'))
     if not 0 < gracia <= 590 or config.llm_max_concurrencia < 1:
         raise ValueError('Configuración de worker inválida')
@@ -130,17 +152,13 @@ def main():
         while not detener.is_set():
             latido.pulsar(numero)
             try:
-                with conectar(config.database_url) as conn:
-                    conn.autocommit = True
-                    while not detener.is_set():
-                        latido.pulsar(numero)
-                        trabajo = procesar_uno(conn, cliente, perfiles, worker_id, config.lease_s,
-                                               razonador=razonador, config=config)
-                        latido.pulsar(numero)
-                        if not trabajo:
-                            detener.wait(2)
-            except psycopg.Error:
+                trabajo = trabajar_uno(config, cliente, perfiles, worker_id, razonador=razonador)
+            except (psycopg.Error, django.db.Error):
                 registro.error('conexión de base de datos interrumpida (worker %s)', numero)
+                detener.wait(2)
+                continue
+            latido.pulsar(numero)
+            if not trabajo:
                 detener.wait(2)
 
     anteriores = {}

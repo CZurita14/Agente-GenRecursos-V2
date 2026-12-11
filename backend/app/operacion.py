@@ -3,6 +3,10 @@
 Salida JSON mínima y código 0/1. No consulta IA. El contenedor usa
 /tmp/worker-salud.json (WORKER_SALUD_ARCHIVO permite una ruta alternativa).
 WORKER_GRACIA_S limita el cierre a 570 s por defecto, siempre menos de 600 s.
+
+`migrar` ejecuta `manage.py adoptar_esquema` (base vacía → `migrate`; base con los 23 SQL → firma y
+`migrate nucleo 0001 --fake` + `migrate`). «Preparado» es «sin migraciones pendientes según el
+`MigrationExecutor` de Django»: la tabla `migracion` heredada no ve las migraciones 0002 en adelante.
 """
 import argparse
 import sys
@@ -14,12 +18,11 @@ import tempfile
 import threading
 import time
 
-import psycopg
-
 from app.agentes.facultades import cargar_perfiles
 from app.config import RAIZ, ajustes
-from app.db.conexion import conectar
-from app.db.migrar import aplicar_migraciones, migraciones_preparadas
+from app.db.conexion import asegurar_django
+
+ALIAS_DEFAULT = "default"
 
 
 def validar_configuracion(config):
@@ -55,18 +58,73 @@ def cargar_razonador(config):
     return Razonador.cargar(_ruta_razonador(config), exigir_aprobado=config.entorno == 'produccion')
 
 
-def preparado(config, *, conexion=None, perfiles=None) -> bool:
+def sin_migraciones_pendientes(database: str = ALIAS_DEFAULT) -> bool:
+    """True si el `MigrationExecutor` de Django no tiene nada que aplicar para llegar a las hojas del grafo.
+
+    Usa la conexión por hilo de `database` (el `MigrationRecorder` consulta `django_migrations` con el ORM,
+    que siempre va por el registro por hilo, aunque se le pase otra conexión). Con `statement_timeout` de 5 s,
+    que se restablece, y al terminar la devuelve al pool: ni la sonda de FastAPI (hilos del threadpool) ni el
+    worker retienen un cupo. Dentro de un `atomic()` ajeno no toca la sesión ni la cierra. Los errores se
+    propagan.
+    """
+    asegurar_django()
+    from django.db import connections
+    from django.db.migrations.executor import MigrationExecutor
+
+    conexion = connections[database]
+    propia = not conexion.in_atomic_block
+    try:
+        if propia:
+            with conexion.cursor() as cursor:
+                cursor.execute("set statement_timeout = '5s'")
+        try:
+            ejecutor = MigrationExecutor(conexion)
+            return not ejecutor.migration_plan(ejecutor.loader.graph.leaf_nodes())
+        finally:
+            if propia:
+                with conexion.cursor() as cursor:
+                    cursor.execute("reset statement_timeout")
+    finally:
+        if propia:
+            conexion.close()
+
+
+def migrar(database: str = ALIAS_DEFAULT) -> None:
+    """`manage.py adoptar_esquema`: crea, adopta o pone al día el esquema; falla nombrando la diferencia.
+
+    La salida de `migrate` no se imprime (la CLI responde solo su JSON). Al terminar se devuelve al pool la
+    conexión por hilo que usó el comando.
+    """
+    asegurar_django()
+    import io
+
+    from django.core.management import call_command
+    from django.db import connections
+
+    try:
+        call_command("adoptar_esquema", database=database, verbosity=0, stdout=io.StringIO(), stderr=io.StringIO())
+    finally:
+        connections[database].close()
+
+
+def preparado(config, *, conexion=None, perfiles=None, database: str = ALIAS_DEFAULT) -> bool:
+    """Perfiles cargados, base accesible y sin migraciones pendientes. Nunca lanza: cualquier fallo es False.
+
+    `conexion` (la fábrica de conexiones de la API) se prueba primero: si la base no responde por ella, la
+    API no está lista aunque Django sí llegue a la base.
+    """
     try:
         if perfiles is None:
             directorio = config.agentes_dir
             perfiles = cargar_perfiles(directorio if directorio.is_absolute() else RAIZ / directorio)
         if not perfiles or 'general' not in perfiles:
             return False
-        with (conexion or (lambda: psycopg.connect(config.database_url, connect_timeout=5,
-                                                 row_factory=psycopg.rows.dict_row)))() as conn:
-            conn.autocommit = True
-            conn.execute("set statement_timeout = '5s'")
-            return migraciones_preparadas(conn)
+        if conexion is not None:
+            with conexion() as conn:
+                conn.autocommit = True
+                conn.execute("set statement_timeout = '5s'")
+                conn.execute("select 1")
+        return sin_migraciones_pendientes(database)
     except Exception:
         return False
 
@@ -209,9 +267,14 @@ def main(argv=None) -> int:
         if comando in {'migrar', 'preparado'}:
             validar_configuracion(config)
         if comando == 'migrar':
-            with conectar(config.database_url) as conn:
-                conn.autocommit = True
-                aplicar_migraciones(conn)
+            from django.core.management.base import CommandError
+            try:
+                migrar()
+            except CommandError as error:
+                # Solo el diagnóstico de adoptar_esquema (tablas, columnas, SQL faltantes; nunca datos ni
+                # credenciales), por stderr: stdout sigue siendo solo el JSON.
+                print(str(error), file=sys.stderr)
+                raise
             ok = True
         elif comando == 'preparado':
             ok = preparado(config)
