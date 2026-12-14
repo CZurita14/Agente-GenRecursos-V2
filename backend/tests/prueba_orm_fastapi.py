@@ -35,16 +35,23 @@ def test_fastapi_recupera_la_conexion_del_orm_tras_un_corte(nueva_conexion, conn
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                      llm_model="m", api_origen=ORIGEN, auth_secreto="s" * 48)
     app = crear_app(config, auth=auth, conexion=nueva_conexion)
-    with TestClient(app, base_url=ORIGEN) as c:
-        c.portal.call(_un_hilo)
-        c.cookies.set("sesion", auth.sesion_directa(CORREO))
-        assert c.get(ruta).status_code == 200
-        assert _cortar(conn, tabla) >= 1
-        # La primera puede encontrarse la conexión muerta (en el hilo o, ya devuelta, en el pool): falla,
-        # queda marcada como rota y se descarta. Las siguientes deben responder.
-        estados = []
-        for _ in range(3):
-            estados.append(c.get(ruta).status_code)
-            if estados[-1] == 200:
-                break
-        assert estados[-1] == 200, estados
+    try:
+        with TestClient(app, base_url=ORIGEN) as c:
+            c.portal.call(_un_hilo)
+            c.cookies.set("sesion", auth.sesion_directa(CORREO))
+            assert c.get(ruta).status_code == 200
+            assert _cortar(conn, tabla) >= 1
+            # La primera puede encontrarse la conexión muerta (en el hilo o, ya devuelta, en el pool): falla,
+            # queda marcada como rota y se descarta. Las siguientes deben responder.
+            estados = []
+            for _ in range(3):
+                estados.append(c.get(ruta).status_code)
+                if estados[-1] == 200:
+                    break
+            assert estados[-1] == 200, estados
+    finally:
+        # El corte puede dejar otras conexiones muertas en reposo en el pool `default` (no comprueba al
+        # entregar; ver T13). Se descartan aquí para que no le toquen a la prueba siguiente.
+        from django.db import connections
+        connections["default"].close()
+        connections["default"].pool.check()
