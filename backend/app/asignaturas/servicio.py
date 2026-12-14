@@ -18,8 +18,8 @@ from app.silabo.menu import clases_cambiadas, construir_menu
 from app.silabo.modelo import SilaboUTI
 
 
-# TEMPORAL: la retira la 12c. La llaman con su `conn` del puente `chat/*`, `ServicioRecursos._acceso` (que usa
-# chat) y `ServicioMomentos.guardar_pesos`/`restaurar_pesos` (comparten transacción con `evaluacion.servicio`).
+# TEMPORAL: la retira la 12e. Solo la llama `chat/ejecutor.procesar_chat` con el `conn` del puente del worker,
+# en la misma transacción que `cola.trabajos.terminar`/`renovar_lease` (regla T12-4 b).
 def exigir_acceso(conn, aid, correo, *, editar=False):
     """Requiere transacción externa; retiene a la asignatura hasta terminar la operación.
 
@@ -79,7 +79,9 @@ def acceso_orm(aid, correo, *, editar=False, lock_timeout=True):
             fila, rol = exigir_acceso_orm(aid, correo, editar=editar)
         except OperationalError as error:
             # El ORM envuelve el error de psycopg. El `lock_timeout` del permiso se entrega como antes
-            # (`psycopg.errors.LockNotAvailable`), que FastAPI y las vistas responden con 503.
+            # (`psycopg.errors.LockNotAvailable`), que FastAPI y las vistas responden con 503. Solo el del permiso:
+            # es la excepción pública de `exigir_acceso` desde la Tarea 6, y todos los servicios (también el chat)
+            # pasan por aquí. Las demás consultas del ORM dan `django.db.OperationalError` (el mismo 503).
             if isinstance(error.__cause__, LockNotAvailable):
                 raise error.__cause__ from None
             raise

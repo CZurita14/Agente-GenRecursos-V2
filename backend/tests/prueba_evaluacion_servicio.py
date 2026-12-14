@@ -51,8 +51,8 @@ def test_sin_columnas_sin_rotulo_no_se_llama_a_la_ia(conn, datos):
             s["docente"]["asincronica"] = None
     silabo = SilaboUTI.model_validate(datos)
     aid = _asignatura(conn, silabo)
-    assert plan_actividades(conn, aid, silabo)[1] == "no_necesaria"
-    assert solicitar_clasificacion(conn, aid, "general", silabo) == "no_necesaria"
+    assert plan_actividades(aid, silabo)[1] == "no_necesaria"
+    assert solicitar_clasificacion(aid, "general", silabo) == "no_necesaria"
     assert conn.execute("select count(*) n from trabajo").fetchone()["n"] == 0
 
 
@@ -61,10 +61,10 @@ def test_flujo_completo_una_vez_por_version_del_silabo(conn, datos):
     aid = _asignatura(conn, silabo)
     pendientes = sin_rotulo(silabo, norma_de(silabo.proyecto_formativo.modalidad))
     assert {"M2-S1/docente", "M2-S1/autonomo"} <= set(pendientes)
-    assert plan_actividades(conn, aid, silabo)[1] == "pendiente"
+    assert plan_actividades(aid, silabo)[1] == "pendiente"
 
-    assert solicitar_clasificacion(conn, aid, "general", silabo) == "en_curso"
-    assert solicitar_clasificacion(conn, aid, "general", silabo) == "en_curso"  # No duplica el trabajo.
+    assert solicitar_clasificacion(aid, "general", silabo) == "en_curso"
+    assert solicitar_clasificacion(aid, "general", silabo) == "en_curso"  # No duplica el trabajo.
     assert conn.execute("select count(*) n from trabajo where tipo='clasificacion'").fetchone()["n"] == 1
 
     cliente = ClienteSimulado({"clasificador": _responder()})
@@ -72,35 +72,35 @@ def test_flujo_completo_una_vez_por_version_del_silabo(conn, datos):
     estado = conn.execute("select estado from trabajo").fetchone()["estado"]
     assert estado == "listo"
 
-    actividades, estado_ia = plan_actividades(conn, aid, silabo)
+    actividades, estado_ia = plan_actividades(aid, silabo)
     assert estado_ia == "lista"
     por_ia = [a for a in actividades if a.origen == "ia"]
     assert len(por_ia) == len(pendientes) and not any(a.origen == "sin_rotulo" for a in actividades)
     primera = next(a for a in por_ia if f"{a.sesion}/{a.columna}" == next(iter(pendientes)))
     assert (primera.tipo, primera.evaluable, primera.calificacion, primera.instrumento) == (
         "portafolio", True, "C1_autonoma", "lista_cotejo")
-    assert solicitar_clasificacion(conn, aid, "general", silabo) == "lista"  # Ya hecha: no se repite.
+    assert solicitar_clasificacion(aid, "general", silabo) == "lista"  # Ya hecha: no se repite.
 
 
 def test_un_silabo_nuevo_se_clasifica_de_nuevo(conn, datos):
     silabo = _con_sin_rotulo(datos)
     aid = _asignatura(conn, silabo)
-    solicitar_clasificacion(conn, aid, "general", silabo)
+    solicitar_clasificacion(aid, "general", silabo)
     procesar_uno(conn, ClienteSimulado({"clasificador": _responder()}), {}, "w1", 360)
     antes = huella(silabo)
     silabo = _con_sin_rotulo(datos, "Bitácora reflexiva corregida.")
     assert huella(silabo) != antes
-    assert plan_actividades(conn, aid, silabo)[1] == "pendiente"
+    assert plan_actividades(aid, silabo)[1] == "pendiente"
 
 
 def test_un_error_de_la_ia_queda_registrado_y_se_puede_reintentar(conn, datos):
     silabo = _con_sin_rotulo(datos)
     aid = _asignatura(conn, silabo)
-    solicitar_clasificacion(conn, aid, "general", silabo)
+    solicitar_clasificacion(aid, "general", silabo)
     procesar_uno(conn, ClienteSimulado({"clasificador": ["no es json"] * 3}), {}, "w1", 360)
     assert conn.execute("select estado from trabajo").fetchone()["estado"] == "error"
-    assert plan_actividades(conn, aid, silabo)[1] == "error"
-    assert solicitar_clasificacion(conn, aid, "general", silabo) == "en_curso"
+    assert plan_actividades(aid, silabo)[1] == "error"
+    assert solicitar_clasificacion(aid, "general", silabo) == "en_curso"
     assert conn.execute("select count(*) n from trabajo where estado='en_cola'").fetchone()["n"] == 1
 
 

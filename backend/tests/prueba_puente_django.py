@@ -217,7 +217,7 @@ def test_conexion_olvidada_vuelve_al_pool_fuera_del_hilo_del_recolector(bd_djang
     assert "sin close()" in caplog.text
 
 
-def test_acceso_previo_al_candado_no_espera_para_siempre(conn, nueva_conexion, silabo):
+def test_acceso_previo_al_candado_no_espera_para_siempre(conn, silabo):
     """La comprobación de permiso de «Preparar» tiene lock_timeout: no queda colgada tras un bloqueo de fila."""
     import threading
 
@@ -228,7 +228,7 @@ def test_acceso_previo_al_candado_no_espera_para_siempre(conn, nueva_conexion, s
     aid = conn.execute("insert into asignatura (dueno, codigo_pf, version_silabo, agente, silabo) values "
                        "('docente@uti.edu.ec', 'PF-BLOQUEO', 'v1', 'general', %s) returning id",
                        (Jsonb(silabo.model_dump(mode="json")),)).fetchone()["id"]
-    momentos = ServicioMomentos(recursos=None, conexion=nueva_conexion, candado=lambda: pytest.fail("no debe tomarlo"))
+    momentos = ServicioMomentos(recursos=None, candado=lambda: pytest.fail("no debe tomarlo"))
     resultado = []
 
     def preparar():
@@ -385,7 +385,7 @@ def test_lector_no_toma_el_candado_del_lote(conn, silabo):
                        (Jsonb(silabo.model_dump(mode="json")),)).fetchone()["id"]
     dar_acceso(conn, aid, "lector@uti.edu.ec", "lector")
     candados = []
-    momentos = ServicioMomentos(recursos=None, conexion=lambda: _Compartida(conn),
+    momentos = ServicioMomentos(recursos=None,
                                 candado=lambda: candados.append(1) or closing(_Compartida(conn)))
     with pytest.raises(ErrorDominio) as error:
         momentos.preparar_parcial(aid, "lector@uti.edu.ec", 1)
@@ -394,29 +394,30 @@ def test_lector_no_toma_el_candado_del_lote(conn, silabo):
     assert conn.execute("select count(*) n from pg_locks where locktype='advisory'").fetchone()["n"] == 0
 
 
-def test_plan_evaluacion_suelta_el_orm_antes_de_pedir_el_puente(conn, nueva_conexion, silabo):
-    """El permiso va por el ORM; los helpers, por el puente. Al pedir el puente el hilo ya no retiene `default`."""
+def test_plan_evaluacion_no_pide_el_puente(conn, datos, monkeypatch):
+    """Tras la 12c, el plan (permiso, clasificación encolada y pesos) va entero por la conexión del ORM del hilo:
+    nunca pide una segunda conexión de `default` al puente, así que un hilo ocupa un solo cupo (Tarea 6)."""
     from django.db import connection
     from psycopg.types.json import Jsonb
 
     from app.momentos.servicio import ServicioMomentos
+    from app.silabo.modelo import SilaboUTI
 
+    sesion = datos["momentos"][0]["sesiones"][0]  # Una columna sin rótulo: el plan encola la clasificación.
+    sesion["docente"]["texto"] = "Mesa redonda con invitados del sector productivo."
+    silabo = SilaboUTI.model_validate(datos)
     aid = conn.execute("insert into asignatura (dueno, codigo_pf, version_silabo, agente, silabo) values "
                        "('docente@uti.edu.ec', 'PF-PLAN', 'v1', 'general', %s) returning id",
                        (Jsonb(silabo.model_dump(mode="json")),)).fetchone()["id"]
-    retenida = []
-
-    def puente():
-        retenida.append(connection.connection is not None)  # ¿Sigue abierta la conexión del ORM del hilo?
-        return nueva_conexion()
-
-    momentos = ServicioMomentos(recursos=None, conexion=puente)
+    monkeypatch.setattr("app.db.conexion.conectar", lambda *a, **k: pytest.fail("no debe pedir el puente"))
     try:
-        plan = momentos.plan_evaluacion(aid, "docente@uti.edu.ec")
+        plan = ServicioMomentos(recursos=None).plan_evaluacion(aid, "docente@uti.edu.ec")
     finally:
         connection.close()
     assert plan["rol"] == "dueno"
-    assert retenida == [False]
+    assert plan["clasificacion_ia"] == "en_curso"
+    assert conn.execute("select count(*) n from trabajo where asignatura_id=%s and tipo='clasificacion'",
+                        (aid,)).fetchone()["n"] == 1
 
 
 def test_soltar_orm_dentro_de_un_atomic_falla(bd_django):

@@ -75,15 +75,15 @@ def test_la_prosa_de_posgrado_la_clasifica_la_ia_y_se_completa_lo_que_falte(conn
                                            for i in _ids(mensajes)]})
 
     def clasificar():
-        assert solicitar_clasificacion(conn, aid, "general", maestria) == "en_curso"
+        assert solicitar_clasificacion(aid, "general", maestria) == "en_curso"
         assert procesar_uno(conn, ClienteSimulado({"clasificador": responder}), {}, "w1", 360) is True
-        assert solicitar_clasificacion(conn, aid, "general", maestria) == "lista"
+        assert solicitar_clasificacion(aid, "general", maestria) == "lista"
 
     clasificar()
     assert "programa de POSGRADO" in pedidos[0]
-    actividades, estado = plan_actividades(conn, aid, maestria)
+    actividades, estado = plan_actividades(aid, maestria)
     assert estado == "lista" and any(a.tipo == "proyecto_final" and a.sesion == sid for a in actividades)
     # Una lectura guardada con reglas anteriores, a la que le faltan columnas, se vuelve a pedir.
     conn.execute("update clasificacion_silabo set tipos = tipos - %s", (f"{sid}/autonomo",))
-    assert plan_actividades(conn, aid, maestria)[1] == "pendiente"
+    assert plan_actividades(aid, maestria)[1] == "pendiente"
     clasificar()

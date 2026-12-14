@@ -3,13 +3,18 @@
 `plan_actividades` une lo que leen las reglas con lo que la IA clasificó para las columnas sin rótulo.
 `solicitar_clasificacion` encola, como máximo una vez por huella del sílabo, el trabajo que hace el worker
 (`procesar_clasificacion`). Si no hay columnas sin rótulo, no se llama a la IA.
+
+Las consultas van por el ORM de Django (conexión por hilo): fuera de un `atomic()` en autocommit, como antes
+sobre el puente; `solicitar_clasificacion` abre su propia transacción (o un savepoint dentro de la de quien
+llama). `procesar_clasificacion` sigue sobre el `conn` del puente del worker hasta la 12e.
 """
 import hashlib
 import logging
 
+from django.db import transaction
 from psycopg.types.json import Jsonb
 
-from app.cola.trabajos import Ambito, encolar, renovar_lease, terminar
+from app.cola.trabajos import Ambito, renovar_lease, terminar
 from app.evaluacion.clasificador import Actividad, actividad_de, clasificar, sin_duplicados, textos_de
 from app.evaluacion.ia import clasificar_con_ia
 from app.evaluacion.norma import Norma, norma_de
@@ -38,14 +43,22 @@ def _lectura_incompleta(silabo: SilaboUTI, por_clasificar: dict[str, str], tipos
             and bool(por_clasificar.keys() - tipos.keys()))
 
 
-def plan_actividades(conn, asignatura_id, silabo: SilaboUTI) -> tuple[list[Actividad], str]:
+def _clasificacion(asignatura_id, h: str, *, bloquear: bool = False) -> dict | None:
+    """select estado, tipos from clasificacion_silabo where asignatura_id=%s and huella=%s [for update]."""
+    from app.nucleo.models import ClasificacionSilabo
+    qs = ClasificacionSilabo.objects.filter(asignatura_id=asignatura_id, huella=h)
+    if bloquear:
+        qs = qs.select_for_update()
+    return next(iter(qs.values("estado", "tipos")), None)
+
+
+def plan_actividades(asignatura_id, silabo: SilaboUTI) -> tuple[list[Actividad], str]:
     """Actividades del sílabo y el estado de la IA: no_necesaria | pendiente | en_curso | lista | error."""
     norma = norma_de(silabo.proyecto_formativo.modalidad)
     actividades = clasificar(silabo, norma)
     if not any(a.origen == "sin_rotulo" for a in actividades):
         return actividades, "no_necesaria"
-    fila = conn.execute("select estado, tipos from clasificacion_silabo where asignatura_id=%s and huella=%s",
-                        (asignatura_id, huella(silabo))).fetchone()
+    fila = _clasificacion(asignatura_id, huella(silabo))
     if fila is None:
         return actividades, "pendiente"
     if fila["estado"] != "lista":
@@ -64,28 +77,34 @@ def plan_actividades(conn, asignatura_id, silabo: SilaboUTI) -> tuple[list[Activ
     return sin_duplicados(resultado), "lista"
 
 
-def solicitar_clasificacion(conn, asignatura_id, agente: str, silabo: SilaboUTI) -> str:
+def solicitar_clasificacion(asignatura_id, agente: str, silabo: SilaboUTI) -> str:
     """Encola la clasificación con IA si hace falta y no está hecha ni en curso; devuelve el estado."""
+    from app.nucleo.models import ClasificacionSilabo
+    from app.recursos.servicio import _encolar
     faltan = sin_rotulo(silabo, norma_de(silabo.proyecto_formativo.modalidad))
     if not faltan:
         return "no_necesaria"
     h = huella(silabo)
-    with conn.transaction():
-        fila = conn.execute("select estado, tipos from clasificacion_silabo where asignatura_id=%s and huella=%s for update",
-                            (asignatura_id, h)).fetchone()
+    with transaction.atomic():  # Antes `conn.transaction()`: el FOR UPDATE, el encolado y el upsert juntos.
+        fila = _clasificacion(asignatura_id, h, bloquear=True)
         if fila is not None and (fila["estado"] == "en_curso" or (
                 fila["estado"] == "lista" and not _lectura_incompleta(silabo, faltan, fila["tipos"]))):
             return fila["estado"]
-        trabajo_id = encolar(conn, asignatura_id=asignatura_id, agente=agente, ambito=Ambito("asignatura", "asignatura"),
-                             herramienta=HERRAMIENTA, parametros={"silabo": silabo.model_dump(mode="json"), "huella": h},
-                             tipo="clasificacion")
-        conn.execute(
-            "insert into clasificacion_silabo (asignatura_id, huella, estado, trabajo_id) values (%s,%s,'en_curso',%s) "
-            "on conflict (asignatura_id, huella) do update set estado='en_curso', trabajo_id=excluded.trabajo_id, "
-            "actualizado=now()", (asignatura_id, h, trabajo_id))
+        trabajo_id = _encolar(asignatura_id=asignatura_id, agente=agente, ambito=Ambito("asignatura", "asignatura"),
+                              herramienta=HERRAMIENTA, parametros={"silabo": silabo.model_dump(mode="json"), "huella": h},
+                              tipo="clasificacion")
+        # insert … values (…,'en_curso',…) on conflict (asignatura_id, huella) do update set estado='en_curso',
+        # trabajo_id=excluded.trabajo_id, actualizado=now(). `actualizado` no se envía: toma su DEFAULT now(), así que
+        # excluded.actualizado es el mismo now() de la transacción. `creado` no se toca, como antes.
+        ClasificacionSilabo.objects.bulk_create(
+            [ClasificacionSilabo(asignatura_id=asignatura_id, huella=h, estado="en_curso", trabajo_id=trabajo_id)],
+            update_conflicts=True, unique_fields=["asignatura_id", "huella"],
+            update_fields=["estado", "trabajo_id", "actualizado"])
     return "en_curso"
 
 
+# TEMPORAL: la retira la 12e. Sigue sobre el `conn` del puente del worker: la llama `orquestador.procesar_uno`, y
+# `renovar_lease` y `terminar` (cola) van en sus transacciones (regla T12-4 b).
 def procesar_clasificacion(conn, trabajo, cliente, worker_id: str, lease_s: int) -> None:
     """Trabajo del worker: la IA clasifica las columnas sin rótulo y se guarda su tipo."""
     cerco = dict(worker_id=worker_id, lease_version=trabajo.lease_version)
@@ -114,21 +133,31 @@ def procesar_clasificacion(conn, trabajo, cliente, worker_id: str, lease_s: int)
 
 # --- Pesos confirmados por el docente (V4-4) ----------------------------------------------------
 
-def pesos_confirmados(conn, asignatura_id, h: str) -> tuple[dict | None, bool]:
+def pesos_confirmados(asignatura_id, h: str) -> tuple[dict | None, bool]:
     """(fila de esta versión del sílabo o None, hay pesos confirmados de otra versión)."""
-    fila = conn.execute("select pesos, confirmado_por, confirmado_en from pesos_docente "
-                        "where asignatura_id=%s and huella=%s", (asignatura_id, h)).fetchone()
-    otra = conn.execute("select 1 from pesos_docente where asignatura_id=%s and huella<>%s limit 1",
-                        (asignatura_id, h)).fetchone()
-    return fila, fila is None and otra is not None
+    from app.nucleo.models import PesosDocente
+    # select pesos, confirmado_por, confirmado_en from pesos_docente where asignatura_id=%s and huella=%s
+    fila = next(iter(PesosDocente.objects.filter(asignatura_id=asignatura_id, huella=h)
+                     .values("pesos", "confirmado_por", "confirmado_en")), None)
+    # select 1 from pesos_docente where asignatura_id=%s and huella<>%s limit 1 (`huella` es NOT NULL: el NOT
+    # del ORM equivale a `<>`).
+    otra = PesosDocente.objects.filter(asignatura_id=asignatura_id).exclude(huella=h).exists()
+    return fila, fila is None and otra
 
 
-def guardar_pesos(conn, asignatura_id, h: str, pesos: dict[str, float], correo: str) -> None:
-    conn.execute("insert into pesos_docente (asignatura_id, huella, pesos, confirmado_por) values (%s,%s,%s,%s) "
-                 "on conflict (asignatura_id, huella) do update set pesos=excluded.pesos, "
-                 "confirmado_por=excluded.confirmado_por, confirmado_en=now()",
-                 (asignatura_id, h, Jsonb(pesos), correo))
+def guardar_pesos(asignatura_id, h: str, pesos: dict[str, float], correo: str) -> None:
+    from app.nucleo.models import PesosDocente
+    # insert … on conflict (asignatura_id, huella) do update set pesos=excluded.pesos,
+    # confirmado_por=excluded.confirmado_por, confirmado_en=now(). `confirmado_en` no se envía: toma su DEFAULT
+    # now(), así que excluded.confirmado_en es el mismo now() de la transacción.
+    PesosDocente.objects.bulk_create(
+        [PesosDocente(asignatura_id=asignatura_id, huella=h, pesos=pesos, confirmado_por=correo)],
+        update_conflicts=True, unique_fields=["asignatura_id", "huella"],
+        update_fields=["pesos", "confirmado_por", "confirmado_en"])
 
 
-def borrar_pesos(conn, asignatura_id, h: str) -> None:
-    conn.execute("delete from pesos_docente where asignatura_id=%s and huella=%s", (asignatura_id, h))
+def borrar_pesos(asignatura_id, h: str) -> None:
+    from app.nucleo.models import PesosDocente
+    # delete from pesos_docente where asignatura_id=%s and huella=%s (sin relaciones inversas ni señales: un
+    # solo DELETE).
+    PesosDocente.objects.filter(asignatura_id=asignatura_id, huella=h).delete()

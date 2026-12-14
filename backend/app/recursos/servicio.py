@@ -2,11 +2,10 @@
 
 Los servicios van por el ORM de Django: cada operación es un `transaction.atomic()` (`acceso_orm`) con el
 FOR SHARE de la asignatura, la relectura del permiso y la operación en la misma transacción. Las versiones
-SQL que siguen aquí (`_recurso`, `_generar_sin_ia`, `ServicioRecursos._acceso`) las usa `chat/*` con el
-`conn` del puente hasta la 12c.
+SQL que siguen aquí (`_recurso`, `ServicioRecursos._generar_sin_ia`) las usa el ejecutor del chat
+(`chat/ejecutor.procesar_chat`) con el `conn` del puente del worker hasta la 12e.
 """
 import re
-from contextlib import closing, contextmanager
 
 from django.db import transaction
 from django.db.models import (BooleanField, Case, ExpressionWrapper, F, FilteredRelation, IntegerField, OuterRef,
@@ -20,7 +19,7 @@ from app.agentes.planificador import PERFILES, perfil_por_nivel
 from app.agentes.workers import WORKERS
 from app.agentes.verificador import revision_claves
 from app.agentes.workers.definiciones import DEFINICIONES, DEL_PLAN
-from app.asignaturas.servicio import acceso_orm, exigir_acceso
+from app.asignaturas.servicio import acceso_orm
 from app.nucleo.expresiones import RelojActual
 from app.silabo.contexto import contexto_ambito
 from app.herramientas.sin_ia import HERRAMIENTAS_SIN_IA, generar_sin_ia
@@ -54,7 +53,7 @@ def _recurso_orm(aid, rid, *, editar=False):
     return fila
 
 
-# TEMPORAL: la retira la 12c (`chat/*` la llama con el `conn` del puente).
+# TEMPORAL: la retira la 12e (`chat/ejecutor.procesar_chat` la llama con el `conn` del puente del worker).
 def _recurso(conn, aid, rid, *, editar=False):
     fila = conn.execute("select r.*,t.parametros snapshot,(select e.revision_ia from recurso_edicion e where "
                         "e.recurso_id=r.id and e.revision=r.revision) revision_ia from recurso r join trabajo t "
@@ -200,6 +199,19 @@ def _crear_trabajos(solicitud: SolicitudGeneracion) -> list:
                 for h in solicitud.herramientas]
 
 
+# TEMPORAL: la retira la 12e. Copia sobre el ORM de `cola.trabajos.encolar(conn)`, que corre sobre el puente y no
+# puede entrar en el `atomic()` de quien encola (`ServicioChat.enviar`, `evaluacion.solicitar_clasificacion`).
+# Un cambio en las columnas de aquella se repite aquí.
+def _encolar(*, asignatura_id, agente: str, ambito, herramienta: str, parametros: dict, tipo: str = "generacion"):
+    from app.nucleo.models import Trabajo
+    with transaction.atomic():  # `conn.transaction()` de `encolar`: un savepoint dentro de la transacción de quien llama.
+        # insert into trabajo (asignatura_id,agente,ambito_tipo,ambito_id,herramienta,parametros,tipo) values (…)
+        # returning id: las demás columnas toman su DEFAULT y el id vuelve por RETURNING.
+        return Trabajo.objects.create(asignatura_id=asignatura_id, agente=agente, ambito_tipo=ambito.tipo,
+                                      ambito_id=ambito.id, herramienta=herramienta, parametros=parametros,
+                                      tipo=tipo).pk
+
+
 def _sin_ia(asignatura, ambito, herramientas):
     """Validación y contenidos de las herramientas sin IA (común a las versiones SQL y ORM)."""
     if len(set(herramientas)) != len(herramientas) or any(
@@ -234,22 +246,8 @@ def _generar_sin_ia_orm(aid, asignatura, ambito, herramientas):
 
 
 class ServicioRecursos:
-    # TEMPORAL: `conexion` (fábrica del puente) la retira la 12c; solo la usa `_acceso`, que llama `chat/*`.
-    def __init__(self, perfiles, *, conexion=None):
+    def __init__(self, perfiles):
         self.perfiles = perfiles
-        if conexion is None:
-            from app.db.conexion import conectar as conexion
-        self.conexion = conexion
-
-    # TEMPORAL: la retira la 12c (`chat/servicio.py` la usa y trabaja con el `conn` del puente que entrega).
-    @contextmanager
-    def _acceso(self, aid, correo, *, editar=False):
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            with conn.transaction():
-                conn.execute("set local lock_timeout to '2s'")
-                asignatura, _ = exigir_acceso(conn, aid, correo, editar=editar)
-                yield conn, asignatura
 
     def catalogo(self, aid, correo, ambito, ambito_id=None):
         with acceso_orm(aid, correo) as (a, _):
@@ -303,7 +301,7 @@ class ServicioRecursos:
                                  if h in activos else {"id": str(creados[h]), "herramienta": h, "estado": "en_cola"}
                                  for h in herramientas]}
 
-    # TEMPORAL: la retira la 12c (`chat/ejecutor.py` la llama con el `conn` del puente).
+    # TEMPORAL: la retira la 12e (`chat/ejecutor.procesar_chat` la llama con el `conn` del puente del worker).
     @staticmethod
     def _generar_sin_ia(conn, aid, asignatura, ambito, herramientas):
         """Al instante y en la transacción del pedido: trabajo ya `listo` + recurso, sin cola ni modelo."""

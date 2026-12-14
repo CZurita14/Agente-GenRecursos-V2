@@ -6,7 +6,7 @@
   historia y lo generado antes queda «por regenerar».
 - `descarga`: ZIP «<docente>_<materia>» con lo validado, ordenado por momento.
 """
-from contextlib import ExitStack, closing
+from contextlib import ExitStack
 import io
 import re
 import unicodedata
@@ -18,7 +18,7 @@ from psycopg_pool import PoolTimeout
 from app.errores import ErrorDominio
 
 from app.agentes.verificador import PALABRAS_POR_PAGINA, palabras_guia
-from app.asignaturas.servicio import acceso_orm, exigir_acceso
+from app.asignaturas.servicio import acceso_orm
 from app.exportar.html import CON_RESPUESTAS, NOMBRES
 from app.momentos.contexto import ContextoInvalido, validar_contexto
 from app.momentos.trazabilidad import fase, numero_momento
@@ -83,16 +83,13 @@ def _soltar_orm() -> None:
 
 
 class ServicioMomentos:
-    # TEMPORAL: `conexion` (fábrica del puente) la retira la 12c. La usan los helpers de `evaluacion.servicio`
-    # (`plan_evaluacion`, `guardar_pesos`, `restaurar_pesos`) y el candado por omisión.
-    def __init__(self, recursos, *, conexion=None, candado=None):
-        if conexion is None:
-            from app.db.conexion import conectar as conexion
-        self.conexion, self.recursos = conexion, recursos
-        # Conexión del candado de sesión del lote. En producción, `crudo.candado` (alias `candados`): quien
-        # retiene el candado no ocupa cupos del pool que el propio lote necesita, así N «Preparar» a la vez no
-        # se bloquean entre sí. Sin ella (pruebas con una fábrica inyectada), un préstamo aparte de la fábrica.
-        self.candado = candado or (lambda: closing(self.conexion()))
+    def __init__(self, recursos, *, candado=None):
+        if candado is None:
+            from app.db.crudo import candado
+        self.recursos = recursos
+        # Conexión del candado de sesión del lote: `crudo.candado` (alias `candados`). Quien retiene el candado no
+        # ocupa cupos del pool que el propio lote necesita, así N «Preparar» a la vez no se bloquean entre sí.
+        self.candado = candado
 
     def momentos(self, aid, correo):
         with acceso_orm(aid, correo) as (a, rol):
@@ -170,18 +167,15 @@ class ServicioMomentos:
         from app.recursos.servicio import _restriccion
 
         # Antes, `exigir_acceso` en autocommit: su FOR SHARE se soltaba al terminar la sentencia. Aquí va en un
-        # `atomic()` corto (sin lock_timeout, como antes) y los helpers de la 12c siguen después por el puente.
+        # `atomic()` corto (sin lock_timeout, como antes) y los helpers siguen después en autocommit, cada uno con
+        # su sentencia (o su transacción, `solicitar_clasificacion`), sobre la misma conexión del ORM del hilo.
         with acceso_orm(aid, correo, lock_timeout=False) as (a, rol):
             pass
-        _soltar_orm()  # Un solo cupo de `default` a la vez, como antes: el puente pide el suyo enseguida.
-        # TEMPORAL: la retira la 12c (los helpers de `evaluacion.servicio` reciben el `conn` del puente).
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            silabo = SilaboUTI.model_validate(a["silabo"])
-            actividades, estado_ia = plan_actividades(conn, aid, silabo)
-            if estado_ia in ("pendiente", "error") and rol != "lector":
-                estado_ia = solicitar_clasificacion(conn, aid, a["agente"], silabo)
-            confirmados, desactualizados = pesos_confirmados(conn, aid, huella(silabo))
+        silabo = SilaboUTI.model_validate(a["silabo"])
+        actividades, estado_ia = plan_actividades(aid, silabo)
+        if estado_ia in ("pendiente", "error") and rol != "lector":
+            estado_ia = solicitar_clasificacion(aid, a["agente"], silabo)
+        confirmados, desactualizados = pesos_confirmados(aid, huella(silabo))
         norma = norma_de(silabo.proyecto_formativo.modalidad)
         bloques = bloques_de(silabo, norma, [x.sesion for x in actividades if x.tipo == "prueba_sumativa"])
         textos = textos_de(silabo)
@@ -335,32 +329,28 @@ class ServicioMomentos:
         from app.evaluacion.pesos import validar_ajustes
         from app.evaluacion.servicio import guardar_pesos, huella, plan_actividades
 
-        # TEMPORAL: la retira la 12c. Sigue entero en el puente: el permiso y los helpers de `evaluacion.servicio`
-        # van en una sola transacción (regla T12-4 b).
-        with closing(self.conexion()) as conn:
-            with conn.transaction():
-                a, _ = exigir_acceso(conn, aid, correo, editar=True)
-                silabo = SilaboUTI.model_validate(a["silabo"])
-                actividades, estado_ia = plan_actividades(conn, aid, silabo)
-                if estado_ia in ("pendiente", "en_curso"):
-                    raise ErrorDominio(409, "Espera a que termine la clasificación con IA antes de confirmar los pesos.")
-                norma = norma_de(silabo.proyecto_formativo.modalidad)
-                bloques = bloques_de(silabo, norma, [x.sesion for x in actividades if x.tipo == "prueba_sumativa"])
-                pesos = {k: round(float(v), 2) for k, v in pesos.items()}
-                if errores := validar_ajustes(actividades, norma, bloques, pesos):
-                    raise ErrorDominio(422, " ".join(errores))
-                guardar_pesos(conn, aid, huella(silabo), pesos, correo)
+        # Antes `conn.transaction()` + `exigir_acceso` (sin lock_timeout): el permiso, la lectura de la clasificación
+        # y el upsert de los pesos van en un solo `atomic()`.
+        with acceso_orm(aid, correo, editar=True, lock_timeout=False) as (a, _):
+            silabo = SilaboUTI.model_validate(a["silabo"])
+            actividades, estado_ia = plan_actividades(aid, silabo)
+            if estado_ia in ("pendiente", "en_curso"):
+                raise ErrorDominio(409, "Espera a que termine la clasificación con IA antes de confirmar los pesos.")
+            norma = norma_de(silabo.proyecto_formativo.modalidad)
+            bloques = bloques_de(silabo, norma, [x.sesion for x in actividades if x.tipo == "prueba_sumativa"])
+            pesos = {k: round(float(v), 2) for k, v in pesos.items()}
+            if errores := validar_ajustes(actividades, norma, bloques, pesos):
+                raise ErrorDominio(422, " ".join(errores))
+            guardar_pesos(aid, huella(silabo), pesos, correo)
         return self.plan_evaluacion(aid, correo)
 
     def restaurar_pesos(self, aid, correo):
         """Vuelve a los pesos sugeridos para la versión actual del sílabo."""
         from app.evaluacion.servicio import borrar_pesos, huella
 
-        # TEMPORAL: la retira la 12c. Sigue en el puente: el permiso y `borrar_pesos` van en una transacción.
-        with closing(self.conexion()) as conn:
-            with conn.transaction():
-                a, _ = exigir_acceso(conn, aid, correo, editar=True)
-                borrar_pesos(conn, aid, huella(SilaboUTI.model_validate(a["silabo"])))
+        # Antes `conn.transaction()` + `exigir_acceso` (sin lock_timeout): el permiso y el borrado, en un `atomic()`.
+        with acceso_orm(aid, correo, editar=True, lock_timeout=False) as (a, _):
+            borrar_pesos(aid, huella(SilaboUTI.model_validate(a["silabo"])))
         return self.plan_evaluacion(aid, correo)
 
     def guardar_contexto(self, aid, correo, numero, revision, texto):

@@ -2,7 +2,7 @@
 
 - `_crear_trabajos` (copia de `orquestador.crear_trabajos` + `cola.encolar`, TEMPORAL 12e);
 - `material_momento_orm` frente a `material_momento(conn)`;
-- `_generar_sin_ia_orm` frente a `ServicioRecursos._generar_sin_ia(conn)` (TEMPORAL 12c);
+- `_generar_sin_ia_orm` frente a `ServicioRecursos._generar_sin_ia(conn)` (TEMPORAL 12e);
 - `_recurso_orm` y `como_fila` frente a `_recurso(conn)` y `select *`;
 - `trabajos` y `listar` frente al SQL literal que reemplazan.
 """

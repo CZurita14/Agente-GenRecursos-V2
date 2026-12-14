@@ -1,4 +1,10 @@
-"""Despacho de pedidos privados con fencing y publicación atómica de ajustes."""
+"""Despacho de pedidos privados con fencing y publicación atómica de ajustes.
+
+TEMPORAL: la retira la 12e. Sigue entero sobre el `conn` del puente del worker (regla T12-4 b): lo llama
+`orquestador.procesar_uno` con su `conn`, y cada transacción mezcla el permiso y el recurso (`exigir_acceso`,
+`_recurso`, `ServicioRecursos._generar_sin_ia`) con la cola (`renovar_lease`, `registrar_avance`, `terminar`) y
+con `orquestador.crear_trabajos`. Pasarlo al ORM antes partiría esas transacciones o adelantaría la 12e.
+"""
 from app.errores import ErrorDominio
 from psycopg.types.json import Jsonb
 
