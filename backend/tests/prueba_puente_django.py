@@ -1,6 +1,6 @@
 """Puente de conexión (Tarea 6): el SQL de siempre sobre las conexiones que administra Django."""
 import uuid
-from contextlib import closing, contextmanager
+from contextlib import closing
 
 import psycopg
 import pytest
@@ -248,10 +248,23 @@ def test_acceso_previo_al_candado_no_espera_para_siempre(conn, nueva_conexion, s
     assert len(resultado) == 1 and isinstance(resultado[0], psycopg.errors.LockNotAvailable)
 
 
-@contextmanager
 def _sin_permiso(*_, **__):
-    """Sustituto de `acceso_orm` (T12b; antes se sustituía `exigir_acceso`): el permiso siempre alcanza."""
-    yield {}, "editor"
+    """Sustituto de `exigir_acceso_orm`: el permiso siempre alcanza, pero ocupa la conexión del ORM.
+
+    Corre dentro del `acceso_orm` real (su `atomic()` y su `lock_timeout`) y hace una consulta, así que el hilo
+    toma un cupo de `default` como el permiso de verdad. Si `preparar_parcial` o `plan_evaluacion` no lo
+    devolvieran (`_soltar_orm`) antes del candado o del puente, cada hilo retendría dos cupos.
+    """
+    from django.db import connection
+
+    from app.nucleo.models import Asignatura
+
+    with connection.cursor() as cur:
+        cur.execute("select 1")
+    return Asignatura(), "editor"
+
+
+_PERMISO = "app.asignaturas.servicio.exigir_acceso_orm"
 
 
 def test_bitacora_sigue_con_dos_lotes_en_curso(bd_django, monkeypatch):
@@ -283,7 +296,7 @@ def test_bitacora_sigue_con_dos_lotes_en_curso(bd_django, monkeypatch):
         except Exception as error:  # pragma: no cover - solo para reportar
             errores.append(error)
 
-    monkeypatch.setattr("app.momentos.servicio.acceso_orm", _sin_permiso)
+    monkeypatch.setattr(_PERMISO, _sin_permiso)
     with TestClient(app):  # La vida de la app crea los servicios.
         monkeypatch.setattr(app.state.momentos, "lote_parcial", lote_retenido)
         hilos = [threading.Thread(target=preparar, args=(str(uuid.uuid4()),)) for _ in range(2)]
@@ -346,7 +359,7 @@ def test_muchos_preparar_a_la_vez_no_se_bloquean(bd_django, monkeypatch):
         except ErrorDominio as error:
             return error.codigo
 
-    monkeypatch.setattr("app.momentos.servicio.acceso_orm", _sin_permiso)
+    monkeypatch.setattr(_PERMISO, _sin_permiso)
     with TestClient(app):
         monkeypatch.setattr(app.state.momentos, "lote_parcial", lote_que_usa_la_base)
         inicio = time.monotonic()
@@ -379,3 +392,47 @@ def test_lector_no_toma_el_candado_del_lote(conn, silabo):
     assert error.value.codigo == 403
     assert candados == []
     assert conn.execute("select count(*) n from pg_locks where locktype='advisory'").fetchone()["n"] == 0
+
+
+def test_plan_evaluacion_suelta_el_orm_antes_de_pedir_el_puente(conn, nueva_conexion, silabo):
+    """El permiso va por el ORM; los helpers, por el puente. Al pedir el puente el hilo ya no retiene `default`."""
+    from django.db import connection
+    from psycopg.types.json import Jsonb
+
+    from app.momentos.servicio import ServicioMomentos
+
+    aid = conn.execute("insert into asignatura (dueno, codigo_pf, version_silabo, agente, silabo) values "
+                       "('docente@uti.edu.ec', 'PF-PLAN', 'v1', 'general', %s) returning id",
+                       (Jsonb(silabo.model_dump(mode="json")),)).fetchone()["id"]
+    retenida = []
+
+    def puente():
+        retenida.append(connection.connection is not None)  # ¿Sigue abierta la conexión del ORM del hilo?
+        return nueva_conexion()
+
+    momentos = ServicioMomentos(recursos=None, conexion=puente)
+    try:
+        plan = momentos.plan_evaluacion(aid, "docente@uti.edu.ec")
+    finally:
+        connection.close()
+    assert plan["rol"] == "dueno"
+    assert retenida == [False]
+
+
+def test_soltar_orm_dentro_de_un_atomic_falla(bd_django):
+    """Dentro de un `atomic()` no puede devolver la conexión: lo dice en vez de retenerla en silencio."""
+    from django.db import connection, transaction
+
+    from app.momentos.servicio import _soltar_orm
+
+    try:
+        with transaction.atomic():
+            with connection.cursor() as cur:
+                cur.execute("select 1")
+            with pytest.raises(RuntimeError, match="atomic"):
+                _soltar_orm()
+            assert connection.connection is not None
+        _soltar_orm()
+        assert connection.connection is None
+    finally:
+        connection.close()

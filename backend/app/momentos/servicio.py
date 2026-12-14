@@ -66,16 +66,20 @@ _ACTIVOS = ("en_cola", "en_espera", "generando", "verificando", "revisando")
 
 
 def _soltar_orm() -> None:
-    """Devuelve al pool la conexión del ORM de este hilo si no hay un `atomic()` abierto.
+    """Devuelve al pool la conexión del ORM de este hilo. Solo fuera de un `atomic()`.
 
     Antes, cada paso cerraba su préstamo del puente antes del siguiente. La conexión del ORM, en cambio, queda
     con el hilo hasta el fin de la solicitud: si después se pide otra de `default` (el puente, o el lote con su
     candado tomado), un hilo ocuparía dos cupos y N «Preparar» a la vez podrían agotar el pool (Tarea 6). Con
     `CONN_MAX_AGE = 0`, `close()` la devuelve al pool; el ORM abre otra al volver a usarse.
+
+    Dentro de un `atomic()` no se puede soltar (cerrarla descartaría lo escrito) y retenerla en silencio
+    devolvería el agotamiento del pool: se rechaza.
     """
     from django.db import connection
-    if not connection.in_atomic_block:
-        connection.close()
+    if connection.in_atomic_block:
+        raise RuntimeError("_soltar_orm dentro de atomic(): la conexión del ORM no se puede devolver al pool")
+    connection.close()
 
 
 class ServicioMomentos:

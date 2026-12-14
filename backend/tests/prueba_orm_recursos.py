@@ -153,12 +153,23 @@ def test_trabajos_y_listar_igual_al_sql(conn, silabo, perfiles):
             ("glosario", "listo", "generacion", "2026-01-03"), ("x", "en_cola", "chat", "2026-01-04")):
         conn.execute("insert into trabajo (asignatura_id,agente,ambito_tipo,ambito_id,herramienta,estado,tipo,creado) "
                      "values (%s,'general','clase','M2-S1',%s,%s,%s,%s)", (aid, herramienta, estado, tipo, creado))
+    # Segunda condición del ON (`r.asignatura_id = t.asignatura_id`): un recurso que apunta a un trabajo de `aid`
+    # pero es de otra asignatura no se une. `recurso` solo tiene FK a `trabajo(id)`, no compuesta.
+    otra = _asignatura(conn, silabo, perfiles, "otro@uti.edu.ec")
+    ajeno = conn.execute("insert into trabajo (asignatura_id,agente,ambito_tipo,ambito_id,herramienta,estado,creado) "
+                         "values (%s,'general','clase','M2-S1','ajeno','listo','2026-01-05') returning id",
+                         (aid,)).fetchone()["id"]
+    conn.execute("insert into recurso (trabajo_id,asignatura_id,ambito_id,herramienta,version_silabo,contenido,"
+                 "evidencia,estado) values (%s,%s,'M2-S1','ajeno',%s,'{}','{}','listo')",
+                 (ajeno, otra, silabo.proyecto_formativo.version))
     servicio = ServicioRecursos(perfiles)
     todos = [f["id"] for f in conn.execute("select id from trabajo where asignatura_id=%s", (aid,)).fetchall()]
-    for limite, desde, ids in ((50, 0, None), (2, 1, None), (50, 0, todos[:3]), (50, 0, [])):
+    for limite, desde, ids in ((50, 0, None), (2, 1, None), (50, 0, todos[:3]), (50, 0, []), (50, 0, [ajeno])):
         orm = servicio.trabajos(aid, DUENO, limite, desde, ids)
         sql = conn.execute(_TRABAJOS_SQL, (aid, ids, ids, limite, desde)).fetchall()
         assert orm == sql and [list(f) for f in orm] == [list(f) for f in sql]  # También el orden de las claves.
+    fila = servicio.trabajos(aid, DUENO, 50, 0, [ajeno])
+    assert len(fila) == 1 and fila[0]["recurso_id"] is None and fila[0]["recurso_estado"] is None
     for limite, desde in ((50, 0), (1, 1)):
         orm = servicio.listar(aid, DUENO, limite, desde)
         sql = conn.execute(_LISTAR_SQL, (aid, limite, desde)).fetchall()
