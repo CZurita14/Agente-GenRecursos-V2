@@ -1,6 +1,10 @@
 """SQL crudo sobre las conexiones de Django (ver `app.db.conexion` para el diseño del puente).
 
-- `filas(sql, params)`: una consulta en autocommit sobre el alias `default`, como lista de diccionarios.
+- `filas(sql, params)`: SQL literal sobre la conexión del ORM del hilo (alias `default`), como lista de
+  diccionarios. Es para lo que el ORM no expresa igual (un `UPDATE … RETURNING`, un upsert con condición o
+  un agregado): fuera de un `atomic()` corre en autocommit; dentro, en la misma transacción, igual que el
+  resto del ORM. Sin filas que devolver (sin `RETURNING`), da `[]`. Los tipos llegan con los loaders de Django:
+  `jsonb` como texto (no se piden columnas `jsonb` por aquí) y `timestamptz` en UTC.
 - `independiente()`: conexión psycopg del alias `independiente` (otro pool, autocommit, `dict_row`). Lo que
   se escribe ahí se confirma al instante y sobrevive aunque falle la transacción de quien llama: las
   bitácoras (`llamada_llm`, `auth_registro`, `acceso_api`), que antes tomaban una conexión aparte. Es seguro en hilos por la misma razón que
@@ -11,17 +15,21 @@
   Si el pool está lleno, lanza `psycopg_pool.PoolTimeout` en ~1 s: quien llama responde «ocupado».
 """
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 
 import psycopg
 
-from app.db.conexion import ALIAS_CANDADOS, ALIAS_INDEPENDIENTE, conectar, prestar
+from app.db.conexion import ALIAS_CANDADOS, ALIAS_INDEPENDIENTE, prestar
 
 
 def filas(sql, params=None) -> list[dict]:
-    with closing(conectar()) as conn:
-        conn.autocommit = True
-        return conn.execute(sql, params).fetchall()
+    from django.db import connection
+    with connection.cursor() as cur:
+        cur.execute(sql, params)
+        if cur.description is None:
+            return []
+        nombres = [columna[0] for columna in cur.description]
+        return [dict(zip(nombres, fila)) for fila in cur.fetchall()]
 
 
 @contextmanager

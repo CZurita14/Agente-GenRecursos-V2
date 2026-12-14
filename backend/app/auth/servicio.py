@@ -1,15 +1,27 @@
-"""Ingreso con el SGA y sesiones persistentes con reloj inyectable."""
+"""Ingreso con el SGA y sesiones persistentes con reloj inyectable.
+
+Todo va por la conexión del ORM del hilo, salvo el registro de ingresos (`auth_registro`), que escribe por su
+propia conexión (`crudo.independiente`). El conteo de intentos (`auth_bloqueo`) corre cada paso en su propia
+transacción (`atomic(durable=True)`), confirmada al salir, como cuando tomaba una conexión aparte.
+
+Las sesiones conservan su SQL: `auth_sesion` es la fuente de verdad, `token_hash = sha256(jti)` y la vigencia la
+juzga la base (`vence > %s` y `actividad > %s` en el mismo `UPDATE … RETURNING`).
+"""
 import hashlib
 import logging
 import math
 import re
-from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+
+from django.db import transaction
+from django.db.models import F
+from django.db.models.functions import Greatest
 
 from app.auth import jwt as sesion_jwt
 from app.control.clave import verificar
 from app.control.limites import seudonimo
+from app.db import crudo
 from app.sga import CredencialesInvalidas, IdentidadSGA, SGAError
 from app.sga.sincronizar import sincronizar
 
@@ -44,13 +56,13 @@ def _hash_jti(jti: str) -> str:
 
 
 class ServicioAuth:
-    def __init__(self, conexion, secreto: str, proveedor=None, asignaturas=None, *, ahora=None,
+    def __init__(self, secreto: str, proveedor=None, asignaturas=None, *, ahora=None,
                  sincronizacion_max_s: float = 45, cuentas_locales: bool = False, bitacora=None):
         if len(secreto) < 32:
             raise ValueError("El secreto de autenticación necesita al menos 32 caracteres")
-        self.conexion, self.secreto = conexion, secreto.encode()
-        # auth_registro por su propia conexión (en producción, `crudo.independiente`); sin ella, la fábrica.
-        self.bitacora = bitacora or (lambda: closing(self.conexion()))
+        self.secreto = secreto.encode()
+        # auth_registro por su propia conexión (`crudo.independiente`); las pruebas inyectan la de su esquema.
+        self.bitacora = bitacora or crudo.independiente
         # `proveedor` es el SGA; `asignaturas` guarda los sílabos que trae la sincronización.
         self.proveedor, self.asignaturas = proveedor, asignaturas
         self.ahora = ahora or (lambda: datetime.now(timezone.utc))
@@ -70,49 +82,47 @@ class ServicioAuth:
         Devuelve (intentos, bloqueo_propio, hasta): `bloqueo_propio` es verdadero si esta reserva fue la
         que llegó a 5 y puso el bloqueo. Con un bloqueo vigente, levanta 429 sin tocar la fila.
         """
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            with conn.transaction():
-                conn.execute("set local lock_timeout to '2s'")
-                conn.execute("insert into auth_bloqueo (usuario) values (%s) on conflict do nothing", (clave_u,))
-                fila = conn.execute("select * from auth_bloqueo where usuario=%s for update", (clave_u,)).fetchone()
-                ahora = self.ahora()
-                hasta = fila["bloqueado_hasta"]
-                if hasta is not None and hasta > ahora:
-                    raise AuthError(429, "Demasiados intentos", max(1, math.ceil((hasta - ahora).total_seconds())))
-                intentos = 0 if hasta is not None else fila["intentos"]  # Bloqueo vencido: empieza de cero.
-                intentos += 1
-                nuevo = ahora + timedelta(minutes=15) if intentos >= 5 else None
-                conn.execute("update auth_bloqueo set intentos=%s,bloqueado_hasta=%s,actualizado=%s where usuario=%s",
-                             (intentos, nuevo, ahora, clave_u))
+        from app.nucleo.models import AuthBloqueo
+        with transaction.atomic(durable=True):
+            crudo.filas("set local lock_timeout to '2s'")
+            # insert … on conflict do nothing: `intentos` y `actualizado` toman su DEFAULT.
+            AuthBloqueo.objects.bulk_create([AuthBloqueo(usuario=clave_u)], ignore_conflicts=True)
+            fila = AuthBloqueo.objects.select_for_update().filter(usuario=clave_u).values(
+                "intentos", "bloqueado_hasta").get()
+            ahora = self.ahora()
+            hasta = fila["bloqueado_hasta"]
+            if hasta is not None and hasta > ahora:
+                raise AuthError(429, "Demasiados intentos", max(1, math.ceil((hasta - ahora).total_seconds())))
+            intentos = 0 if hasta is not None else fila["intentos"]  # Bloqueo vencido: empieza de cero.
+            intentos += 1
+            nuevo = ahora + timedelta(minutes=15) if intentos >= 5 else None
+            AuthBloqueo.objects.filter(usuario=clave_u).update(intentos=intentos, bloqueado_hasta=nuevo,
+                                                               actualizado=ahora)
         return intentos, nuevo is not None, nuevo
 
     def _deshacer(self, clave_u, propio, hasta):
         """El SGA no pudo responder: la reserva no cuenta. Nunca levanta un bloqueo ajeno."""
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            with conn.transaction():
-                conn.execute("set local lock_timeout to '2s'")
-                if propio:
-                    conn.execute("update auth_bloqueo set intentos=greatest(intentos-1,0),bloqueado_hasta=null "
-                                 "where usuario=%s and bloqueado_hasta=%s", (clave_u, hasta))
-                else:
-                    conn.execute("update auth_bloqueo set intentos=greatest(intentos-1,0) "
-                                 "where usuario=%s and bloqueado_hasta is null", (clave_u,))
+        from app.nucleo.models import AuthBloqueo
+        with transaction.atomic(durable=True):
+            crudo.filas("set local lock_timeout to '2s'")
+            menos_uno = Greatest(F("intentos") - 1, 0)
+            if propio:
+                AuthBloqueo.objects.filter(usuario=clave_u, bloqueado_hasta=hasta).update(
+                    intentos=menos_uno, bloqueado_hasta=None)
+            else:
+                AuthBloqueo.objects.filter(usuario=clave_u, bloqueado_hasta__isnull=True).update(intentos=menos_uno)
 
     def _cerrar_con_exito(self, clave_u, propio):
         """Reinicia el contador, salvo que otro intento en vuelo haya bloqueado al usuario mientras tanto."""
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            with conn.transaction():
-                conn.execute("set local lock_timeout to '2s'")
-                fila = conn.execute("select bloqueado_hasta from auth_bloqueo where usuario=%s for update",
-                                    (clave_u,)).fetchone()
-                ahora = self.ahora()
-                hasta = fila["bloqueado_hasta"] if fila else None
-                if not propio and hasta is not None and hasta > ahora:
-                    raise AuthError(429, "Demasiados intentos", max(1, math.ceil((hasta - ahora).total_seconds())))
-                conn.execute("delete from auth_bloqueo where usuario=%s", (clave_u,))
+        from app.nucleo.models import AuthBloqueo
+        with transaction.atomic(durable=True):
+            crudo.filas("set local lock_timeout to '2s'")
+            hasta = next(iter(AuthBloqueo.objects.select_for_update().filter(usuario=clave_u)
+                              .values_list("bloqueado_hasta", flat=True)), None)
+            ahora = self.ahora()
+            if not propio and hasta is not None and hasta > ahora:
+                raise AuthError(429, "Demasiados intentos", max(1, math.ceil((hasta - ahora).total_seconds())))
+            AuthBloqueo.objects.filter(usuario=clave_u).delete()
 
     def _registrar(self, evento: str, ip: str, *, correo: str | None = None,
                    usuario_hash: str | None = None) -> None:
@@ -139,10 +149,12 @@ class ServicioAuth:
         self._registrar("ingreso", ip, correo=correo)
         return token
 
-    def _crear_o_actualizar_docente(self, conn, identidad) -> None:
+    def _crear_o_actualizar_docente(self, identidad) -> None:
         """Crea la cuenta en el primer ingreso; luego solo actualiza nombre, último ingreso y conteo."""
         ahora = self.ahora()
-        conn.execute("insert into docente (correo,nombre,primer_ingreso,ultimo_ingreso) values (%s,%s,%s,%s) "
+        # SQL literal: `ingresos = docente.ingresos + 1` en el `do update`; `bulk_create(update_conflicts=True)`
+        # solo copia `excluded`.
+        crudo.filas("insert into docente (correo,nombre,primer_ingreso,ultimo_ingreso) values (%s,%s,%s,%s) "
                      "on conflict (correo) do update set nombre=excluded.nombre, "
                      "ultimo_ingreso=excluded.ultimo_ingreso, ingresos=docente.ingresos+1",
                      (identidad.correo, (identidad.nombre or "").strip()[:200], ahora, ahora))
@@ -154,10 +166,9 @@ class ServicioAuth:
             correo = normalizar_correo(usuario)
         except AuthError:
             return None
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            return conn.execute("select correo,nombre,clave_hash,activa from cuenta_local where correo=%s",
-                                (correo,)).fetchone()
+        from app.nucleo.models import CuentaLocal
+        return next(iter(CuentaLocal.objects.filter(correo=correo).values("correo", "nombre", "clave_hash", "activa")),
+                    None)
 
     def _autenticar_local(self, cuenta, clave: str, clave_u: str) -> str:
         """Mismo conteo de intentos y bloqueo que con el SGA; una cuenta desactivada responde como clave errada.
@@ -167,9 +178,7 @@ class ServicioAuth:
             raise (AuthError(429, "Demasiados intentos", 900) if propio
                    else AuthError(401, "Usuario o clave incorrectos"))
         self._cerrar_con_exito(clave_u, propio)
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            self._crear_o_actualizar_docente(conn, IdentidadSGA(cuenta["correo"], cuenta["correo"], cuenta["nombre"]))
+        self._crear_o_actualizar_docente(IdentidadSGA(cuenta["correo"], cuenta["correo"], cuenta["nombre"]))
         return cuenta["correo"]
 
     def _autenticar_y_sincronizar(self, usuario: str, clave: str, clave_u: str) -> str:
@@ -195,16 +204,16 @@ class ServicioAuth:
         # debe ser el mismo. Un dominio no institucional da 403 y no abre sesión.
         identidad = replace(identidad, correo=normalizar_correo(identidad.correo))
         self._cerrar_con_exito(clave_u, propio)
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            self._crear_o_actualizar_docente(conn, identidad)
-            try:
-                sincronizar(conn, self.proveedor, identidad, permiso, self.asignaturas,
-                            presupuesto_s=self.sincronizacion_max_s)
-            except Exception as exc:
-                # Con el SGA en falla parcial el docente igual entra con lo ya sincronizado.
-                # Solo se registra la clase: el mensaje podría incluir valores del sílabo.
-                log.warning("Sincronización con el SGA incompleta (%s)", type(exc).__name__)
+        # En autocommit, como antes: la cuenta queda creada aunque falle la sincronización, y esta confirma
+        # una transacción por materia.
+        self._crear_o_actualizar_docente(identidad)
+        try:
+            sincronizar(self.proveedor, identidad, permiso, self.asignaturas,
+                        presupuesto_s=self.sincronizacion_max_s)
+        except Exception as exc:
+            # Con el SGA en falla parcial el docente igual entra con lo ya sincronizado.
+            # Solo se registra la clase: el mensaje podría incluir valores del sílabo.
+            log.warning("Sincronización con el SGA incompleta (%s)", type(exc).__name__)
         return identidad.correo
 
     def sesion_directa(self, correo: str) -> str:
@@ -212,10 +221,9 @@ class ServicioAuth:
         correo = normalizar_correo(correo)
         ahora = self.ahora()
         token, jti = sesion_jwt.nuevo(correo, ahora=ahora)
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            conn.execute("insert into auth_sesion (token_hash,correo,creada,actividad,vence) values (%s,%s,%s,%s,%s)",
-                         (_hash_jti(jti), correo, ahora, ahora, ahora + sesion_jwt.VIGENCIA))
+        from app.nucleo.models import AuthSesion
+        AuthSesion.objects.create(token_hash=_hash_jti(jti), correo=correo, creada=ahora, actividad=ahora,
+                                  vence=ahora + sesion_jwt.VIGENCIA)
         return token
 
     def identificar(self, token: str | None) -> str | None:
@@ -224,20 +232,18 @@ class ServicioAuth:
         jti = sesion_jwt.jti_de(token, ahora=ahora)
         if jti is None:
             return None
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            fila = conn.execute("update auth_sesion set actividad=%s where token_hash=%s "
-                                "and vence>%s and actividad>%s returning correo",
-                                (ahora, _hash_jti(jti), ahora, ahora - timedelta(hours=8))).fetchone()
-            return fila["correo"] if fila else None
+        # SQL literal: `update … returning`. El ORM no devuelve columnas de un `update()`, y leer y actualizar por
+        # separado dejaría pasar una sesión revocada entre las dos sentencias.
+        filas = crudo.filas("update auth_sesion set actividad=%s where token_hash=%s "
+                            "and vence>%s and actividad>%s returning correo",
+                            (ahora, _hash_jti(jti), ahora, ahora - timedelta(hours=8)))
+        return filas[0]["correo"] if filas else None
 
     def salir(self, token: str | None, ip: str = "sin-ip") -> None:
         jti = sesion_jwt.jti_de(token, ahora=self.ahora())
         if jti is None:
             return
-        with closing(self.conexion()) as conn:
-            conn.autocommit = True
-            fila = conn.execute("delete from auth_sesion where token_hash=%s returning correo",
-                                (_hash_jti(jti),)).fetchone()
-        if fila:
-            self._registrar("salida", ip, correo=fila["correo"])
+        # SQL literal: `delete … returning` (el `delete()` del ORM solo cuenta filas).
+        filas = crudo.filas("delete from auth_sesion where token_hash=%s returning correo", (_hash_jti(jti),))
+        if filas:
+            self._registrar("salida", ip, correo=filas[0]["correo"])

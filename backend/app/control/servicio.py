@@ -1,20 +1,19 @@
 """Reglas de acceso y bitácora sin cuerpos, rutas dinámicas ni identidad en claro."""
-from contextlib import closing
 import logging
 
 from app.control.limites import ControlLimites, LimiteExcedido, seudonimo
+from app.db import crudo
 
 log = logging.getLogger(__name__)
 
 
 class ControlAcceso:
-    def __init__(self, conexion, config, *, bitacora=None):
-        self.conexion = conexion
-        # La bitácora escribe por su propia conexión (en producción, `crudo.independiente`): un fallo o una
-        # transacción de quien llama no la arrastra. Sin `bitacora`, usa la fábrica de conexiones.
-        self.bitacora = bitacora or (lambda: closing(self.conexion()))
+    def __init__(self, config, *, bitacora=None):
+        # La bitácora escribe por su propia conexión (`crudo.independiente`): un fallo o una transacción de quien
+        # llama no la arrastra. Las pruebas inyectan otra (la de su esquema). Las cuotas van por el ORM.
+        self.bitacora = bitacora or crudo.independiente
         self.secreto = config.auth_secreto.get_secret_value().encode()
-        self.limites = ControlLimites(conexion, config.auth_secreto.get_secret_value(), {
+        self.limites = ControlLimites(config.auth_secreto.get_secret_value(), {
             "ip_minuto": (config.limite_ip_minuto, 60),
             "usuario_minuto": (config.limite_usuario_minuto, 60),
             "ingresar_ip_minuto": (config.limite_ingresar_ip_minuto, 60),
