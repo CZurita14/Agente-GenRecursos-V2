@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import django.db
 import pytest
-from django.db import connection, transaction
+from django.db import connection, connections, transaction
 from django.test.utils import CaptureQueriesContext
 from fastapi import FastAPI
 from psycopg.types.json import Jsonb
@@ -277,17 +277,25 @@ def test_cuentas_como_el_sql(conn):
     assert sesiones("dos@uti.edu.ec") == 1  # Cambiar la propia no cierra sesiones.
 
 
-def test_cambiar_clave_bloquea_la_fila(conn):
-    cuentas = ServicioCuentas()
-    cuentas.crear("uno@uti.edu.ec", "Uno", "clave-inicial-1", "admin@uti.edu.ec")
+def test_cambiar_clave_bloquea_la_fila_mientras_verifica(conn, monkeypatch):
+    """`for update`: mientras compara la clave actual, nadie más cambia ni desactiva la cuenta."""
     import psycopg
-    with transaction.atomic():
-        # Misma sentencia de lectura que `cambiar_clave`: FOR UPDATE sobre la cuenta activa.
-        from app.nucleo.models import CuentaLocal
-        list(CuentaLocal.objects.select_for_update().filter(correo="uno@uti.edu.ec", activa=True)
-             .values("clave_hash"))
-        with pytest.raises(psycopg.errors.LockNotAvailable):
+
+    from app.auth import cuentas as modulo
+    ServicioCuentas().crear("uno@uti.edu.ec", "Uno", "clave-inicial-1", "admin@uti.edu.ec")
+    bloqueada = []
+
+    def verificar_y_probar(clave, hash_):
+        try:
             conn.execute("select 1 from cuenta_local where correo='uno@uti.edu.ec' for update nowait")
+            bloqueada.append(False)
+        except psycopg.errors.LockNotAvailable:
+            bloqueada.append(True)
+        return verificar(clave, hash_)
+
+    monkeypatch.setattr(modulo, "verificar", verificar_y_probar)
+    ServicioCuentas().cambiar_clave("uno@uti.edu.ec", "clave-inicial-1", "clave-nueva-12")
+    assert bloqueada == [True]
 
 
 # --- Cuotas -----------------------------------------------------------------------------------------------
@@ -356,6 +364,8 @@ def test_limpiar_borra_lo_mismo_que_el_sql(conn):
     assert [s.split('"')[1] for s in borrados] == ["control_limite", "acceso_api", "auth_sesion", "auth_bloqueo",
                                                     "auth_registro"]
     assert all("clock_timestamp()" in s and "now()" not in s.lower() for s in borrados)
+    # Los mismos operadores: `<` salvo en las sesiones (`vence <= …` o `actividad <= …`).
+    assert [(s.count(" < "), s.count(" <= ")) for s in borrados] == [(1, 0), (1, 0), (0, 2), (2, 0), (1, 0)]
     assert not [q for q in consultas.captured_queries if q["sql"].upper().startswith("SELECT")]
     quedan = {"control_limite": "regla", "acceso_api": "operacion", "auth_sesion": "correo",
               "auth_bloqueo": "usuario", "auth_registro": "correo"}
@@ -509,7 +519,10 @@ class _ControlOrm:
 
     def ip(self, *args):
         crudo.filas("select 1")
-        self.conexiones.append(connection)  # El `DatabaseWrapper` del hilo que cobró la cuota.
+        # El `DatabaseWrapper` de este hilo y su conexión psycopg (`connection` es un proxy que, leído desde
+        # otro hilo, resolvería al `DatabaseWrapper` de ese otro hilo).
+        envoltura = connections["default"]
+        self.conexiones.append((envoltura, envoltura.connection))
 
     usuario = ip
 
@@ -546,6 +559,7 @@ def test_el_middleware_suelta_el_orm_antes_de_la_vista(conn, monkeypatch):
     solicitud.COOKIES["sesion"] = "token"
     assert ControlAcceso(vista)(solicitud).status_code == 200
     assert len(Servicios.control.conexiones) == 2 and en_la_vista == [True]
+    assert all(c is not None for _, c in Servicios.control.conexiones)
 
 
 def test_limite_json_devuelve_la_conexion_del_orm_del_ejecutor(conn):
@@ -556,4 +570,6 @@ def test_limite_json_devuelve_la_conexion_del_orm_del_ejecutor(conn):
     control = _ControlOrm()
     estado, *_ = _correr(config_sga(), control=control)
     assert estado == 200 and len(control.conexiones) == 1
-    assert control.conexiones[0].connection is None
+    envoltura, psycopg_conn = control.conexiones[0]
+    assert envoltura is not connections["default"]  # Corrió en otro hilo.
+    assert psycopg_conn is not None and envoltura.connection is None  # Devuelta al pool.
