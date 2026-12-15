@@ -497,3 +497,63 @@ def test_fastapi_responde_503_ante_un_error_del_orm():
     with TestClient(app) as c:
         r = c.get("/caida")
     assert (r.status_code, r.json()) == (503, {"detail": "Servicio temporalmente no disponible"})
+
+
+# --- Un cupo de `default` a la vez en Django -------------------------------------------------------------
+
+class _ControlOrm:
+    """La cuota y la bitácora del middleware, con un viaje real a la conexión del ORM del hilo."""
+
+    def __init__(self):
+        self.conexiones = []
+
+    def ip(self, *args):
+        crudo.filas("select 1")
+        self.conexiones.append(connection)  # El `DatabaseWrapper` del hilo que cobró la cuota.
+
+    usuario = ip
+
+    def registrar(self, *args):
+        pass
+
+
+class _AuthOrm:
+    def identificar(self, token):
+        crudo.filas("select 1")
+        return "docente@uti.edu.ec"
+
+
+def test_el_middleware_suelta_el_orm_antes_de_la_vista(conn, monkeypatch):
+    """La vista puede pedir el puente al mismo pool: la conexión del ORM de la cuota y la sesión ya volvió."""
+    from django.http import JsonResponse
+    from django.test import RequestFactory
+
+    from app.web import contenedor
+    from app.web.middleware import ControlAcceso
+    from tests.contrato.escenario import config_sga
+
+    class Servicios:
+        config, control, auth = config_sga(), _ControlOrm(), _AuthOrm()
+
+    monkeypatch.setattr(contenedor, "obtener", lambda: Servicios)
+    en_la_vista = []
+
+    def vista(request):
+        en_la_vista.append(connection.connection is None)
+        return JsonResponse({})
+
+    solicitud = RequestFactory().get("/asignaturas")
+    solicitud.COOKIES["sesion"] = "token"
+    assert ControlAcceso(vista)(solicitud).status_code == 200
+    assert len(Servicios.control.conexiones) == 2 and en_la_vista == [True]
+
+
+def test_limite_json_devuelve_la_conexion_del_orm_del_ejecutor(conn):
+    """`control.ip` corre en un hilo del ejecutor que ninguna solicitud cierra: se suelta al terminar."""
+    from tests.prueba_middleware_django import _correr
+    from tests.contrato.escenario import config_sga
+
+    control = _ControlOrm()
+    estado, *_ = _correr(config_sga(), control=control)
+    assert estado == 200 and len(control.conexiones) == 1
+    assert control.conexiones[0].connection is None
