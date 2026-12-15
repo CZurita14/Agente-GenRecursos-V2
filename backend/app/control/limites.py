@@ -29,6 +29,18 @@ def seudonimo(secreto: bytes, clase: str, valor: str) -> str:
     return hmac.new(secreto, mensaje, hashlib.sha256).hexdigest()
 
 
+def _reloj_de_la_base() -> datetime:
+    """`clock_timestamp()` de la base, en UTC, sin depender de la zona de la sesión.
+
+    Se pide como segundos desde la época (`numeric`, exacto al microsegundo): el cargador de `timestamptz` de
+    Django supone que la sesión está en la zona de la conexión (UTC) y solo cambia la etiqueta, así que una
+    sesión con otra `TimeZone` daría la hora local marcada como UTC. Antes, psycopg leía el desfase del texto.
+    """
+    segundos = filas("select extract(epoch from clock_timestamp()) as ahora")[0]["ahora"]
+    enteros = int(segundos // 1)
+    return _EPOCH + timedelta(seconds=enteros, microseconds=int((segundos - enteros) * 1_000_000))
+
+
 class ControlLimites:
     """Cuotas en `control_limite`, sobre la conexión del ORM del hilo.
 
@@ -76,8 +88,7 @@ class ControlLimites:
             if self.ahora is not None:
                 ahora = self.ahora()
             else:
-                ahora = filas("select clock_timestamp() as ahora")[0]["ahora"]
-                ahora = ahora.astimezone(timezone.utc)
+                ahora = _reloj_de_la_base()
             # No usar timestamp() flotante: preservar el floor incluso antes de epoch.
             if not isinstance(ahora, type(_EPOCH)) or ahora.utcoffset() != timedelta(0):
                 raise ValueError("El reloj debe devolver un datetime consciente en UTC")

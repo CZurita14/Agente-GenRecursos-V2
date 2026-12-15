@@ -43,7 +43,7 @@ def _materia(conn, correo, id_sga, codigo, paralelo, nombre, estado="importada",
 
 def _sincronizar(conn, app, proveedor):
     identidad, permiso = proveedor.autenticar("docente.uno", CLAVE)
-    return sincronizar(conn, proveedor, identidad, permiso, app.state.asignaturas)
+    return sincronizar(proveedor, identidad, permiso, app.state.asignaturas)
 
 
 def test_materias_devuelve_las_del_sga_del_docente_ordenadas(entorno, conn):

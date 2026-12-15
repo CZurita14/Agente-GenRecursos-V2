@@ -62,7 +62,7 @@ def test_regla_desconocida_no_abre_conexion(monkeypatch):
         control.consumir("inyectada", "192.0.2.1")
 
 
-def test_persiste_entre_instancias_y_no_guarda_raw(conn, nueva_conexion):
+def test_persiste_entre_instancias_y_no_guarda_raw(conn):
     valor = "persona@uti.edu.ec"
     for _ in range(2):
         ControlLimites(SECRETO, {"correo": (2, 60)}, ahora=lambda: FIJO).consumir("correo", valor)
@@ -75,7 +75,7 @@ def test_persiste_entre_instancias_y_no_guarda_raw(conn, nueva_conexion):
     assert valor not in repr(filas)
 
 
-def test_reset_reintentar_y_limpieza(conn, nueva_conexion):
+def test_reset_reintentar_y_limpieza(conn):
     reloj = [FIJO]
     control = ControlLimites(SECRETO, {"ip": (1, 60)}, ahora=lambda: reloj[0])
     control.consumir("ip", "192.0.2.1")
@@ -101,14 +101,14 @@ def test_reset_reintentar_y_limpieza(conn, nueva_conexion):
     assert fila["vence"] == reloj[0] + timedelta(seconds=120)
 
 
-def test_ventana_floor_epoch_no_minuto(conn, nueva_conexion):
+def test_ventana_floor_epoch_no_minuto(conn):
     control = ControlLimites(SECRETO, {"ip": (1, 47)}, ahora=lambda: FIJO)
     control.consumir("ip", "192.0.2.1")
     fila = conn.execute("select * from control_limite").fetchone()
     assert int(fila["ventana"].timestamp()) == int(FIJO.timestamp()) // 47 * 47
 
 
-def test_reglas_e_ips_separadas(conn, nueva_conexion):
+def test_reglas_e_ips_separadas(conn):
     control = ControlLimites(SECRETO, {"ip": (1, 60), "login": (1, 60)}, ahora=lambda: FIJO)
     for regla, valor in [("ip", "192.0.2.1"), ("ip", "192.0.2.2"), ("login", "192.0.2.1")]:
         control.consumir(regla, valor)
@@ -144,7 +144,7 @@ def test_cinco_conexiones_realmente_contienden(conn):
             conn.execute("insert into control_limite (regla,clave,ventana,contador,vence) "
                          "values (%s,%s,%s,1,%s)",
                          ("ip", clave, inicio - timedelta(seconds=60), inicio + timedelta(seconds=60)))
-            futuros = [pool.submit(consumir, c) for c in conexiones]
+            futuros = [pool.submit(consumir) for _ in range(5)]
             barrera.wait(timeout=5)
             limite = time.monotonic() + 1.5
             while time.monotonic() < limite:
@@ -191,13 +191,13 @@ def test_reloj_default_es_db(conn, monkeypatch, zona, desfase):
 
 
 @pytest.mark.parametrize("ahora", [datetime(2026, 1, 1), FIJO.astimezone(timezone(timedelta(hours=1))), None, "fecha"])
-def test_reloj_inyectado_invalido(conn, nueva_conexion, ahora):
+def test_reloj_inyectado_invalido(conn, ahora):
     control = ControlLimites(SECRETO, {"ip": (1, 60)}, ahora=lambda: ahora)
     with pytest.raises(ValueError):
         control.consumir("ip", "192.0.2.1")
 
 
-def test_contador_int_max_no_desborda(conn, nueva_conexion):
+def test_contador_int_max_no_desborda(conn):
     control = ControlLimites(SECRETO, {"ip": (2147483647, 60)}, ahora=lambda: FIJO)
     control.consumir("ip", "192.0.2.1")
     conn.execute("update control_limite set contador=2147483646")
@@ -207,7 +207,7 @@ def test_contador_int_max_no_desborda(conn, nueva_conexion):
     assert conn.execute("select contador from control_limite").fetchone()["contador"] == 2147483647
 
 
-def test_lock_timeout_acotado(conn, nueva_conexion):
+def test_lock_timeout_acotado(conn):
     control = ControlLimites(SECRETO, {"ip": (3, 60)}, ahora=lambda: FIJO)
     control.consumir("ip", "192.0.2.1")
     with conn.transaction():

@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 
+from django.db import transaction
 import pytest
 from app.errores import ErrorDominio
 
@@ -52,7 +53,7 @@ def base():
 
 def sync(conn, servicio, proveedor, usuario="docente.uno", clave=CLAVE):
     ident, permiso = proveedor.autenticar(usuario, clave)
-    return sincronizar(conn, proveedor, ident, permiso, servicio)
+    return sincronizar(proveedor, ident, permiso, servicio)
 
 
 def filas(conn, correo=CORREO):
@@ -218,7 +219,7 @@ def test_lista_vacia_quita_todo_y_sga_caido_no_toca_nada(conn, servicio, base):
 
     ident, permiso = base.autenticar("docente.uno", CLAVE)
     with pytest.raises(SGANoDisponible):
-        sincronizar(conn, Caido(base), ident, permiso, servicio)
+        sincronizar(Caido(base), ident, permiso, servicio)
     assert len(filas(conn)) == 3 and len(servicio.listar(CORREO)) == 2
     sync(conn, servicio, Envoltorio(base, quita={"90001", "90002", "90003"}))
     assert filas(conn) == [] and servicio.listar(CORREO) == []
@@ -237,13 +238,10 @@ def test_codigo_distinto_al_de_la_materia_es_invalido(conn, servicio, base):
 
 
 def test_exige_autocommit(conn, servicio, base):
-    conn.autocommit = False
-    try:
+    # Desde la 12d corre sobre la conexión del ORM del hilo: «sin autocommit» es dentro de un `atomic()`.
+    with transaction.atomic():
         with pytest.raises(ValueError):
             sync(conn, servicio, base)
-    finally:
-        conn.rollback()
-        conn.autocommit = True
 
 
 def test_presupuesto_agotado_deja_las_restantes_no_disponibles_sin_perder_nada(conn, servicio, base):
@@ -260,7 +258,7 @@ def test_presupuesto_agotado_deja_las_restantes_no_disponibles_sin_perder_nada(c
 
     lento = Lento(base)
     ident, permiso = lento.autenticar("docente.uno", CLAVE)
-    r = sincronizar(conn, lento, ident, permiso, servicio, presupuesto_s=45, reloj=lambda: t[0])
+    r = sincronizar(lento, ident, permiso, servicio, presupuesto_s=45, reloj=lambda: t[0])
     assert lento.llamadas == 2
     assert {m.id_sga: m.estado for m in r.materias} == {
         "90001": "sin_cambios", "90002": "sin_cambios", "90003": "no_disponible"}
@@ -281,7 +279,7 @@ def test_presupuesto_agotado_la_primera_vez_no_crea_asignatura(conn, servicio, b
 
     lento = Lento(base)
     ident, permiso = lento.autenticar("docente.uno", CLAVE)
-    r = sincronizar(conn, lento, ident, permiso, servicio, presupuesto_s=45, reloj=lambda: t[0])
+    r = sincronizar(lento, ident, permiso, servicio, presupuesto_s=45, reloj=lambda: t[0])
     assert lento.llamadas == 1
     assert [m.estado for m in r.materias] == ["importada", "no_disponible", "no_disponible"]
     assert [m.asignatura_id is None for m in r.materias] == [False, False, True]
