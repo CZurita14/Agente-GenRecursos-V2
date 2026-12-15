@@ -4,7 +4,7 @@ Cada prueba corre contra tres apps: la API de FastAPI (`crear_app`), la de Djang
 aparte del Monitor en Django (`config.asgi_monitor`), que solo expone `/v1/*`. El servidor del Monitor se
 compara además, solicitud por solicitud, con el de FastAPI (`crear_app_monitor`).
 """
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -67,7 +67,7 @@ def impl(request):
 
 @pytest.fixture
 def entorno(nueva_conexion, impl):
-    auth = ServicioAuth(nueva_conexion, "s" * 48, ProveedorSimulado(SGA))
+    auth = ServicioAuth("s" * 48, ProveedorSimulado(SGA), bitacora=lambda: closing(nueva_conexion()))
 
     def construir(**kw):
         kw.setdefault("monitor_token_hash", hashlib.sha256(TOKEN.encode()).hexdigest())
@@ -302,7 +302,7 @@ def test_servidor_del_monitor_django_igual_a_fastapi(nueva_conexion, silabo, con
     """El contrato `/v1/*` contra `config.asgi_monitor`: cada solicitud, igual que en `crear_app_monitor`."""
     from app.control import monitor
     monkeypatch.setattr(monitor, "INICIO_SERVICIO", datetime(2026, 1, 1, tzinfo=timezone.utc))
-    auth = ServicioAuth(nueva_conexion, "s" * 48, ProveedorSimulado(SGA))
+    auth = ServicioAuth("s" * 48, ProveedorSimulado(SGA), bitacora=lambda: closing(nueva_conexion()))
     api = app_django("config.asgi", _config_monitor(), auth=auth, conexion=nueva_conexion)
     aid = api.asignaturas.guardar(CORREO, silabo)["id"]
     _trabajo(conn, aid, "tarjetas", "listo", hace=timedelta(minutes=30))

@@ -1,4 +1,5 @@
 """A3: acceso real por docente a las asignaturas que el SGA le entregó, sin correos reales."""
+from contextlib import closing
 from uuid import uuid4
 
 import pytest
@@ -17,7 +18,7 @@ ORIGEN = "https://materiales.example"
 
 @pytest.fixture
 def entorno(nueva_conexion):
-    auth = ServicioAuth(nueva_conexion, "s" * 48)
+    auth = ServicioAuth("s" * 48, bitacora=lambda: closing(nueva_conexion()))
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                      llm_model="m", api_origen=ORIGEN, auth_secreto="s" * 48)
     app = crear_app(config, auth=auth, conexion=nueva_conexion)

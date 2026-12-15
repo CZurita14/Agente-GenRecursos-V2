@@ -8,9 +8,9 @@ y `fallos` nombran rutas de campos, nunca valores del sílabo.
 import time
 from dataclasses import dataclass, field
 
-from django.db import transaction
-from psycopg.types.json import Jsonb
+from django.db import connection, transaction
 
+from app.db.crudo import filas
 from app.nucleo.expresiones import Ahora
 
 from app.sga.proveedor import SGANoDisponible, SilaboNoDisponible
@@ -36,20 +36,12 @@ class ResultadoSync:
     materias: list[MateriaEstado]
 
 
-# TEMPORAL: la retira la 12d (`sincronizar`, que la llama con el `conn` del puente de auth).
-def _procesar(conn, proveedor, permiso, materia, correo, servicio, pedir=True) -> MateriaEstado:
+def procesar(proveedor, permiso, materia, correo, servicio, pedir=True) -> MateriaEstado:
     """Importa el sílabo de una materia; devuelve su estado sin tocar `materia_sga`.
 
     Con `pedir` falso (presupuesto agotado) no se consulta al SGA: queda `no_disponible`
     y conserva la versión anterior, como si el SGA no hubiera respondido.
     """
-    previa = conn.execute("select id,version_silabo from asignatura where dueno=%s and codigo_pf=%s",
-                          (correo, materia.codigo_pf)).fetchone()
-    return _estado(previa, proveedor, permiso, materia, correo, servicio, pedir)
-
-
-def procesar(proveedor, permiso, materia, correo, servicio, pedir=True) -> MateriaEstado:
-    """`_procesar` sobre el ORM: importa el sílabo de una materia sin tocar `materia_sga`."""
     from app.nucleo.models import Asignatura
     previa = next(iter(Asignatura.objects.filter(dueno=correo, codigo_pf=materia.codigo_pf)
                        .values("id", "version_silabo")), None)
@@ -88,23 +80,11 @@ def _estado(previa, proveedor, permiso, materia, correo, servicio, pedir) -> Mat
                          clases_cambiadas=guardado["clases_cambiadas"])
 
 
-# TEMPORAL: la retira la 12d (`sincronizar`, que la llama con el `conn` del puente de auth).
-def registrar_materia(conn, correo, materia, estado: MateriaEstado) -> None:
-    """Deja la materia y el resultado de importar su sílabo en `materia_sga` (lo que lista /materias)."""
-    with conn.transaction():
-        conn.execute(
-            "insert into materia_sga (correo,id_sga,codigo_pf,paralelo,nombre,carrera,estado_sga,"
-            "estado,fallos,asignatura_id,sincronizada) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,now()) "
-            "on conflict (correo,id_sga) do update set codigo_pf=excluded.codigo_pf,"
-            "paralelo=excluded.paralelo,nombre=excluded.nombre,carrera=excluded.carrera,"
-            "estado_sga=excluded.estado_sga,estado=excluded.estado,fallos=excluded.fallos,"
-            "asignatura_id=excluded.asignatura_id,sincronizada=excluded.sincronizada",
-            (correo, materia.id_sga, materia.codigo_pf, materia.paralelo, materia.nombre,
-             materia.carrera, materia.estado, estado.estado, Jsonb(estado.fallos), estado.asignatura_id))
+def registrar_materia(correo, materia, estado: MateriaEstado) -> None:
+    """Deja la materia y el resultado de importar su sílabo en `materia_sga` (lo que lista /materias).
 
-
-def registrar_materia_orm(correo, materia, estado: MateriaEstado) -> None:
-    """`registrar_materia` sobre el ORM: el mismo upsert por (correo, id_sga), con `sincronizada = now()`."""
+    Upsert por (correo, id_sga), con `sincronizada = now()`, en su propia transacción.
+    """
     from app.nucleo.models import MateriaSga
     fila = MateriaSga(correo=correo, id_sga=materia.id_sga, codigo_pf=materia.codigo_pf,
                       paralelo=materia.paralelo, nombre=materia.nombre, carrera=materia.carrera,
@@ -117,16 +97,17 @@ def registrar_materia_orm(correo, materia, estado: MateriaEstado) -> None:
                            "asignatura", "sincronizada"])
 
 
-# TEMPORAL: la retira la 12d (la llama auth con el `conn` del puente).
-def sincronizar(conn, proveedor, identidad, permiso, servicio, *, presupuesto_s: float | None = None,
+def sincronizar(proveedor, identidad, permiso, servicio, *, presupuesto_s: float | None = None,
                 reloj=time.monotonic) -> ResultadoSync:
     """Si el SGA no entrega la lista de materias, el error se propaga y no cambia nada.
 
     `identidad.correo` debe llegar ya normalizado. Con `presupuesto_s`, al agotarse el tiempo
     (medido con `reloj` desde el inicio) no se piden más sílabos: las materias restantes quedan
     `no_disponible` con su versión anterior y sus asignaturas siguen activas.
+
+    Corre sobre la conexión del ORM del hilo, fuera de toda transacción: cada materia confirma la suya.
     """
-    if not conn.autocommit:
+    if connection.in_atomic_block:
         raise ValueError("sincronizar requiere una conexión en autocommit (una transacción por materia)")
     inicio = reloj()
     correo = identidad.correo
@@ -134,15 +115,23 @@ def sincronizar(conn, proveedor, identidad, permiso, servicio, *, presupuesto_s:
     resultado = []
     for materia in lista:
         pedir = presupuesto_s is None or reloj() - inicio < presupuesto_s
-        estado = _procesar(conn, proveedor, permiso, materia, correo, servicio, pedir)
-        registrar_materia(conn, correo, materia, estado)
+        estado = procesar(proveedor, permiso, materia, correo, servicio, pedir)
+        registrar_materia(correo, materia, estado)
         resultado.append(estado)
-    with conn.transaction():
-        conn.execute("delete from materia_sga where correo=%s and not (id_sga = any(%s))",
-                     (correo, [m.id_sga for m in lista]))
-        conn.execute("set local lock_timeout to '2s'")
-        codigos = [m.codigo_pf for m in lista]
-        conn.execute("update asignatura set activa_sga = (codigo_pf = any(%s)) "
-                     "where dueno=%s and activa_sga is distinct from (codigo_pf = any(%s))",
-                     (codigos, correo, codigos))
+    _cerrar_sincronizacion(correo, lista)
     return ResultadoSync(resultado)
+
+
+def _cerrar_sincronizacion(correo: str, lista) -> None:
+    """Borra de `materia_sga` las materias que el SGA ya no lista y ajusta `asignatura.activa_sga`."""
+    from app.nucleo.models import MateriaSga
+    with transaction.atomic():
+        # `delete … where correo=%s and not (id_sga = any(%s))`; con la lista vacía borra todas las del docente.
+        MateriaSga.objects.filter(correo=correo).exclude(id_sga__in=[m.id_sga for m in lista]).delete()
+        filas("set local lock_timeout to '2s'")
+        codigos = [m.codigo_pf for m in lista]
+        # SQL literal: `= any(%s)` con un arreglo (también vacío) como valor de la columna, y la guarda
+        # `is distinct from`, que evita reescribir (y bloquear) las filas que no cambian.
+        filas("update asignatura set activa_sga = (codigo_pf = any(%s)) "
+              "where dueno=%s and activa_sga is distinct from (codigo_pf = any(%s))",
+              (codigos, correo, codigos))

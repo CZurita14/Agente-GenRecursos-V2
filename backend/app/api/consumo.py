@@ -9,6 +9,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
+from app.api.orm import con_orm
 from app.control import panel
 from app.control.clave import verificar
 from app.web.esquemas import Desbloqueo
@@ -39,6 +40,7 @@ def _exigir_acceso(request: Request) -> None:
 
 
 @router.post("/desbloquear", status_code=204)
+@con_orm  # Cuota (`control_limite`).
 def desbloquear(datos: Desbloqueo, request: Request, response: Response):
     config = request.app.state.config
     if config.consumo_clave_hash is None or config.auth_secreto is None:

@@ -10,6 +10,7 @@ Valores de prueba (no son datos de personas reales):
 """
 from __future__ import annotations
 
+from contextlib import closing
 from dataclasses import dataclass
 import hashlib
 import io
@@ -151,7 +152,7 @@ def escenario_completo(conn) -> Escenario:
     fabrica = FabricaConexiones(conn._esquema)
     perfiles = cargar_perfiles(RAIZ / "agentes")
     asignaturas = ServicioAsignaturas(cargar_catalogo(RAIZ / "kb/catalogo.yaml"), perfiles)
-    auth = ServicioAuth(fabrica, SECRETO, ProveedorSimulado(SGA), asignaturas)
+    auth = ServicioAuth(SECRETO, ProveedorSimulado(SGA), asignaturas, bitacora=lambda: closing(fabrica()))
     recursos = ServicioRecursos(perfiles)
     momentos = ServicioMomentos(recursos)
     try:

@@ -4,6 +4,7 @@ FastAPI no emite `request_started`/`request_finished`: sin `close_old_connection
 del threadpool conservaría para siempre una conexión muerta (`ensure_connection` solo reconecta si no hay
 ninguna) y la ruta daría 503 aunque la base ya respondiera.
 """
+from contextlib import closing
 import anyio.to_thread
 import pytest
 from fastapi.testclient import TestClient
@@ -31,7 +32,7 @@ def _cortar(conn, tabla: str) -> int:
 
 @pytest.mark.parametrize("ruta,tabla", [("/asignaturas", "asignatura_acceso"), ("/materias", "materia_sga")])
 def test_fastapi_recupera_la_conexion_del_orm_tras_un_corte(nueva_conexion, conn, ruta, tabla):
-    auth = ServicioAuth(nueva_conexion, "s" * 48)
+    auth = ServicioAuth("s" * 48, bitacora=lambda: closing(nueva_conexion()))
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                      llm_model="m", api_origen=ORIGEN, auth_secreto="s" * 48)
     app = crear_app(config, auth=auth, conexion=nueva_conexion)

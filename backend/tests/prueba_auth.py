@@ -1,4 +1,5 @@
 """Ingreso con el SGA y sesiones contra PostgreSQL real, con el SGA simulado."""
+from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -57,8 +58,8 @@ def asignaturas(nueva_conexion):
 
 @pytest.fixture
 def auth(nueva_conexion, asignaturas, reloj):
-    return ServicioAuth(nueva_conexion, "s" * 48, ProveedorSimulado(SGA), asignaturas,
-                        ahora=lambda: reloj[0])
+    return ServicioAuth("s" * 48, ProveedorSimulado(SGA), asignaturas,
+                        ahora=lambda: reloj[0], bitacora=lambda: closing(nueva_conexion()))
 
 
 @pytest.mark.parametrize("correo", ["a@uti.edu.ec.otro.com", "a@mail.uti.edu.ec",
@@ -126,7 +127,7 @@ def test_el_bloqueo_es_por_usuario_y_no_depende_de_la_instancia(auth, nueva_cone
     for _ in range(5):
         with pytest.raises(AuthError):
             auth.ingresar(USUARIO, "mala")
-    otra = ServicioAuth(nueva_conexion, "s" * 48, ProveedorSimulado(SGA), asignaturas, ahora=lambda: reloj[0])
+    otra = ServicioAuth("s" * 48, ProveedorSimulado(SGA), asignaturas, ahora=lambda: reloj[0], bitacora=lambda: closing(nueva_conexion()))
     with pytest.raises(AuthError) as exc:
         otra.ingresar(" DOCENTE.uno ", CLAVE)
     assert exc.value.codigo == 429
@@ -188,8 +189,8 @@ def test_un_exito_en_vuelo_no_abre_sesion_si_otro_intento_bloqueo(nueva_conexion
                     otro.ingresar(usuario, "mala")
             return resultado
 
-    servicio = ServicioAuth(nueva_conexion, "s" * 48, Lento(SGA), asignaturas)
-    otro = ServicioAuth(nueva_conexion, "s" * 48, ProveedorSimulado(SGA), asignaturas)
+    servicio = ServicioAuth("s" * 48, Lento(SGA), asignaturas, bitacora=lambda: closing(nueva_conexion()))
+    otro = ServicioAuth("s" * 48, ProveedorSimulado(SGA), asignaturas, bitacora=lambda: closing(nueva_conexion()))
     with pytest.raises(AuthError) as exc:
         servicio.ingresar(USUARIO, CLAVE)
     assert exc.value.codigo == 429
@@ -197,7 +198,7 @@ def test_un_exito_en_vuelo_no_abre_sesion_si_otro_intento_bloqueo(nueva_conexion
 
 
 def test_sga_caido_da_503_sin_sesion_ni_fallo_contado(nueva_conexion, asignaturas, conn):
-    servicio = ServicioAuth(nueva_conexion, "s" * 48, SGACaido(SGA), asignaturas)
+    servicio = ServicioAuth("s" * 48, SGACaido(SGA), asignaturas, bitacora=lambda: closing(nueva_conexion()))
     for _ in range(6):
         with pytest.raises(AuthError) as exc:
             servicio.ingresar(USUARIO, CLAVE)
@@ -207,7 +208,7 @@ def test_sga_caido_da_503_sin_sesion_ni_fallo_contado(nueva_conexion, asignatura
 
 
 def test_otro_error_del_sga_da_503_y_no_cuenta(nueva_conexion, asignaturas, conn):
-    servicio = ServicioAuth(nueva_conexion, "s" * 48, SGAFalla(SGA), asignaturas)
+    servicio = ServicioAuth("s" * 48, SGAFalla(SGA), asignaturas, bitacora=lambda: closing(nueva_conexion()))
     for _ in range(7):
         with pytest.raises(AuthError) as exc:
             servicio.ingresar(USUARIO, CLAVE)
@@ -220,7 +221,7 @@ def test_error_del_sga_no_levanta_un_bloqueo_vigente(auth, nueva_conexion, asign
     for _ in range(5):
         with pytest.raises(AuthError):
             auth.ingresar(USUARIO, "mala")
-    caido = ServicioAuth(nueva_conexion, "s" * 48, SGAFalla(SGA), asignaturas, ahora=lambda: reloj[0])
+    caido = ServicioAuth("s" * 48, SGAFalla(SGA), asignaturas, ahora=lambda: reloj[0], bitacora=lambda: closing(nueva_conexion()))
     with pytest.raises(AuthError) as exc:
         caido.ingresar(USUARIO, CLAVE)
     assert exc.value.codigo == 429
@@ -228,7 +229,7 @@ def test_error_del_sga_no_levanta_un_bloqueo_vigente(auth, nueva_conexion, asign
 
 
 def test_sincronizacion_que_falla_no_impide_el_ingreso_ni_filtra_valores(nueva_conexion, asignaturas, caplog):
-    servicio = ServicioAuth(nueva_conexion, "s" * 48, SyncRota(SGA), asignaturas)
+    servicio = ServicioAuth("s" * 48, SyncRota(SGA), asignaturas, bitacora=lambda: closing(nueva_conexion()))
     with caplog.at_level(logging.DEBUG):
         token = servicio.ingresar(USUARIO, CLAVE)
     assert servicio.identificar(token) == CORREO_SGA
@@ -274,7 +275,7 @@ def test_la_clave_tecleada_como_usuario_no_queda_en_la_base_ni_en_registros(auth
 
 def test_sesion_directa_no_depende_de_la_instancia(auth, nueva_conexion, reloj):
     token = auth.sesion_directa(CORREO)
-    otra = ServicioAuth(nueva_conexion, "s" * 48, ahora=lambda: reloj[0])
+    otra = ServicioAuth("s" * 48, ahora=lambda: reloj[0], bitacora=lambda: closing(nueva_conexion()))
     assert otra.identificar(token) == CORREO
 
 
@@ -302,10 +303,10 @@ def test_sesion_se_renueva_por_actividad_y_logout_revoca(auth, reloj):
 
 
 @pytest.fixture
-def web(auth):
+def web(auth, nueva_conexion):
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                      llm_model="m", api_origen="https://materiales.example", auth_secreto="s" * 48)
-    with TestClient(crear_app(config, auth=auth, conexion=auth.conexion), base_url="https://materiales.example") as c:
+    with TestClient(crear_app(config, auth=auth, conexion=nueva_conexion), base_url="https://materiales.example") as c:
         yield c
 
 
@@ -347,7 +348,7 @@ def test_http_bloqueo_429_con_retry_after_y_persiste(web):
 
 
 def test_http_sga_caido_503_sin_cookie(nueva_conexion, asignaturas):
-    servicio = ServicioAuth(nueva_conexion, "s" * 48, SGACaido(SGA), asignaturas)
+    servicio = ServicioAuth("s" * 48, SGACaido(SGA), asignaturas, bitacora=lambda: closing(nueva_conexion()))
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                      llm_model="m", api_origen="https://materiales.example", auth_secreto="s" * 48)
     with TestClient(crear_app(config, auth=servicio, conexion=nueva_conexion),
@@ -444,7 +445,7 @@ class Registra(ProveedorSimulado):
 
 
 def test_correo_del_sga_con_mayusculas_se_normaliza_antes_de_sincronizar(nueva_conexion, asignaturas, conn):
-    servicio = ServicioAuth(nueva_conexion, "s" * 48, CorreoDelSGA(SGA, "  Docente.Uno@UTI.Edu.EC "), asignaturas)
+    servicio = ServicioAuth("s" * 48, CorreoDelSGA(SGA, "  Docente.Uno@UTI.Edu.EC "), asignaturas, bitacora=lambda: closing(nueva_conexion()))
     correo = servicio.identificar(servicio.ingresar(USUARIO, CLAVE))
     assert correo == CORREO_SGA
     assert {f["correo"] for f in conn.execute("select correo from materia_sga").fetchall()} == {CORREO_SGA}
@@ -453,7 +454,7 @@ def test_correo_del_sga_con_mayusculas_se_normaliza_antes_de_sincronizar(nueva_c
 
 
 def test_correo_del_sga_de_otro_dominio_da_403_sin_escribir(nueva_conexion, asignaturas, conn):
-    servicio = ServicioAuth(nueva_conexion, "s" * 48, CorreoDelSGA(SGA, "docente.uno@gmail.com"), asignaturas)
+    servicio = ServicioAuth("s" * 48, CorreoDelSGA(SGA, "docente.uno@gmail.com"), asignaturas, bitacora=lambda: closing(nueva_conexion()))
     with pytest.raises(AuthError) as exc:
         servicio.ingresar(USUARIO, CLAVE)
     assert exc.value.codigo == 403
@@ -464,7 +465,7 @@ def test_correo_del_sga_de_otro_dominio_da_403_sin_escribir(nueva_conexion, asig
 def test_el_usuario_llega_al_sga_sin_cambiar_mayusculas_y_el_bloqueo_no_las_distingue(
         nueva_conexion, asignaturas, conn):
     sga = Registra(SGA)
-    servicio = ServicioAuth(nueva_conexion, "s" * 48, sga, asignaturas)
+    servicio = ServicioAuth("s" * 48, sga, asignaturas, bitacora=lambda: closing(nueva_conexion()))
     for usuario in (" Docente.UNO ", "docente.uno", "DOCENTE.uno"):
         with pytest.raises(AuthError):
             servicio.ingresar(usuario, "mala")
@@ -475,7 +476,7 @@ def test_el_usuario_llega_al_sga_sin_cambiar_mayusculas_y_el_bloqueo_no_las_dist
 
 def test_http_el_usuario_llega_al_sga_sin_cambiar_mayusculas(nueva_conexion, asignaturas):
     sga = Registra(SGA)
-    servicio = ServicioAuth(nueva_conexion, "s" * 48, sga, asignaturas)
+    servicio = ServicioAuth("s" * 48, sga, asignaturas, bitacora=lambda: closing(nueva_conexion()))
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                      llm_model="m", api_origen="https://materiales.example", auth_secreto="s" * 48)
     with TestClient(crear_app(config, auth=servicio, conexion=nueva_conexion),
@@ -525,16 +526,16 @@ def test_registro_guarda_ingreso_fallos_bloqueo_y_salida(auth, conn):
 
 
 def test_registro_guarda_sga_no_disponible(nueva_conexion, asignaturas, conn):
-    servicio = ServicioAuth(nueva_conexion, "s" * 48, SGACaido(SGA), asignaturas)
+    servicio = ServicioAuth("s" * 48, SGACaido(SGA), asignaturas, bitacora=lambda: closing(nueva_conexion()))
     with pytest.raises(AuthError):
         servicio.ingresar(USUARIO, CLAVE)
     assert [f["evento"] for f in _registro(conn)] == ["sga_no_disponible"]
 
 
-def test_un_fallo_del_registro_no_impide_el_ingreso(auth, monkeypatch, caplog):
+def test_un_fallo_del_registro_no_impide_el_ingreso(auth, nueva_conexion, monkeypatch, caplog):
     def sin_tabla(*a, **k):
         raise RuntimeError("tabla no disponible")
-    conexion = auth.conexion
+    conexion = nueva_conexion  # Desde la 12d solo la bitácora usa la conexión inyectada.
 
     class Rota:
         def __init__(self):
@@ -551,7 +552,7 @@ def test_un_fallo_del_registro_no_impide_el_ingreso(auth, monkeypatch, caplog):
                 sin_tabla()
             return self.c.execute(sql, *a, **k)
 
-    monkeypatch.setattr(auth, "conexion", Rota)
+    monkeypatch.setattr(auth, "bitacora", lambda: closing(Rota()))
     with caplog.at_level(logging.WARNING):
         token = auth.ingresar(USUARIO, CLAVE)
     assert auth.identificar(token) == CORREO_SGA
@@ -587,6 +588,6 @@ def test_un_ingreso_fallido_no_crea_cuenta(auth, conn):
 
 
 def test_la_cuenta_se_crea_aunque_falle_la_sincronizacion(nueva_conexion, asignaturas, conn):
-    servicio = ServicioAuth(nueva_conexion, "s" * 48, SyncRota(SGA), asignaturas)
+    servicio = ServicioAuth("s" * 48, SyncRota(SGA), asignaturas, bitacora=lambda: closing(nueva_conexion()))
     servicio.ingresar(USUARIO, CLAVE)
     assert conn.execute("select correo from docente").fetchone()["correo"] == CORREO_SGA

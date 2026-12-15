@@ -39,7 +39,7 @@ def test_timeout_no_se_filtra_a_la_siguiente_solicitud(conn):
     # La bitácora de accesos no deja su statement_timeout en la conexión que usó.
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1", llm_model="m",
                      auth_secreto=SecretStr("s" * 32))
-    ControlAcceso(lambda: _Compartida(conn), config).registrar("10.0.0.1", None, "salud", "GET", 200, 5)
+    ControlAcceso(config, bitacora=lambda: closing(_Compartida(conn))).registrar("10.0.0.1", None, "salud", "GET", 200, 5)
     assert conn.execute("select count(*) n from acceso_api").fetchone()["n"] == 1
     assert _timeout(conn) == "0"
 

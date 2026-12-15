@@ -21,7 +21,9 @@ goteando bytes. Solo el 413 y el 408 difieren de FastAPI.
 
 `control.ip` y `control.registrar` corren en el ejecutor por omisión (`thread_sensitive=False`): fuera del
 ciclo de una solicitud de Django no hay `ThreadSensitiveContext`, y con el valor por omisión todas las
-solicitudes del proceso harían fila en un único hilo. Cada llamada usa su propia conexión (`prestar()`).
+solicitudes del proceso harían fila en un único hilo. La bitácora usa su propia conexión (`independiente`); la
+cuota va por la conexión del ORM de ese hilo del ejecutor, que ninguna solicitud de Django cierra: `_soltando_orm`
+la devuelve al pool al terminar (y descarta una rota al empezar).
 
 Cada rechazo lleva las cabeceras CORS de Starlette (`app.web.cors.cabeceras_simples`) y se registra en la
 bitácora de accesos (sin actor: todavía no se autenticó a nadie). Los errores de la cuota usan el mismo mapa
@@ -33,6 +35,8 @@ import asyncio
 import time
 
 from asgiref.sync import sync_to_async
+
+from django.db import close_old_connections
 
 from app.control.identidad import ProxyInvalido, operacion_segura
 from app.web.cors import cabeceras_simples
@@ -63,6 +67,21 @@ def _cabecera(scope, nombre: bytes) -> str | None:
             return valor.decode("latin-1")
     return None
 
+
+
+def _soltando_orm(funcion):
+    """Para lo que corre en un hilo del ejecutor fuera del ciclo de una solicitud (sin `request_finished`).
+
+    `close_old_connections()` al entrar descarta una conexión del ORM rota y al salir la devuelve al pool
+    (`CONN_MAX_AGE = 0`), como `con_orm` en las rutas de FastAPI.
+    """
+    def envoltura(*args, **kwargs):
+        close_old_connections()
+        try:
+            return funcion(*args, **kwargs)
+        finally:
+            close_old_connections()
+    return envoltura
 
 class LimiteJSON:
     def __init__(self, app, *, servicios=_servicios_del_proceso):
@@ -96,7 +115,7 @@ class LimiteJSON:
 
         if control is not None and con_cuerpo:
             try:
-                await sync_to_async(control.ip, thread_sensitive=False)(ip, operacion, scope["method"])
+                await sync_to_async(_soltando_orm(control.ip), thread_sensitive=False)(ip, operacion, scope["method"])
             except Exception as exc:  # noqa: BLE001 - el mapa decide (429, 503 o 500 sin detalle)
                 await responder(*traducir(exc))
                 return

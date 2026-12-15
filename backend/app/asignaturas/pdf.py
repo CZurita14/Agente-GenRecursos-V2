@@ -7,7 +7,7 @@ en «Generar herramientas» igual que una del SGA. Los mensajes nunca llevan tex
 import re
 
 from app.sga.proveedor import MateriaSGA
-from app.sga.sincronizar import MateriaEstado, procesar, registrar_materia_orm
+from app.sga.sincronizar import MateriaEstado, procesar, registrar_materia
 
 
 class PdfNoDisponible(Exception):
@@ -53,5 +53,5 @@ def importar(correo: str, datos: bytes, servicio) -> MateriaEstado:
                          nombre=str(portada.get("pf_nombre") or codigo)[:200],
                          carrera=str(portada.get("carrera") or "")[:200], estado="ACTIVA")
     estado = procesar(_UnSilabo(silabo), None, materia, correo, servicio)
-    registrar_materia_orm(correo, materia, estado)
+    registrar_materia(correo, materia, estado)
     return estado

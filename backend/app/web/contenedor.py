@@ -2,9 +2,10 @@
 
 `construir(config, ...)` arma los servicios con la misma configuración que antes vivía en `crear_app`:
 
-- Toda conexión pasa por un `PoolConexiones`. En producción (`conexion=None`) las conexiones salen del pool de
-  Django (el puente `conectar`), las bitácoras van por la conexión `independiente` y el candado del lote por su
-  alias `candados`. Con una fábrica inyectada (pruebas) todo va por esa fábrica y no hay bitácora aparte.
+- Auth, cuentas y cuotas van por la conexión del ORM del hilo. Lo que aún usa el puente pasa por un
+  `PoolConexiones`: en producción (`conexion=None`) sale del pool de Django (`conectar`), las bitácoras van por la
+  conexión `independiente` y el candado del lote por su alias `candados`. Con una fábrica inyectada (pruebas),
+  el puente y las bitácoras van por esa fábrica.
 - `ControlAcceso` solo existe con `AUTH_SECRETO`. `ServicioAuth` usa el proveedor SGA o `None` (el ingreso
   responde 503). Inyectar `auth` sin secreto es un `ValueError`.
 
@@ -18,6 +19,7 @@ configuración falla) lo arma entonces con `ajustes()`, y así el error de confi
 from __future__ import annotations
 
 import threading
+from contextlib import closing
 
 import httpx
 
@@ -117,20 +119,22 @@ def construir(config: Ajustes, *, transporte=None, auth=None, conexion=None) -> 
             asegurar_django()
         pool, aparte, del_lote = PoolConexiones(conectar, max_inactivas=0), independiente, candado
     else:
-        pool, aparte, del_lote = PoolConexiones(conexion), None, None
+        pool, del_lote = PoolConexiones(conexion), None
+        # Con una fábrica inyectada (pruebas), las bitácoras escriben por ella (el esquema de la prueba).
+        aparte = lambda: closing(pool())  # noqa: E731
     if auth is not None and config.auth_secreto is None:
         raise ValueError("La autenticación inyectada requiere AUTH_SECRETO para proteger cuotas y registros")
-    control = ControlAcceso(pool, config, bitacora=aparte) if config.auth_secreto else None
+    control = ControlAcceso(config, bitacora=aparte) if config.auth_secreto else None
     if auth is None and config.auth_secreto is not None:
         try:
             proveedor = crear_proveedor(config)
         except SGAError:
             proveedor = None  # Sin SGA configurado el ingreso responde 503; /auth/prueba sigue disponible.
-        auth = ServicioAuth(pool, config.auth_secreto.get_secret_value(), proveedor,
+        auth = ServicioAuth(config.auth_secreto.get_secret_value(), proveedor,
                             sincronizacion_max_s=config.sga_sincronizacion_max_s,
                             cuentas_locales=config.cuentas_locales, bitacora=aparte)
     return Contenedor(config, pool, transporte=transporte, del_lote=del_lote, control=control, auth=auth,
-                      cuentas=ServicioCuentas(pool))
+                      cuentas=ServicioCuentas())
 
 
 _actual: Contenedor | None = None

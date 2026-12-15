@@ -1,4 +1,5 @@
 """Sesión JWT en la cookie `sesion`: `auth_sesion` sigue siendo la fuente de verdad (revocación inmediata)."""
+from contextlib import closing
 import hashlib
 import importlib
 import importlib.util
@@ -34,8 +35,8 @@ def reloj():
 def auth(nueva_conexion, reloj):
     asignaturas = ServicioAsignaturas(cargar_catalogo(RAIZ / "kb/catalogo.yaml"),
                                       cargar_perfiles(RAIZ / "agentes"))
-    return ServicioAuth(nueva_conexion, "s" * 48, ProveedorSimulado(SGA), asignaturas,
-                        ahora=lambda: reloj[0], cuentas_locales=True)
+    return ServicioAuth("s" * 48, ProveedorSimulado(SGA), asignaturas,
+                        ahora=lambda: reloj[0], cuentas_locales=True, bitacora=lambda: closing(nueva_conexion()))
 
 
 def _carga(token: str) -> dict:
@@ -171,7 +172,7 @@ def test_salir_revoca(auth, conn):
 
 
 def test_desactivar_revoca(auth, nueva_conexion):
-    cuentas = ServicioCuentas(nueva_conexion)
+    cuentas = ServicioCuentas()
     cuentas.crear(LOCAL, "Docente Local", CLAVE_LOCAL, "admin@uti.edu.ec")
     token = auth.ingresar(LOCAL, CLAVE_LOCAL)
     assert auth.identificar(token) == LOCAL
@@ -180,7 +181,7 @@ def test_desactivar_revoca(auth, nueva_conexion):
 
 
 def test_restablecer_revoca(auth, nueva_conexion):
-    cuentas = ServicioCuentas(nueva_conexion)
+    cuentas = ServicioCuentas()
     cuentas.crear(LOCAL, "Docente Local", CLAVE_LOCAL, "admin@uti.edu.ec")
     token = auth.ingresar(LOCAL, CLAVE_LOCAL)
     cuentas.restablecer(LOCAL, "clave-restablecida-89")
@@ -188,7 +189,7 @@ def test_restablecer_revoca(auth, nueva_conexion):
 
 
 def test_cambiar_clave_propia_no_cierra_sesion(auth, nueva_conexion):
-    cuentas = ServicioCuentas(nueva_conexion)
+    cuentas = ServicioCuentas()
     cuentas.crear(LOCAL, "Docente Local", CLAVE_LOCAL, "admin@uti.edu.ec")
     token = auth.ingresar(LOCAL, CLAVE_LOCAL)
     cuentas.cambiar_clave(LOCAL, CLAVE_LOCAL, CLAVE_NUEVA)

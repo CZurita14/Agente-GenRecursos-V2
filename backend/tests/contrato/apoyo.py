@@ -15,6 +15,9 @@ from pathlib import Path
 import re
 import time
 
+import psycopg
+import pytest
+
 GOLDEN = Path(__file__).resolve().parent / "golden"
 IMPLEMENTACIONES = ("fastapi", "django")
 
@@ -120,21 +123,41 @@ def _rutas_django():
             yield metodo, ruta
 
 
+_PARCHES_BASE: list = []
+
+
 def tumbar_base(cliente) -> None:
     """Punto de extensión «base caída»: cierra lo abierto y hace fallar las conexiones nuevas.
 
-    - FastAPI: la fábrica inyectada levanta `psycopg.OperationalError` y el pool suelta sus conexiones.
-    - Django: lo mismo sobre su contenedor (sus servicios usan la fábrica inyectada).
-    Desde la 12a, `listar`, `materias` y `menu` de asignaturas van por el ORM, que esto no tumba: sus 503 de
-    `test_base_caida_503` los da antes la sesión (`ControlAcceso` y `ServicioAuth`, que siguen en la fábrica).
-    Cuando la sesión pase al ORM (12d) habrá que cerrar además la conexión de Django y hacer fallar
-    `ensure_connection`.
+    - El puente y las bitácoras: la fábrica inyectada levanta `psycopg.OperationalError` y el pool suelta sus
+      conexiones (FastAPI: `app.state.conexion`; Django: la de su contenedor).
+    - El ORM (cuotas, sesión, auth, cuentas y lo convertido en la 12a–c): `get_new_connection` del backend de
+      PostgreSQL levanta `psycopg.OperationalError` (Django lo entrega como `django.db.OperationalError`) y se
+      cierran las conexiones del ORM de este hilo. Las de los hilos de las rutas ya se cerraron al terminar su
+      solicitud (`request_finished` en Django, `con_orm` en FastAPI). El parche lo deshace `_base_restituida`
+      (conftest del contrato) al terminar la prueba.
     """
+    from django.db import connections
+    from django.db.backends.postgresql.base import DatabaseWrapper
+
+    def caida(self, conn_params):
+        raise psycopg.OperationalError("conexión rechazada (base caída en la prueba)")
+
     cliente.fabrica.caida = True
     if api_impl() == "fastapi":
         cliente.api.state.conexion.cerrar()
     else:
         cliente.api.contenedor.conexion.cerrar()
+    parche = pytest.MonkeyPatch()
+    parche.setattr(DatabaseWrapper, "get_new_connection", caida)
+    _PARCHES_BASE.append(parche)
+    connections.close_all()
+
+
+def restituir_base() -> None:
+    """Deshace los parches de `tumbar_base` (lo llama el conftest del contrato después de cada prueba)."""
+    while _PARCHES_BASE:
+        _PARCHES_BASE.pop().undo()
 
 
 INICIO_FIJO = datetime(2026, 1, 1, tzinfo=UTC)

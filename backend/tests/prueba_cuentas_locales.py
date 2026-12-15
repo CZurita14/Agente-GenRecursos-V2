@@ -1,4 +1,5 @@
 """Cuentas locales de la etapa de pruebas: alta por el administrador, ingreso sin el SGA y PDF del sílabo."""
+from contextlib import closing
 import json
 from pathlib import Path
 
@@ -34,8 +35,8 @@ def cliente(nueva_conexion):
         config = _config(**extra)
         asignaturas = ServicioAsignaturas(cargar_catalogo(RAIZ / "kb/catalogo.yaml"),
                                           cargar_perfiles(RAIZ / "agentes"))
-        auth = ServicioAuth(nueva_conexion, "s" * 48, ProveedorSimulado(SGA), asignaturas,
-                            cuentas_locales=config.cuentas_locales)
+        auth = ServicioAuth("s" * 48, ProveedorSimulado(SGA), asignaturas,
+                            cuentas_locales=config.cuentas_locales, bitacora=lambda: closing(nueva_conexion()))
         return TestClient(crear_app(config, auth=auth, conexion=nueva_conexion), base_url="https://testserver")
     return _crear
 

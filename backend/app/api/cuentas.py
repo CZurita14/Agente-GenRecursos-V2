@@ -30,26 +30,31 @@ def _admin(request: Request):
 
 
 @router.get("/admin/cuentas")
+@con_orm  # `cuenta_local`, `docente` y `materia_sga`.
 def listar(request: Request):
     return _admin(request).listar()
 
 
 @router.post("/admin/cuentas", status_code=201)
+@con_orm  # `cuenta_local`.
 def crear(datos: NuevaCuenta, request: Request):
     return _admin(request).crear(datos.correo, datos.nombre, datos.clave, request.state.usuario)
 
 
 @router.post("/admin/cuentas/{correo}/clave", status_code=204)
+@con_orm  # `cuenta_local` y `auth_sesion`.
 def restablecer(correo: str, datos: Clave, request: Request):
     _admin(request).restablecer(correo_institucional(correo), datos.clave)
 
 
 @router.post("/admin/cuentas/{correo}/estado", status_code=204)
+@con_orm  # `cuenta_local` y `auth_sesion`.
 def activar(correo: str, datos: Estado, request: Request):
     _admin(request).activar(correo_institucional(correo), datos.activa)
 
 
 @router.post("/auth/clave", status_code=204)
+@con_orm  # Cuota (`control_limite`) y `cuenta_local`.
 def cambiar_clave(datos: CambioClave, request: Request):
     if request.app.state.control is not None:
         # Cada intento cuenta, acierte o no: el mismo tope que la clave del panel de consumo.
@@ -64,7 +69,7 @@ async def subir_pdf(request: Request):
     correo = request.state.usuario
     if request.headers.get("content-type", "").split(";")[0].strip() != "application/pdf":
         raise HTTPException(415, "Sube el sílabo en PDF")
-    if await run_in_threadpool(cuentas.estado, correo) is None:
+    if await run_in_threadpool(con_orm(cuentas.estado), correo) is None:
         raise HTTPException(403, "Tus materias vienen del SGA")
     datos = await request.body()
     return await run_in_threadpool(_importar, request, correo, datos)

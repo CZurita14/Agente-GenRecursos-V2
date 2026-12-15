@@ -42,6 +42,7 @@ def modo(request: Request):
 
 
 @router.post("/prueba")
+@con_orm  # Cuota (`control_limite`) y `auth_sesion`.
 def prueba(datos: AccesoPrueba, request: Request, response: Response):
     # La ruta no existe para quien no tenga el modo encendido; en producción la configuración lo prohíbe.
     if not request.app.state.config.acceso_prueba:
@@ -56,6 +57,7 @@ def prueba(datos: AccesoPrueba, request: Request, response: Response):
 
 
 @router.get("/yo")
+@con_orm  # `cuenta_local`.
 def yo(request: Request):
     config = request.app.state.config
     rol = "administrador" if request.state.usuario in config.administradores else "docente"
@@ -66,6 +68,7 @@ def yo(request: Request):
 
 
 @router.post("/salir")
+@con_orm  # `auth_sesion`.
 def salir(request: Request, response: Response):
     servicio(request).salir(request.cookies.get("sesion"), getattr(request.state, "ip", "sin-ip"))
     response.delete_cookie("sesion", path="/", secure=True, httponly=True, samesite="lax")

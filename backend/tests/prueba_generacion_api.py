@@ -1,5 +1,5 @@
 """A4 HTTP + cola + coordinador simulado; sin GPU ni correos reales."""
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from copy import deepcopy
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
@@ -25,7 +25,7 @@ HEADERS = {"Origin": ORIGEN}
 @pytest.fixture
 def entorno(nueva_conexion, silabo, conn, monkeypatch):
     clientes = {}
-    auth = ServicioAuth(nueva_conexion, "s" * 48)
+    auth = ServicioAuth("s" * 48, bitacora=lambda: closing(nueva_conexion()))
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                      llm_model="m", api_origen=ORIGEN, auth_secreto="s" * 48)
     app = crear_app(config, auth=auth, conexion=nueva_conexion)

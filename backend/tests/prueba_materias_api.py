@@ -1,4 +1,5 @@
 """V2: las materias del docente salen del SGA; ya no se sube ningún PDF."""
+from contextlib import closing
 import json
 from pathlib import Path
 
@@ -20,7 +21,7 @@ CLAVES = {"id_sga", "codigo_pf", "paralelo", "nombre", "carrera", "estado_sga", 
 
 @pytest.fixture
 def entorno(nueva_conexion):
-    auth = ServicioAuth(nueva_conexion, "s" * 48)
+    auth = ServicioAuth("s" * 48, bitacora=lambda: closing(nueva_conexion()))
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                      llm_model="m", api_origen=ORIGEN, auth_secreto="s" * 48)
     app = crear_app(config, auth=auth, conexion=nueva_conexion)

@@ -6,7 +6,7 @@ from starlette.testclient import TestClient
 
 from app.config import ajustes
 from tests.contrato.apoyo import (ImplementacionAusente, construir_app, fijar_inicio_servicio,
-                                  variables_de_ajustes)
+                                  restituir_base, variables_de_ajustes)
 from tests.contrato.escenario import (BASE_URL, FabricaConexiones, TransporteIA, config_cuentas_locales,
                                       config_sga, escenario_completo)
 
@@ -24,6 +24,15 @@ def _entorno_aislado(monkeypatch):
     for nombre in variables_de_ajustes():
         monkeypatch.delenv(nombre, raising=False)
     fijar_inicio_servicio(monkeypatch)
+
+
+@pytest.fixture(autouse=True)
+def _base_restituida():
+    """Deshace el parche del ORM de `tumbar_base` al terminar cada prueba (pase o falle)."""
+    try:
+        yield
+    finally:
+        restituir_base()
 
 
 @pytest.fixture

@@ -1,5 +1,5 @@
 """Panel de consumo de tokens: alcance por cuenta, desgloses, costo y clave del panel."""
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from datetime import datetime, timedelta, timezone
 import io
 import json
@@ -30,7 +30,7 @@ def hash_clave():
 
 @pytest.fixture
 def entorno(nueva_conexion, hash_clave):
-    auth = ServicioAuth(nueva_conexion, "s" * 48, ProveedorSimulado(SGA))
+    auth = ServicioAuth("s" * 48, ProveedorSimulado(SGA), bitacora=lambda: closing(nueva_conexion()))
 
     def construir(**kw):
         kw.setdefault("consumo_clave_hash", hash_clave)

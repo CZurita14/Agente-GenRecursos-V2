@@ -12,7 +12,7 @@ from app.config import RAIZ
 from app.errores import ErrorDominio
 from app.fuentes.searchapi import fuentes_momento_orm
 from app.herramientas.imagenes import Imagen, guardar_orm, leer
-from app.sga.sincronizar import MateriaEstado, procesar, registrar_materia_orm
+from app.sga.sincronizar import MateriaEstado, procesar, registrar_materia
 from tests.prueba_fuentes import _asignatura, _config, _http
 from tests.prueba_imagenes import PNG
 
@@ -64,15 +64,15 @@ def test_exigir_acceso_orm_requiere_atomic_y_retiene_la_fila(conn):
     assert e.value.codigo == 404
 
 
-def test_registrar_materia_orm_hace_upsert_con_now(conn):
+def test_registrar_materia_hace_upsert_con_now(conn):
     materia = SimpleNamespace(id_sga="9", codigo_pf="PF-1", paralelo="A", nombre="Uno", carrera="Software",
                               estado="ACTIVA")
     estado = MateriaEstado(id_sga="9", codigo_pf="PF-1", paralelo="A", nombre="Uno", estado="invalida",
                            fallos=["x: falta"])
-    registrar_materia_orm("yo@uti.edu.ec", materia, estado)
+    registrar_materia("yo@uti.edu.ec", materia, estado)
     primera = conn.execute("select * from materia_sga").fetchone()
     aid = _asig(conn, "yo@uti.edu.ec", "PF-1")
-    registrar_materia_orm("yo@uti.edu.ec", SimpleNamespace(**{**vars(materia), "nombre": "Dos"}),
+    registrar_materia("yo@uti.edu.ec", SimpleNamespace(**{**vars(materia), "nombre": "Dos"}),
                           MateriaEstado(id_sga="9", codigo_pf="PF-1", paralelo="A", nombre="Dos",
                                         estado="importada", asignatura_id=str(aid)))
     filas = conn.execute("select * from materia_sga").fetchall()

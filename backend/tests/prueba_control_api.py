@@ -1,5 +1,5 @@
 """A5: cuotas persistentes, permisos administrativos y registro mínimo."""
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from datetime import datetime, timezone
 import json
 import logging
@@ -20,7 +20,7 @@ SGA = Path(__file__).parent / "fixtures" / "sga"
 @pytest.fixture
 def entorno(nueva_conexion):
     sga = ProveedorSimulado(SGA)
-    auth = ServicioAuth(nueva_conexion, "s" * 48, sga)
+    auth = ServicioAuth("s" * 48, sga, bitacora=lambda: closing(nueva_conexion()))
 
     def construir(**kw):
         config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
@@ -145,7 +145,7 @@ def test_fallo_de_auditoria_no_revierte_respuesta_ni_filtra_error(entorno, caplo
     def falla():
         raise RuntimeError("CANARIO-PRIVADO")
 
-    app.state.control.conexion = falla
+    app.state.control.bitacora = falla  # Desde la 12d, la bitácora es lo único que usa la conexión aparte.
     with caplog.at_level(logging.WARNING):
         r = c.get("/auth/yo")
     assert r.status_code == 200
@@ -216,11 +216,12 @@ def test_peticiones_reutilizan_conexiones(nueva_conexion):
         creadas.append(1)
         return nueva_conexion()
 
-    auth = ServicioAuth(contar, "s" * 48)
+    auth = ServicioAuth("s" * 48, bitacora=lambda: closing(contar()))
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                      llm_model="m", api_origen=ORIGEN, auth_secreto="s" * 48)
     app = crear_app(config, auth=auth, conexion=contar)
-    auth.conexion = app.state.conexion  # Como en producción: la sesión usa la fábrica de la app.
+    # Como en producción: la bitácora de ingresos usa la fábrica de la app (la sesión va por el ORM).
+    auth.bitacora = lambda: closing(app.state.conexion())
     with TestClient(app, base_url=ORIGEN, client=("198.51.100.30", 1)) as c:
         c.cookies.set("sesion", auth.sesion_directa("docente@uti.edu.ec"))
         antes = len(creadas)
