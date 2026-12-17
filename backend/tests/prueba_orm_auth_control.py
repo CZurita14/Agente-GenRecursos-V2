@@ -573,3 +573,50 @@ def test_limite_json_devuelve_la_conexion_del_orm_del_ejecutor(conn):
     envoltura, psycopg_conn = control.conexiones[0]
     assert envoltura is not connections["default"]  # Corrió en otro hilo.
     assert psycopg_conn is not None and envoltura.connection is None  # Devuelta al pool.
+
+
+class _ControlAgotado(_ControlOrm):
+    """La cuota por IP ya agotada; `registrar` del 429 cobra `audit_429_minuto` por el ORM, como el real."""
+
+    def __init__(self):
+        super().__init__()
+        self.estados = []
+
+    def ip(self, *args):
+        from app.control.limites import LimiteExcedido
+        raise LimiteExcedido(7)
+
+    def registrar(self, ip, actor, operacion, metodo, estado, duracion_ms):
+        self.estados.append(estado)
+        _ControlOrm.ip(self)
+
+
+def test_limite_json_devuelve_la_conexion_del_registro_del_429(conn):
+    """Django: el 429 de `LimiteJSON` registra en un hilo del ejecutor que ninguna solicitud cierra."""
+    from tests.prueba_middleware_django import _correr
+    from tests.contrato.escenario import config_sga
+
+    control = _ControlAgotado()
+    estado, cabeceras, *_ = _correr(config_sga(), control=control)
+    assert (estado, cabeceras["retry-after"], control.estados) == (429, "7", [429])
+    envoltura, psycopg_conn = control.conexiones[0]
+    assert envoltura is not connections["default"]  # Corrió en otro hilo.
+    assert psycopg_conn is not None and envoltura.connection is None  # Devuelta al pool.
+
+
+def test_fastapi_devuelve_la_conexion_del_registro_del_429(nueva_conexion):
+    """FastAPI: el middleware registra el 429 en un hilo del threadpool; `con_orm` devuelve la conexión."""
+    from app.api.aplicacion import crear_app
+    from app.config import Ajustes
+
+    config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
+                     llm_model="m", api_origen="https://materiales.example", auth_secreto=SECRETO)
+    app = crear_app(config, conexion=nueva_conexion)
+    control = _ControlAgotado()
+    with TestClient(app, base_url="https://materiales.example") as c:
+        app.state.control = control
+        r = c.get("/auth/yo")
+    assert (r.status_code, r.headers["retry-after"], control.estados) == (429, "7", [429])
+    envoltura, psycopg_conn = control.conexiones[0]
+    assert envoltura is not connections["default"]
+    assert psycopg_conn is not None and envoltura.connection is None

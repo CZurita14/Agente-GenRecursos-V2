@@ -37,7 +37,7 @@ def _reloj_de_la_base() -> datetime:
     sesión con otra `TimeZone` daría la hora local marcada como UTC. Antes, psycopg leía el desfase del texto.
     """
     segundos = filas("select extract(epoch from clock_timestamp()) as ahora")[0]["ahora"]
-    enteros = int(segundos // 1)
+    enteros = math.floor(segundos)  # Hacia abajo también antes de 1970 (`Decimal // 1` trunca hacia cero).
     return _EPOCH + timedelta(seconds=enteros, microseconds=int((segundos - enteros) * 1_000_000))
 
 

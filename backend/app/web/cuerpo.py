@@ -21,9 +21,11 @@ goteando bytes. Solo el 413 y el 408 difieren de FastAPI.
 
 `control.ip` y `control.registrar` corren en el ejecutor por omisión (`thread_sensitive=False`): fuera del
 ciclo de una solicitud de Django no hay `ThreadSensitiveContext`, y con el valor por omisión todas las
-solicitudes del proceso harían fila en un único hilo. La bitácora usa su propia conexión (`independiente`); la
-cuota va por la conexión del ORM de ese hilo del ejecutor, que ninguna solicitud de Django cierra: `_soltando_orm`
-la devuelve al pool al terminar (y descarta una rota al empezar).
+solicitudes del proceso harían fila en un único hilo. Las dos usan la conexión del ORM de ese hilo del ejecutor,
+que ninguna solicitud de Django cierra: `control.ip` cobra la cuota por IP, y `control.registrar`, con un 429,
+cobra `audit_429_minuto` antes de escribir la bitácora (esta va por su propia conexión, `independiente`). Por
+eso las dos van envueltas en `_soltando_orm`, que devuelve la conexión al pool al terminar (y descarta una rota
+al empezar).
 
 Cada rechazo lleva las cabeceras CORS de Starlette (`app.web.cors.cabeceras_simples`) y se registra en la
 bitácora de accesos (sin actor: todavía no se autenticó a nadie). Los errores de la cuota usan el mismo mapa
@@ -110,7 +112,7 @@ class LimiteJSON:
         async def responder(estado, detalle, cabeceras=None):
             await self._responder(send, scope, config, estado, detalle, cabeceras or {})
             if control is not None and not sonda:
-                await sync_to_async(control.registrar, thread_sensitive=False)(
+                await sync_to_async(_soltando_orm(control.registrar), thread_sensitive=False)(
                     ip, None, operacion, scope["method"], estado, int((time.monotonic() - inicio) * 1000))
 
         if control is not None and con_cuerpo:

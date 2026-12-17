@@ -127,7 +127,8 @@ def crear_app(config: Ajustes | None = None, *, transporte=None, auth=None, cone
             logging.getLogger(__name__).warning("Solicitud fallida (%s)", type(exc).__name__)
             respuesta = JSONResponse({"detail": "No se pudo completar la solicitud"}, status_code=500)
         if app.state.control is not None:
-            await run_in_threadpool(app.state.control.registrar, ip, request.state.usuario, operacion,
+            # `con_orm`: con un 429, `registrar` cobra `audit_429_minuto` por el ORM antes de la bitácora.
+            await run_in_threadpool(con_orm(app.state.control.registrar), ip, request.state.usuario, operacion,
                                      request.method, respuesta.status_code, int((time.monotonic() - inicio) * 1000))
         return respuesta
 
