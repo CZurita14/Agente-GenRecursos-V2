@@ -1,4 +1,4 @@
-"""Pool mínimo de conexiones para la API.
+"""Pool mínimo de conexiones psycopg (o préstamos del puente) para la API.
 
 Cada petición autenticada usaba al menos cinco conexiones nuevas (cuotas, sesión,
 ruta, auditoría) a unos 15 ms cada una. El pool las reutiliza sin cambiar el código
@@ -14,21 +14,21 @@ del pool de Django (`max_size`) sin usarlos. Con una fábrica propia (las prueba
 import threading
 from collections.abc import Callable
 
-import psycopg
+from psycopg.errors import Error as ErrorPsycopg, InterfaceError
 from psycopg.pq import TransactionStatus
 
 
 class _Prestamo:
     """Conexión prestada: delega todo y, al cerrarse, vuelve al pool una sola vez."""
 
-    def __init__(self, pool: "PoolConexiones", conn: psycopg.Connection):
+    def __init__(self, pool: "PoolConexiones", conn):
         object.__setattr__(self, "_pool", pool)
         object.__setattr__(self, "_conn", conn)
 
     def __getattr__(self, nombre):
         conn = self.__dict__["_conn"]
         if conn is None:
-            raise psycopg.InterfaceError("la conexión ya fue devuelta al pool")
+            raise InterfaceError("la conexión ya fue devuelta al pool")
         return getattr(conn, nombre)
 
     def __setattr__(self, nombre, valor):
@@ -48,11 +48,11 @@ class _Prestamo:
 
 
 class PoolConexiones:
-    def __init__(self, fabrica: Callable[[], psycopg.Connection], max_inactivas: int = 10):
+    def __init__(self, fabrica: Callable[[], object], max_inactivas: int = 10):
         if max_inactivas < 0:
             raise ValueError("max_inactivas no puede ser negativo")
         self._fabrica, self._max = fabrica, max_inactivas
-        self._libres: list[psycopg.Connection] = []
+        self._libres: list = []
         self._candado = threading.Lock()
 
     def __call__(self) -> _Prestamo:
@@ -60,7 +60,7 @@ class PoolConexiones:
             conn = self._libres.pop() if self._libres else None
         return _Prestamo(self, conn if conn is not None else self._fabrica())
 
-    def _devolver(self, conn: psycopg.Connection) -> None:
+    def _devolver(self, conn) -> None:
         if self._max == 0:
             conn.close()  # Nada que guardar: el `close()` del puente ya la limpia y la devuelve a Django.
             return
@@ -77,7 +77,7 @@ class PoolConexiones:
                     # ajustes legítimos de la conexión, como el search_path.
                     conn.execute("reset statement_timeout")
                     conn.execute("reset lock_timeout")
-            except psycopg.Error:
+            except ErrorPsycopg:
                 reutilizable = False
         with self._candado:
             if reutilizable and len(self._libres) < self._max:

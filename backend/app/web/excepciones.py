@@ -13,14 +13,13 @@ from __future__ import annotations
 import json
 import logging
 
-import django.db
-import psycopg
 import pydantic
 from django.http import Http404, HttpResponse
 from rest_framework import exceptions as drf
 
 from app.auth.servicio import AuthError
 from app.control.limites import LimiteExcedido
+from app.db.crudo import ERRORES_BASE
 from app.errores import ErrorDominio
 from app.llm.cliente import ServidorNoDisponible
 
@@ -56,7 +55,7 @@ def traducir(exc: BaseException) -> tuple[int, str, dict[str, str]]:
         return exc.codigo, exc.mensaje, ({"Retry-After": str(exc.reintentar)} if exc.reintentar is not None else {})
     if isinstance(exc, ServidorNoDisponible):
         return 503, "Servidor de IA no disponible", {}
-    if isinstance(exc, (psycopg.Error, django.db.Error)):
+    if isinstance(exc, ERRORES_BASE):
         # Incluye `LockNotAvailable` (el candado ocupado de «Preparar el parcial»), igual que en FastAPI.
         return 503, SERVICIO_NO_DISPONIBLE, {}
     if isinstance(exc, (pydantic.ValidationError, drf.ValidationError, drf.ParseError, drf.UnsupportedMediaType)):

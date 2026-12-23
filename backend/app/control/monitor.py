@@ -14,13 +14,18 @@ Acceso: `Authorization: Bearer <token del monitor>`. En la configuración solo v
 Privacidad: los eventos salen de las tablas de trabajos y de sincronización, y solo llevan la
 herramienta, el ámbito, el estado, duraciones, tokens y rutas de campos. Nunca correos, nombres,
 texto del sílabo, contenido de recursos, conversaciones ni razonamiento del modelo.
+
+Las dos consultas (el conteo con `filter` y `now()`, y la unión de eventos con `extract(epoch …)`, `md5` y la
+comparación de filas `(ts, id) > (…)`) no salen igual del ORM: van literales por `crudo.filas`, sobre la conexión del
+ORM del hilo y con 3 s por consulta (`crudo.lectura`).
 """
 import base64
-from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
+import json
 
+from app.db.crudo import filas, lectura
 from app.errores import ErrorDominio
 from app.exportar.html import NOMBRES
 from app.exportar.presentacion import nombre_ambito
@@ -49,22 +54,12 @@ def autorizar(autorizacion: str, config) -> str:
     return config.monitor_agent_id
 
 
-@contextmanager
-def _conexion(conexion):
-    """Conexión con 3 s por consulta; `set local` dentro de una transacción, así el límite no sigue en ella."""
-    with closing(conexion()) as conn:
-        conn.autocommit = True
-        with conn.transaction():
-            conn.execute("set local statement_timeout to '3s'")
-            yield conn
-
-
 def capacidades(agente: str) -> dict:
     return {"protocolVersion": "1", "agentId": agente, "configuration": False, "training": False,
             "weightRules": {}}
 
 
-def salud(conexion) -> dict:
+def salud() -> dict:
     metricas: dict = {}
     if _PROCESO is not None:
         try:
@@ -73,9 +68,9 @@ def salud(conexion) -> dict:
         except Exception:  # noqa: BLE001
             metricas = {}
     try:
-        with _conexion(conexion) as conn:
-            f = conn.execute("select count(*) total, count(*) filter (where not ok) fallos from llamada_llm "
-                             "where creado >= now() - %s", (VENTANA_ERRORES,)).fetchone()
+        with lectura():
+            f = filas("select count(*) total, count(*) filter (where not ok) fallos from llamada_llm "
+                      "where creado >= now() - %s", (VENTANA_ERRORES,))[0]
     except Exception:  # noqa: BLE001 - sin base de datos el Generador no puede atender
         return {"status": "not_ready", "metrics": metricas}
     estado = "ready"
@@ -160,15 +155,18 @@ def _evento(agente: str, f: dict) -> dict:
             "metadata": metadata}
 
 
-def eventos(conexion, agente: str, limit: int, cursor: str | None) -> dict:
+def eventos(agente: str, limit: int, cursor: str | None) -> dict:
     desde, desde_id = _leer_cursor(cursor)
-    with _conexion(conexion) as conn:
-        filas = list(conn.execute(_SQL, (desde, desde_id, limit + 1)))
+    with lectura():
+        encontrados = filas(_SQL, (desde, desde_id, limit + 1))
+    for f in encontrados:
+        if f["fallos"] is not None:
+            f["fallos"] = json.loads(f["fallos"])  # `crudo.filas` entrega `jsonb` como texto.
     inicio = {"ts": INICIO_SERVICIO, "id": f"servicio:{INICIO_SERVICIO.isoformat()}", "clase": "servicio"}
     if (inicio["ts"], inicio["id"]) > (desde, desde_id):
-        filas.append(inicio)
-        filas.sort(key=lambda f: (f["ts"], f["id"]))
-    pagina, hay_mas = filas[:limit], len(filas) > limit
+        encontrados.append(inicio)
+        encontrados.sort(key=lambda f: (f["ts"], f["id"]))
+    pagina, hay_mas = encontrados[:limit], len(encontrados) > limit
     salida = []
     for f in pagina:
         if f["clase"] == "servicio":

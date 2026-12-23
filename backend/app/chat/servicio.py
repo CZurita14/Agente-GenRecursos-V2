@@ -97,7 +97,7 @@ class ServicioChat:
                     raise ErrorDominio(422, motivo)
             # insert into chat_pedido (…) values (…) returning *: las columnas con DEFAULT (id, orden, estado,
             # trabajos, creado, uso_mejora) vuelven por RETURNING, así que `como_fila` es la fila de `returning *`.
-            # Un `None` en un JSONField es NULL de SQL, como antes `None` sin `Jsonb`.
+            # Un `None` en un JSONField es NULL de SQL, no el `null` de JSON.
             fila = como_fila(ChatPedido.objects.create(
                 asignatura_id=aid, usuario=usuario, peticion_id=peticion_id, mensaje=mensaje, recurso_id=recurso_id,
                 revision=revision, accion=accion if accion else None, entrada_accion=accion if accion else None,

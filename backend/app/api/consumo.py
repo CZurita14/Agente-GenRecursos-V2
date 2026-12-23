@@ -55,7 +55,8 @@ def desbloquear(datos: Desbloqueo, request: Request, response: Response):
 
 
 @router.get("")
+@con_orm  # Permisos y agregados del panel.
 def consumo(request: Request, desde: date | None = None, hasta: date | None = None, asignatura: UUID | None = None):
     _exigir_acceso(request)
-    return panel.consumo_cuenta(request.app.state.conexion, request.app.state.config, request.state.usuario,
-                                desde, hasta, asignatura, _ahora().date())
+    return panel.consumo_cuenta(request.app.state.config, request.state.usuario, desde, hasta, asignatura,
+                                _ahora().date())

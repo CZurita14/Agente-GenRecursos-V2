@@ -8,8 +8,6 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
-import django.db
-import psycopg
 
 from app.api.asignaturas import router as asignaturas_router
 from app.api.admin import router as admin_router
@@ -27,6 +25,7 @@ from app.api.orm import con_orm
 from app.config import Ajustes, ajustes
 from app.control.identidad import ProxyInvalido, ip_cliente, operacion_segura
 from app.control.limites import LimiteExcedido
+from app.db.crudo import ERRORES_BASE
 from app.operacion import preparado
 from app.web.contenedor import construir
 
@@ -120,8 +119,7 @@ def crear_app(config: Ajustes | None = None, *, transporte=None, auth=None, cone
         except LimiteExcedido as exc:
             respuesta = JSONResponse({"detail": "Demasiadas solicitudes"}, status_code=429,
                                      headers={"Retry-After": str(exc.reintentar)})
-        except (psycopg.Error, django.db.Error):
-            # Las cuotas y la sesión van por el ORM (`django.db.Error` envuelve el de psycopg).
+        except ERRORES_BASE:  # Las cuotas y la sesión van por el ORM (`django.db.Error` envuelve el de psycopg).
             respuesta = JSONResponse({"detail": "Servicio temporalmente no disponible"}, status_code=503)
         except Exception as exc:
             logging.getLogger(__name__).warning("Solicitud fallida (%s)", type(exc).__name__)
@@ -162,8 +160,7 @@ def crear_app(config: Ajustes | None = None, *, transporte=None, auth=None, cone
 
     @app.api_route("/salud/listo", methods=["GET", "HEAD"])
     async def listo():
-        ok = await run_in_threadpool(preparado, config, conexion=conexion,
-                                    perfiles=getattr(app.state, "perfiles", {}))
+        ok = await run_in_threadpool(preparado, config, perfiles=getattr(app.state, "perfiles", {}))
         return JSONResponse({"estado": "ok" if ok else "no-listo"},
                             status_code=200 if ok else 503,
                             headers={"Cache-Control": "no-store"})

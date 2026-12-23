@@ -15,29 +15,20 @@ from fastapi import FastAPI
 
 from app.api.monitor_uti import router
 from app.config import Ajustes, ajustes
-from app.db.conexion import asegurar_django, conectar
-from app.db.pool import PoolConexiones
+from app.db.conexion import asegurar_django
 
 
-def crear_app_monitor(config: Ajustes | None = None, *, conexion=None) -> FastAPI:
+def crear_app_monitor(config: Ajustes | None = None) -> FastAPI:
     config = config or ajustes()
-    if conexion is None:
-        asegurar_django()  # Las conexiones salen del pool de Django (el puente), que las reutiliza.
-        pool = PoolConexiones(conectar, max_inactivas=0)
-    else:
-        pool = PoolConexiones(conexion)
+    asegurar_django()  # Las consultas van por el ORM (`con_orm` devuelve la conexión del hilo al pool).
 
     @asynccontextmanager
     async def vida(app):
         logging.getLogger("uvicorn.access").disabled = True  # no registrar rutas ni cabeceras
-        try:
-            yield
-        finally:
-            pool.cerrar()
+        yield
 
     app = FastAPI(lifespan=vida, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.config = config
-    app.state.conexion = pool
     app.include_router(router)
     return app
 

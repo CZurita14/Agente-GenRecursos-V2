@@ -37,7 +37,7 @@ class ConsumoAdmin(APIView):
         servicios = contenedor.obtener()
         if request.usuario not in servicios.config.administradores:
             raise ErrorDominio(403, "Solo administradores")
-        return Response(panel.consumo_admin(servicios.conexion, desde, hasta, _ahora().date()))
+        return Response(panel.consumo_admin(desde, hasta, _ahora().date()))
 
 
 class Consumo(APIView):
@@ -52,8 +52,7 @@ class Consumo(APIView):
                 request.COOKIES.get(panel.COOKIE, ""), request.COOKIES.get("sesion", ""),
                 config.auth_secreto.get_secret_value(), _ahora()):
             raise ErrorDominio(403, "Ingresa la clave del panel")
-        return Response(panel.consumo_cuenta(servicios.conexion, config, request.usuario, desde, hasta, asignatura,
-                                             _ahora().date()))
+        return Response(panel.consumo_cuenta(config, request.usuario, desde, hasta, asignatura, _ahora().date()))
 
 
 class Desbloquear(APIView):

@@ -2,17 +2,20 @@
 
 Lo comparten los routers de FastAPI (`app/api/consumo.py`, `app/api/admin.py`) y las vistas de Django
 (`app/web/vistas/consumo.py`): los intervalos, las consultas, la cookie firmada del desbloqueo y el saldo de
-SearchAPI salen de aquí, con los mismos textos. Los errores son `ErrorDominio`.
+SearchAPI salen de aquí, con los mismos textos. Los errores son `ErrorDominio`. Las consultas van por la conexión
+del ORM del hilo, en una transacción con 3 s por consulta (`crudo.lectura`).
 
 La clave del panel nunca llega a logs ni a la bitácora (que no guarda cuerpos). El desbloqueo deja una cookie
 HttpOnly firmada con AUTH_SECRETO, ligada al hash del token de sesión y válida 30 minutos.
 """
-from contextlib import closing
 from datetime import date, datetime, time, timedelta, timezone
 import hashlib
 import hmac
 
+from django.db.models import Q
+
 from app.control.consumo import resumen
+from app.db.crudo import filas, lectura
 from app.errores import ErrorDominio
 
 DURACION = timedelta(minutes=30)
@@ -42,7 +45,7 @@ def _limites(desde: date, hasta: date) -> tuple[datetime, datetime]:
             datetime.combine(hasta + timedelta(days=1), time.min, tzinfo=timezone.utc))
 
 
-def consumo_admin(conexion, desde: date | None, hasta: date | None, hoy: date) -> dict:
+def consumo_admin(desde: date | None, hasta: date | None, hoy: date) -> dict:
     """Métricas agregadas por rol de todas las cuentas: solo administradores (lo comprueba el llamador)."""
     hasta = hasta or hoy
     if desde is None and hasta < date.min + timedelta(days=6):
@@ -51,41 +54,32 @@ def consumo_admin(conexion, desde: date | None, hasta: date | None, hoy: date) -
     if hasta < desde or (hasta - desde).days >= 31 or hasta == date.max:
         raise ErrorDominio(422, "Intervalo máximo de 31 días")
     inicio, fin = _limites(desde, hasta)
-    with closing(conexion()) as conn:
-        conn.autocommit = True
-        # `set local`: el límite vale para esta consulta y muere con la transacción.
-        with conn.transaction():
-            conn.execute("set local statement_timeout to '3s'")
-            filas = conn.execute("select case when rol in ('worker','revisor','coordinador') then rol else 'otro' end rol,"
-                                 "count(*) llamadas,sum(tokens_entrada) tokens_entrada,sum(tokens_salida) tokens_salida,"
-                                 "sum(segundos) segundos,count(*) filter (where not ok) fallos "
-                                 "from llamada_llm where creado>=%s and creado<%s group by 1 order by 1",
-                                 (inicio, fin)).fetchall()
-    totales = {k: sum(f[k] for f in filas) for k in ("llamadas", "tokens_entrada", "tokens_salida", "segundos", "fallos")}
-    return {"desde": desde, "hasta": hasta, "por_rol": filas, "totales": totales}
+    with lectura():
+        # Literal: el ORM no agrupa ni ordena por la posición de la expresión (`group by 1 order by 1`) igual.
+        por_rol = filas("select case when rol in ('worker','revisor','coordinador') then rol else 'otro' end rol,"
+                        "count(*) llamadas,sum(tokens_entrada) tokens_entrada,sum(tokens_salida) tokens_salida,"
+                        "sum(segundos) segundos,count(*) filter (where not ok) fallos "
+                        "from llamada_llm where creado>=%s and creado<%s group by 1 order by 1", (inicio, fin))
+    totales = {k: sum(f[k] for f in por_rol) for k in ("llamadas", "tokens_entrada", "tokens_salida", "segundos", "fallos")}
+    return {"desde": desde, "hasta": hasta, "por_rol": por_rol, "totales": totales}
 
 
-def consumo_cuenta(conexion, config, correo: str, desde: date | None, hasta: date | None, asignatura,
-                   hoy: date) -> dict:
+def consumo_cuenta(config, correo: str, desde: date | None, hasta: date | None, asignatura, hoy: date) -> dict:
     """Consumo de los Proyectos Formativos de `correo` (propios o compartidos), o de uno solo (`asignatura`)."""
+    from app.nucleo.models import Asignatura, AsignaturaAcceso
     hasta = hasta or hoy
     desde = desde or hasta - timedelta(days=6)
     if hasta < desde or (hasta - desde).days >= 31:
         raise ErrorDominio(422, "Intervalo máximo de 31 días")
     inicio, fin = _limites(desde, hasta)
-    with closing(conexion()) as conn:
-        conn.autocommit = True
-        # `set local`: el límite vale para cada consulta del resumen y muere con la transacción.
-        with conn.transaction():
-            conn.execute("set local statement_timeout to '3s'")
-            propias = [f["id"] for f in conn.execute(
-                "select id from asignatura where dueno=%s or id in "
-                "(select asignatura_id from asignatura_acceso where correo=%s)", (correo, correo))]
-            if asignatura is not None:
-                if asignatura not in propias:
-                    raise ErrorDominio(404, "Proyecto Formativo inexistente")
-                propias = [asignatura]
-            datos = resumen(conn, propias, inicio, fin)
+    with lectura():
+        compartidas = AsignaturaAcceso.objects.filter(correo=correo).values("asignatura_id")
+        propias = list(Asignatura.objects.filter(Q(dueno=correo) | Q(id__in=compartidas)).values_list("id", flat=True))
+        if asignatura is not None:
+            if asignatura not in propias:
+                raise ErrorDominio(404, "Proyecto Formativo inexistente")
+            propias = [asignatura]
+        datos = resumen(propias, inicio, fin)
     datos["busqueda_web"]["saldo"] = saldo_searchapi(config)
     return {"desde": desde, "hasta": hasta, **datos}
 

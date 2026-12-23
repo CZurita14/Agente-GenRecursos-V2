@@ -2,10 +2,10 @@
 
 `construir(config, ...)` arma los servicios con la misma configuración que antes vivía en `crear_app`:
 
-- Auth, cuentas y cuotas van por la conexión del ORM del hilo. Lo que aún usa el puente pasa por un
-  `PoolConexiones`: en producción (`conexion=None`) sale del pool de Django (`conectar`), las bitácoras van por la
-  conexión `independiente` y el candado del lote por su alias `candados`. Con una fábrica inyectada (pruebas),
-  el puente y las bitácoras van por esa fábrica.
+- Los servicios van por la conexión del ORM del hilo; las bitácoras, por `independiente`, y el candado del lote, por
+  su alias `candados`. Con una fábrica inyectada (pruebas), las bitácoras van por esa fábrica.
+- `Contenedor.conexion` (`PoolConexiones`) es lo que queda del puente: en producción ningún servicio lo pide y no
+  abre nada. Lo retira la Tarea 13 junto con `app/db/pool.py`.
 - `ControlAcceso` solo existe con `AUTH_SECRETO`. `ServicioAuth` usa el proveedor SGA o `None` (el ingreso
   responde 503). Inyectar `auth` sin secreto es un `ValueError`.
 

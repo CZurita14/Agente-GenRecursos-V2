@@ -6,6 +6,7 @@ del Monitor (`crear_app_monitor`) no registra los manejadores de la API.
 """
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from app.api.orm import con_orm
 from app.control import monitor
 from app.errores import ErrorDominio
 
@@ -29,12 +30,14 @@ def capacidades(request: Request):
 
 
 @router.get("/health")
+@con_orm  # `llamada_llm`.
 def salud(request: Request):
     _autorizar(request)
-    return monitor.salud(request.app.state.conexion)
+    return monitor.salud()
 
 
 @router.get("/events")
+@con_orm  # Trabajos y sincronizaciones.
 def eventos(request: Request, limit: int = Query(100, ge=1, le=100), cursor: str | None = None):
     agente = _autorizar(request)
-    return _http(monitor.eventos, request.app.state.conexion, agente, limit, cursor)
+    return _http(monitor.eventos, agente, limit, cursor)

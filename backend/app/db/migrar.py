@@ -1,7 +1,9 @@
 """Aplicador de migraciones .sql en orden de nombre."""
 from pathlib import Path
 
-import psycopg
+from psycopg.errors import Error as ErrorPsycopg
+
+from app.db.conexion import ConexionDjango
 
 # Los 23 SQL viven en la app de Django: la migración 0001 de `nucleo` los ejecuta tal cual.
 DIR = Path(__file__).resolve().parents[1] / "nucleo" / "sql"
@@ -9,7 +11,7 @@ DIR = Path(__file__).resolve().parents[1] / "nucleo" / "sql"
 CANDADO_MIGRACIONES = 0x47454E524543
 
 
-def migraciones_preparadas(conn: psycopg.Connection) -> bool:
+def migraciones_preparadas(conn: ConexionDjango) -> bool:
     """Solo lectura; una BD vacía o inaccesible no está preparada."""
     esperadas = {p.name for p in DIR.glob("*.sql")}
     if not esperadas:
@@ -18,7 +20,7 @@ def migraciones_preparadas(conn: psycopg.Connection) -> bool:
     return esperadas <= hechas
 
 
-def aplicar_migraciones(conn: psycopg.Connection) -> list[str]:
+def aplicar_migraciones(conn: ConexionDjango) -> list[str]:
     """Serializa descubrimiento, creación inicial y aplicación completa.
 
     Requiere autocommit: cada SQL corre en su propia transacción, mientras el
@@ -47,6 +49,6 @@ def aplicar_migraciones(conn: psycopg.Connection) -> list[str]:
         # Si la conexión se rompió, cerrar también libera el candado del servidor.
         try:
             conn.execute("select pg_advisory_unlock(%s)", (CANDADO_MIGRACIONES,))
-        except psycopg.Error:
+        except ErrorPsycopg:
             conn.close()
             raise

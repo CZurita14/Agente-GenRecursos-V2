@@ -4,10 +4,13 @@
   diccionarios. Es para lo que el ORM no expresa igual (un `UPDATE … RETURNING`, un upsert con condición o
   un agregado): fuera de un `atomic()` corre en autocommit; dentro, en la misma transacción, igual que el
   resto del ORM. Sin filas que devolver (sin `RETURNING`), da `[]`. Los tipos llegan con los loaders de Django:
-  `jsonb` como texto (no se piden columnas `jsonb` por aquí) y `timestamptz` en UTC. La conexión queda con el
+  `jsonb` como texto (quien pide una columna `jsonb` la decodifica) y `timestamptz` en UTC. La conexión queda con el
   hilo: en una solicitud de Django la cierra `request_finished` y en el worker, `trabajar_uno`; fuera de esos
   ciclos (las rutas y el middleware de FastAPI, y `control.ip` y `control.registrar` en el ejecutor de `LimiteJSON`) quien llama la devuelve
   al pool con `con_orm` o `_soltando_orm`.
+- `lectura()`: `atomic()` con 3 s por consulta, para los agregados del panel y del monitor.
+- `ERRORES_BASE`: los errores de la base que puede ver quien llama, para no importar psycopg fuera de `app/db`. El
+  ORM lanza los de Django; las conexiones de `independiente` y `candado`, los de psycopg.
 - `independiente()`: conexión psycopg del alias `independiente` (otro pool, autocommit, `dict_row`). Lo que
   se escribe ahí se confirma al instante y sobrevive aunque falle la transacción de quien llama: las
   bitácoras (`llamada_llm`, `auth_registro`, `acceso_api`), que antes tomaban una conexión aparte. Es seguro en hilos por la misma razón que
@@ -20,9 +23,16 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+import django.db
 import psycopg
+from django.db import transaction
 
 from app.db.conexion import ALIAS_CANDADOS, ALIAS_INDEPENDIENTE, prestar
+
+ERRORES_BASE = (psycopg.Error, django.db.Error)
+# Cierres del servidor que psycopg clasifica como `InternalError`: `idle_in_transaction_session_timeout` y
+# `transaction_timeout`.
+_CIERRES_25 = frozenset({"25P03", "25P04"})
 
 
 def filas(sql, params=None) -> list[dict]:
@@ -35,18 +45,30 @@ def filas(sql, params=None) -> list[dict]:
         return [dict(zip(nombres, fila)) for fila in cur.fetchall()]
 
 
+@contextmanager
+def lectura() -> Iterator[None]:
+    """Transacción del ORM con 3 s por consulta. `set local`: el límite muere con ella y no sigue en la conexión."""
+    with transaction.atomic():
+        filas("set local statement_timeout to '3s'")
+        yield
+
+
 def conexion_perdida(error: BaseException) -> bool:
     """¿El error es de una conexión que se cortó (o que no se pudo abrir) y no de la sentencia?
 
     Un error de sentencia trae el SQLSTATE del servidor (`23505`, `57014`, `55P03`…). Sin SQLSTATE, el error es
-    del cliente: conexión cerrada o caída, o el pool sin cupo. La clase 08 y los `57P0x` son cierres del servidor.
+    del cliente: conexión cerrada o caída, o el pool sin cupo. La clase 08, los `57P0x`, `25P03` y `25P04` son cierres
+    del servidor.
     """
-    from django.db import InterfaceError, OperationalError
-    if isinstance(error, (InterfaceError, OperationalError)):
+    if isinstance(error, django.db.Error):
         error = error.__cause__
-    if not isinstance(error, (psycopg.InterfaceError, psycopg.OperationalError)):
+    if not isinstance(error, psycopg.Error):
         return False
     estado = error.sqlstate
+    if estado in _CIERRES_25:
+        return True
+    if not isinstance(error, (psycopg.InterfaceError, psycopg.OperationalError)):
+        return False
     return estado is None or estado.startswith(("08", "57P0"))
 
 

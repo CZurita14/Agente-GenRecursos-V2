@@ -3,13 +3,15 @@ from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Request
 
+from app.api.orm import con_orm
 from app.control import panel
 
 router = APIRouter()
 
 
 @router.get("/admin/consumo")
+@con_orm  # `llamada_llm`.
 def consumo(request: Request, desde: date | None = None, hasta: date | None = None):
     if request.state.usuario not in request.app.state.config.administradores:
         raise HTTPException(403, "Solo administradores")
-    return panel.consumo_admin(request.app.state.conexion, desde, hasta, datetime.now(timezone.utc).date())
+    return panel.consumo_admin(desde, hasta, datetime.now(timezone.utc).date())

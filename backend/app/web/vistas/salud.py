@@ -54,7 +54,7 @@ class Vivo(APIView):
 class Listo(APIView):
     """Sonda de preparación: perfiles cargados y base con las migraciones aplicadas; si no, 503 «no-listo».
 
-    `preparado` atrapa cualquier fallo (`psycopg.Error`, `django.db.Error`, tiempo agotado…) y responde `False`.
+    `preparado` atrapa cualquier fallo (`django.db.Error`, tiempo agotado…) y responde `False`.
     """
     http_method_names = ["get", "head"]
 
@@ -64,5 +64,5 @@ class Listo(APIView):
             perfiles = servicios.perfiles
         except Exception:  # noqa: BLE001 - agentes ilegibles: no está listo, sin detalle
             perfiles = {}
-        ok = preparado(servicios.config, conexion=servicios.conexion, perfiles=perfiles)
+        ok = preparado(servicios.config, perfiles=perfiles)
         return Response({"estado": "ok" if ok else "no-listo"}, status=200 if ok else 503, headers=SIN_CACHE)

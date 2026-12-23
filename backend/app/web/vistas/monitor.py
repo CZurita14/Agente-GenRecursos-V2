@@ -38,7 +38,7 @@ class Salud(APIView):
     def get(self, request):
         servicios = contenedor.obtener()
         _autorizar(request, servicios)
-        return Response(monitor.salud(servicios.conexion))
+        return Response(monitor.salud())
 
 
 class Eventos(APIView):
@@ -48,4 +48,4 @@ class Eventos(APIView):
         limite, cursor = consulta(request, "limit", LIMITE, 100), consulta(request, "cursor", CURSOR)
         servicios = contenedor.obtener()
         agente = _autorizar(request, servicios)
-        return Response(monitor.eventos(servicios.conexion, agente, limite, cursor))
+        return Response(monitor.eventos(agente, limite, cursor))

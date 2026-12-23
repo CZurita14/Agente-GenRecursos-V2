@@ -16,15 +16,13 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-import django.db
-import psycopg
 from django.db import DEFAULT_DB_ALIAS, close_old_connections
 
 from app.agentes.facultades import cargar_perfiles
 from app.agentes.orquestador import procesar_uno
 from app.config import RAIZ, ajustes
 from app.db.conexion import asegurar_django
-from app.db.crudo import independiente
+from app.db.crudo import ERRORES_BASE, independiente
 from app.llm.cliente import ClienteVLLM
 from app.operacion import (LatidoWorker, cargar_razonador, migrar, plazo_latido, ruta_latido,
                            sin_migraciones_pendientes, validar_configuracion)
@@ -150,7 +148,7 @@ def main():
             latido.pulsar(numero)
             try:
                 trabajo = trabajar_uno(config, cliente, perfiles, worker_id, razonador=razonador)
-            except (psycopg.Error, django.db.Error):
+            except ERRORES_BASE:
                 registro.error('conexión de base de datos interrumpida (worker %s)', numero)
                 detener.wait(2)
                 continue

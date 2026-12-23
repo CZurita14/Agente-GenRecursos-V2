@@ -16,6 +16,9 @@ Va después de `Cors` en `MIDDLEWARE`, así que sus rechazos también llevan COR
 el usuario en `request._request.usuario` (la solicitud de Django detrás de la de DRF) para que la bitácora
 lo registre.
 
+Las cuotas, la sesión y la vista comparten la conexión del ORM del hilo: una solicitud ocupa un solo cupo del pool
+`default`, y Django lo devuelve al terminar (`request_finished`).
+
 Formato: un 204 conserva `Content-Type: application/json` (DRF lo quita cuando el cuerpo está vacío y
 FastAPI lo manda). Las excepciones de las vistas de Django que no son de DRF pasan por el mismo mapa que
 `manejador_drf` (`process_exception`).
@@ -54,20 +57,6 @@ def _formato_fastapi(respuesta) -> None:
 def es_publica(metodo: str, ruta: str) -> bool:
     return ((metodo in {"GET", "HEAD"} and (ruta in PUBLICAS_LECTURA or ruta.startswith("/v1/")))
             or (metodo == "POST" and ruta in PUBLICAS_POST))
-
-
-# TEMPORAL: la retira la 12f (cuando ninguna vista pida ya el puente).
-def _soltar_orm() -> None:
-    """Devuelve al pool la conexión del ORM que tomaron la cuota y la sesión, antes de la vista.
-
-    La vista puede pedir el puente (`/consumo`, `/admin/consumo`, `/v1/*`), que sale del mismo pool `default`:
-    sin esto, el hilo retendría dos cupos durante toda la vista (Tarea 6). Con `CONN_MAX_AGE = 0`, `close()` la
-    devuelve al pool; una vista que use el ORM toma otra. Dentro de un `atomic()` (pruebas que envuelven la
-    solicitud) no se toca.
-    """
-    from django.db import connection
-    if not connection.in_atomic_block:
-        connection.close()
 
 
 class ControlAcceso:
@@ -115,7 +104,6 @@ class ControlAcceso:
             request.usuario = usuario
             if control is not None:
                 control.usuario(usuario, operacion, request.method)
-        _soltar_orm()
         return self.get_response(request)
 
     def process_exception(self, request, exception):

@@ -107,11 +107,10 @@ def migrar(database: str = ALIAS_DEFAULT) -> None:
         connections[database].close()
 
 
-def preparado(config, *, conexion=None, perfiles=None, database: str = ALIAS_DEFAULT) -> bool:
+def preparado(config, *, perfiles=None, database: str = ALIAS_DEFAULT) -> bool:
     """Perfiles cargados, base accesible y sin migraciones pendientes. Nunca lanza: cualquier fallo es False.
 
-    `conexion` (la fábrica de conexiones de la API) se prueba primero: si la base no responde por ella, la
-    API no está lista aunque Django sí llegue a la base.
+    La consulta de `sin_migraciones_pendientes` va por el pool `default`, el mismo que usa toda la API.
     """
     try:
         if perfiles is None:
@@ -119,11 +118,6 @@ def preparado(config, *, conexion=None, perfiles=None, database: str = ALIAS_DEF
             perfiles = cargar_perfiles(directorio if directorio.is_absolute() else RAIZ / directorio)
         if not perfiles or 'general' not in perfiles:
             return False
-        if conexion is not None:
-            with conexion() as conn:
-                conn.autocommit = True
-                conn.execute("set statement_timeout = '5s'")
-                conn.execute("select 1")
         return sin_migraciones_pendientes(database)
     except Exception:
         return False
