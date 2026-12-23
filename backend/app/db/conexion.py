@@ -4,6 +4,10 @@
 autocommit hasta que el llamador lo fija, con `dict_row` y `jsonb` como listas y diccionarios), pero la conexión sale del pool de Django para el alias `default`:
 la misma base, los mismos settings y el mismo pool que usa el ORM.
 
+Desde la Tarea 12f ningún servicio de producción pide `conectar()`: el dominio va por el ORM (`app.db.crudo.filas` para
+el SQL literal) y de aquí salen solo los préstamos de `crudo.independiente` y `crudo.candado`. Queda para las pruebas
+(el fixture `conn`) y para `Contenedor.conexion`, que retira la Tarea 13.
+
 Cómo funciona y por qué es seguro en hilos
 ------------------------------------------
 - Cada llamada crea su propio `DatabaseWrapper` de Django (`connections.create_connection`), fuera del
