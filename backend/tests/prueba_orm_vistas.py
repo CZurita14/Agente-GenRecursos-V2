@@ -329,6 +329,26 @@ def test_una_solicitud_ocupa_un_cupo_y_lo_devuelve(conn, nueva_conexion, monkeyp
             assert _en_uso() == base, ruta
 
 
+def _ruta_fastapi(modulo, funcion):
+    import importlib
+    return getattr(importlib.import_module(f"app.api.{modulo}"), funcion)
+
+
+@pytest.mark.parametrize("modulo,funcion,params", [("admin", "consumo", {}), ("consumo", "consumo", {}),
+                                                   ("monitor_uti", "salud", {}), ("monitor_uti", "eventos", {"limit": 5})])
+def test_las_rutas_de_fastapi_devuelven_la_conexion_del_hilo(conn, modulo, funcion, params):
+    """`con_orm` en cada ruta. Con la API completa no se ve: el middleware suelta después la del mismo hilo."""
+    from types import SimpleNamespace
+    from tests.contrato.escenario import ADMIN, TOKEN_MONITOR, config_sga
+    solicitud = SimpleNamespace(state=SimpleNamespace(usuario=ADMIN), cookies={},
+                                headers={"authorization": f"Bearer {TOKEN_MONITOR}"},
+                                app=SimpleNamespace(state=SimpleNamespace(config=config_sga())))
+    connection.ensure_connection()
+    base = _en_uso()
+    assert _ruta_fastapi(modulo, funcion)(solicitud, **params)
+    assert connection.connection is None and _en_uso() == base - 1
+
+
 # --- Sondas --------------------------------------------------------------------------------------------------------
 
 def test_preparado_falla_con_la_base_caida_y_no_retiene_conexiones(bd_django, monkeypatch):

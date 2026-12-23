@@ -55,7 +55,7 @@ def consumo_admin(desde: date | None, hasta: date | None, hoy: date) -> dict:
         raise ErrorDominio(422, "Intervalo máximo de 31 días")
     inicio, fin = _limites(desde, hasta)
     with lectura():
-        # Literal: el ORM no agrupa ni ordena por la posición de la expresión (`group by 1 order by 1`) igual.
+        # Literal, como los demás agregados del consumo (`case`, `filter` y agrupación por posición).
         por_rol = filas("select case when rol in ('worker','revisor','coordinador') then rol else 'otro' end rol,"
                         "count(*) llamadas,sum(tokens_entrada) tokens_entrada,sum(tokens_salida) tokens_salida,"
                         "sum(segundos) segundos,count(*) filter (where not ok) fallos "
