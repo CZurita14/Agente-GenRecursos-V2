@@ -28,6 +28,7 @@ def entorno(tmp_path):
     values = {
         "ENTORNO": "produccion", "API_ORIGEN": "https://recursos.uti.edu.ec",
         "AUTH_SECRETO": "s3guro-aleatorio-" * 4,
+        "DJANGO_SECRET_KEY": "dj4ngo-aleatorio-xyz-" * 3, "JWT_CLAVE": "jw7-aleatoria-qrs-" * 2,
         "ADMINISTRADORES": '["admin@uti.edu.ec", "otro@indoamerica.edu.ec"]',
         "RED_PROXY": "172.29.8.0/24", "IP_PROXY": "172.29.8.10",
         "RANGO_DINAMICO": "172.29.8.128/25", "TLS_DIR": "tls", "DOMINIO": "recursos.uti.edu.ec",
@@ -60,6 +61,36 @@ def test_validar_no_invoca_docker_ni_revela_secretos(operar, entorno, monkeypatc
     output = capsys.readouterr()
     assert "s3guro" not in output.out + output.err
     assert "clave-aleatoria" not in output.out + output.err
+    assert "dj4ngo" not in output.out + output.err and "jw7" not in output.out + output.err
+
+
+def _desarrollo(nombre):
+    from config import settings
+    return getattr(settings, nombre)
+
+
+@pytest.mark.parametrize("campo,valor", [
+    *((campo, valor) for campo in ("DJANGO_SECRET_KEY", "JWT_CLAVE") for valor in (
+        "", "cambiar-por-un-secreto-largo-1234567890-abcdefghijklmnopqrstuvwxyz", "a" * 60, "abcabc" * 12,
+        "s3guro-aleatorio-" * 4)),  # El último es el de AUTH_SECRETO.
+    ("DJANGO_SECRET_KEY", "k3y-aleatoria-corta-de-menos-de-50-caracteres-xy"),
+    ("JWT_CLAVE", "k3y-corta-menos-de-32-caracter"), ("JWT_CLAVE", "dj4ngo-aleatorio-xyz-" * 3),
+    ("DJANGO_SECRET_KEY", "_SECRETO_DESARROLLO"), ("JWT_CLAVE", "_JWT_DESARROLLO")])
+def test_validar_exige_los_secretos_de_django(operar, entorno, capsys, campo, valor):
+    if valor.startswith("_"):
+        valor = _desarrollo(valor)
+    assert operar.main(["--entorno", str(entorno(**{campo: valor})), "validar"]) == 1
+    salida = capsys.readouterr()
+    assert campo in salida.err
+    assert not valor or valor not in salida.out + salida.err
+
+
+def test_validar_exige_los_secretos_de_django_aunque_falten_del_archivo(operar, entorno, capsys):
+    archivo = entorno()
+    lineas = archivo.read_text(encoding="utf-8").splitlines()
+    archivo.write_text("\n".join(x for x in lineas if not x.startswith("JWT_CLAVE=")), encoding="utf-8")
+    assert operar.main(["--entorno", str(archivo), "validar"]) == 1
+    assert "JWT_CLAVE" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("change", [

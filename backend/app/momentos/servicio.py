@@ -19,6 +19,7 @@ from app.errores import ErrorDominio
 
 from app.agentes.verificador import PALABRAS_POR_PAGINA, palabras_guia
 from app.asignaturas.servicio import acceso_orm
+from app.db.crudo import soltar_orm
 from app.exportar.html import CON_RESPUESTAS, NOMBRES
 from app.momentos.contexto import ContextoInvalido, validar_contexto
 from app.momentos.trazabilidad import fase, numero_momento
@@ -63,23 +64,6 @@ def _iso(valor):
 
 
 _ACTIVOS = ("en_cola", "en_espera", "generando", "verificando", "revisando")
-
-
-def _soltar_orm() -> None:
-    """Devuelve al pool la conexión del ORM de este hilo. Solo fuera de un `atomic()`.
-
-    Antes, cada paso cerraba su préstamo del puente antes del siguiente. La conexión del ORM, en cambio, queda
-    con el hilo hasta el fin de la solicitud: si después se pide otra de `default` (el puente, o el lote con su
-    candado tomado), un hilo ocuparía dos cupos y N «Preparar» a la vez podrían agotar el pool (Tarea 6). Con
-    `CONN_MAX_AGE = 0`, `close()` la devuelve al pool; el ORM abre otra al volver a usarse.
-
-    Dentro de un `atomic()` no se puede soltar (cerrarla descartaría lo escrito) y retenerla en silencio
-    devolvería el agotamiento del pool: se rechaza.
-    """
-    from django.db import connection
-    if connection.in_atomic_block:
-        raise RuntimeError("_soltar_orm dentro de atomic(): la conexión del ORM no se puede devolver al pool")
-    connection.close()
 
 
 class ServicioMomentos:
@@ -297,7 +281,9 @@ class ServicioMomentos:
         # no ocupa una conexión del pool de candados ni toma el candado del lote.
         with acceso_orm(aid, correo, editar=True):
             pass
-        _soltar_orm()  # Como antes: la conexión del permiso vuelve al pool antes de tomar el candado.
+        # El lote pide otras conexiones de `default` con el candado tomado: si el hilo retuviera la del permiso, ocuparía
+        # dos cupos, y varios «Preparar» a la vez podrían agotar el pool.
+        soltar_orm()
         with ExitStack() as pila:
             try:
                 candado = pila.enter_context(self.candado())

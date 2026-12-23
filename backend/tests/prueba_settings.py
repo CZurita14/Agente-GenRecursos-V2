@@ -82,13 +82,16 @@ def test_rutas_declaradas_importables():
 
 
 def test_bases_de_datos():
+    from config.pool import comprobar
     bases = _construir()["DATABASES"]
     default, independiente = bases["default"], bases["independiente"]
     assert set(bases) == {"default", "independiente", "candados"}
     assert default["ENGINE"] == "django.db.backends.postgresql"
     assert (default["NAME"], default["HOST"], default["PORT"], default["USER"]) == ("materiales", "base", 5432, "usuario")
     assert default["CONN_MAX_AGE"] == 0
-    assert default["OPTIONS"]["pool"] == {"min_size": 1, "max_size": 20}
+    # 5 s y no los 30 de psycopg_pool: con la base caída o el pool lleno se responde 503 pronto (T13a).
+    assert default["OPTIONS"]["pool"] == {"min_size": 1, "max_size": 20, "timeout": 5, "check": comprobar}
+    # `comprobar`: cada pool prueba la conexión al entregarla; tras un corte no reparte conexiones muertas (T13a).
     # Misma base, en autocommit, con un pool propio y espejo de la base de pruebas.
     for otra in (independiente, bases["candados"]):
         for clave in ("ENGINE", "NAME", "HOST", "PORT", "USER", "PASSWORD"):
@@ -101,8 +104,8 @@ def test_bases_de_datos():
     assert bases["candados"]["OPTIONS"]["pool"]["timeout"] <= 1
     # Hallazgo de seguridad (T6): bitácoras con su pool (inserciones cortas) y espera acotada; `DB_POOL_MAX`
     # dimensiona `default` por proceso.
-    assert independiente["OPTIONS"]["pool"] == {"min_size": 1, "max_size": 10, "timeout": 5}
-    assert bases["candados"]["OPTIONS"]["pool"] == {"min_size": 0, "max_size": 4, "timeout": 1}
+    assert independiente["OPTIONS"]["pool"] == {"min_size": 1, "max_size": 10, "timeout": 5, "check": comprobar}
+    assert bases["candados"]["OPTIONS"]["pool"] == {"min_size": 0, "max_size": 4, "timeout": 1, "check": comprobar}
     assert _construir({"DB_POOL_MAX": "35"})["DATABASES"]["default"]["OPTIONS"]["pool"]["max_size"] == 35
     with pytest.raises(ImproperlyConfigured):
         _construir({"DB_POOL_MAX": "1"})
@@ -153,6 +156,21 @@ def test_validar_configuracion_exige_los_secretos_en_produccion():
         validar_configuracion(Ajustes(**base, **completos | {"django_secret_key": "corta"}))
     with pytest.raises(ValueError, match="incompleta"):
         validar_configuracion(Ajustes(**base, **completos | {"jwt_clave": "a" * 40}))
+
+
+def test_validar_configuracion_rechaza_los_valores_de_desarrollo_y_los_repetidos():
+    """Los del repositorio son públicos: cumplen el largo, pero no protegen nada."""
+    from config import settings
+    base = dict(_env_file=None, database_url=URL, llm_base_url="http://llm", llm_model="m", entorno="produccion",
+                api_origen="https://materiales.example", auth_secreto="abcdefgh" * 7,
+                administradores=["admin@uti.edu.ec"])
+    completos = dict(django_secret_key=SECRETOS["DJANGO_SECRET_KEY"], jwt_clave=SECRETOS["JWT_CLAVE"])
+    for cambio in ({"django_secret_key": settings._SECRETO_DESARROLLO}, {"jwt_clave": settings._JWT_DESARROLLO},
+                   {"jwt_clave": SECRETOS["DJANGO_SECRET_KEY"]}, {"jwt_clave": base["auth_secreto"]},
+                   {"django_secret_key": base["auth_secreto"]}):
+        with pytest.raises(ValueError, match="incompleta") as error:
+            validar_configuracion(Ajustes(**base, **completos | cambio))
+        assert not any(valor in str(error.value) for valor in cambio.values())
 
 
 def test_django_carga_los_settings_del_proyecto():

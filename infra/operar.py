@@ -85,7 +85,13 @@ def no_placeholder(valor):
                 "changeme", "change-me", "change_me", "cambiar", "reemplazar", "placeholder",
                 "example", "ejemplo", "your-secret", "your_secret", "your-password", "your_password",
                 "password", "contraseña", "replace", "todo", "<", ">",
+                "inseguro-solo-desarrollo",  # Los valores de desarrollo de backend/config/settings.py.
             )))
+
+
+def secreto(valor, minimo):
+    """Mismas reglas que `validar_configuracion` (backend/app/operacion.py), más los marcadores de ejemplo."""
+    return len(valor) >= minimo and len(set(valor)) >= 8 and no_placeholder(valor)
 
 
 def correo_institucional(valor):
@@ -116,7 +122,10 @@ def validar(datos, archivo):
                and "?" not in v("API_ORIGEN") and "#" not in v("API_ORIGEN"), "API_ORIGEN")
     except ValueError:
         raise ErrorOperacion("Configuración inválida: API_ORIGEN.") from None
-    exigir(len(v("AUTH_SECRETO")) >= 32 and no_placeholder(v("AUTH_SECRETO")), "AUTH_SECRETO")
+    exigir(secreto(v("AUTH_SECRETO"), 32), "AUTH_SECRETO")
+    # Sin ellos, o iguales entre sí, el backend de Django no arranca en producción.
+    exigir(secreto(v("DJANGO_SECRET_KEY"), 50) and v("DJANGO_SECRET_KEY") != v("AUTH_SECRETO"), "DJANGO_SECRET_KEY")
+    exigir(secreto(v("JWT_CLAVE"), 32) and v("JWT_CLAVE") not in {v("AUTH_SECRETO"), v("DJANGO_SECRET_KEY")}, "JWT_CLAVE")
     exigir(len(v("POSTGRES_PASSWORD")) >= 32 and no_placeholder(v("POSTGRES_PASSWORD"))
            and re.fullmatch(r"[A-Za-z0-9_-]+", v("POSTGRES_PASSWORD")), "POSTGRES_PASSWORD")
     exigir(all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,62}", v(campo))

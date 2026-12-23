@@ -25,8 +25,10 @@ SECRETO = "s" * 48
 
 
 def config(**extra) -> Ajustes:
-    return Ajustes(_env_file=None, database_url="postgresql://no-usar", llm_base_url="http://modelo/v1",
-                   llm_model="modelo-prueba", api_origen="https://materiales.example", **extra)
+    # `desarrollo`: el contenedor del proceso valida la configuración, y la de producción exige los secretos.
+    return Ajustes(**dict(_env_file=None, database_url="postgresql://no-usar", llm_base_url="http://modelo/v1",
+                          llm_model="modelo-prueba", api_origen="https://materiales.example",
+                          entorno="desarrollo") | extra)
 
 
 def fabrica_prohibida():
@@ -250,6 +252,20 @@ def test_ready_tolera_la_configuracion_incompleta_sin_registrar_valores(contened
         NucleoConfig.create("app.nucleo").ready()  # No lanza: `check` y `adoptar_esquema` siguen funcionando.
     assert contenedor._actual is None
     assert "sga_sincronizacion_max_s" in caplog.text and "valor-secreto-xyz" not in caplog.text
+
+
+def test_arrancar_valida_la_configuracion_de_produccion(contenedor_override, monkeypatch, caplog):
+    """`config.asgi` y `config.asgi_monitor` llaman a `obtener()` al importarse: el proceso no llega a servir."""
+    monkeypatch.setattr(contenedor, "ajustes", lambda: config(entorno="produccion", auth_secreto=SECRETO))
+    monkeypatch.setattr(contenedor, "construir", lambda *a, **k: pytest.fail("no debe armar el contenedor"))
+    with pytest.raises(ValueError, match="incompleta"):
+        obtener()
+    # Los comandos de gestión (`check`, `adoptar_esquema`) siguen corriendo: `ready()` solo avisa.
+    monkeypatch.setattr("app.nucleo.apps._bajo_pruebas", lambda: False)
+    with caplog.at_level("WARNING"):
+        NucleoConfig.create("app.nucleo").ready()
+    assert contenedor._actual is None
+    assert "incompleta" in caplog.text and SECRETO not in caplog.text
 
 
 def test_ready_propaga_cualquier_otro_error(contenedor_override, monkeypatch):

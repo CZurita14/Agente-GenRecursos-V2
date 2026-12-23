@@ -42,17 +42,10 @@ def test_fastapi_recupera_la_conexion_del_orm_tras_un_corte(nueva_conexion, conn
             c.cookies.set("sesion", auth.sesion_directa(CORREO))
             assert c.get(ruta).status_code == 200
             assert _cortar(conn, tabla) >= 1
-            # La primera puede encontrarse la conexión muerta (en el hilo o, ya devuelta, en el pool): falla,
-            # queda marcada como rota y se descarta. Las siguientes deben responder.
-            estados = []
-            for _ in range(3):
-                estados.append(c.get(ruta).status_code)
-                if estados[-1] == 200:
-                    break
-            assert estados[-1] == 200, estados
+            # La ruta devolvió la conexión al pool y este la comprueba al entregarla: ni la primera falla.
+            assert [c.get(ruta).status_code for _ in range(3)] == [200] * 3
     finally:
-        # El corte puede dejar otras conexiones muertas en reposo en el pool `default` (no comprueba al
-        # entregar; ver T13). Se descartan aquí para que no le toquen a la prueba siguiente.
+        # El corte puede dejar otras conexiones muertas en reposo en el pool `default`: se descartan aquí.
         from django.db import connections
         connections["default"].close()
         connections["default"].pool.check()

@@ -16,6 +16,8 @@ from pathlib import Path
 import environ
 from django.core.exceptions import ImproperlyConfigured
 
+from config.pool import comprobar
+
 BASE_DIR = Path(__file__).resolve().parents[1]
 RAIZ = BASE_DIR.parent
 
@@ -57,22 +59,32 @@ def construir(entorno: Mapping[str, str], *, pruebas: bool) -> dict:
     base = env.db_url_config(_obligatorio(env, "DATABASE_URL", _URL_DESARROLLO, permitido))
     opciones = base.pop("OPTIONS", {})
     # El pool de psycopg exige conexiones no persistentes (CONN_MAX_AGE = 0). `DB_POOL_MAX`: conexiones por
-    # proceso para el ORM y el SQL del puente (app/db/conexion.py); cada solicitud usa una o dos a la vez.
+    # proceso para el ORM y el SQL literal (app/db/crudo.py). Cada solicitud ocupa una sola, y la suelta antes de
+    # llamar a un servicio externo; el worker ocupa una por consumidor.
+    # `timeout`: sin él rigen los 30 s de psycopg_pool. Con la base caída o el pool lleno se responde 503 en 5 s, y la
+    # sonda `/salud/listo` no se queda colgada.
+    # `check` (config/pool.py): cada conexión se prueba al entregarla y las muertas se descartan; sin eso, tras un
+    # reinicio de la base cada una haría fallar una solicitud. Reemplaza a CONN_HEALTH_CHECKS, que no las vacía.
     pool_max = env.int("DB_POOL_MAX", default=20)
     if pool_max < 2:
         raise ImproperlyConfigured("DB_POOL_MAX debe ser al menos 2")
-    default = {**base, "CONN_MAX_AGE": 0, "OPTIONS": {**opciones, "pool": {"min_size": 1, "max_size": pool_max}}}
+    base = {**base, "CONN_MAX_AGE": 0}
+
+    def pool(**tamano) -> dict:
+        return {**opciones, "pool": {**tamano, "check": comprobar}}
+
+    default = {**base, "OPTIONS": pool(min_size=1, max_size=pool_max, timeout=5)}
     # Misma base en autocommit, fuera de la transacción del llamador (bitácoras). En pruebas, la misma
     # base de pruebas que `default`. Tantas conexiones como `default` (cada solicitud o hilo del worker puede
     # escribir su bitácora a la vez) y una espera corta: una bitácora nunca retiene una solicitud 30 s.
-    independiente = {**base, "CONN_MAX_AGE": 0, "AUTOCOMMIT": True, "ATOMIC_REQUESTS": False,
-                     "OPTIONS": {**opciones, "pool": {"min_size": 1, "max_size": 10, "timeout": 5}},
+    independiente = {**base, "AUTOCOMMIT": True, "ATOMIC_REQUESTS": False,
+                     "OPTIONS": pool(min_size=1, max_size=10, timeout=5),
                      "TEST": {"MIRROR": "default"}}
     # Candados de sesión de larga duración (el del lote de «Preparar el parcial»): su propio pool, para que
     # quien retiene un candado no ocupe cupos de `default` (que el propio lote necesita) ni de las bitácoras.
     # 4 lotes a la vez por proceso; si no hay conexión en 1 s, el lote responde 409 en vez de esperar.
-    candados = {**base, "CONN_MAX_AGE": 0, "AUTOCOMMIT": True, "ATOMIC_REQUESTS": False,
-                "OPTIONS": {**opciones, "pool": {"min_size": 0, "max_size": 4, "timeout": 1}},
+    candados = {**base, "AUTOCOMMIT": True, "ATOMIC_REQUESTS": False,
+                "OPTIONS": pool(min_size=0, max_size=4, timeout=1),
                 "TEST": {"MIRROR": "default"}}
 
     dominio = env.str("DOMINIO", default="").strip()

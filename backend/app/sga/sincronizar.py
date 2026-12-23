@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 from django.db import connection, transaction
 
-from app.db.crudo import filas
+from app.db.crudo import filas, soltar_orm
 from app.nucleo.expresiones import Ahora
 
 from app.sga.proveedor import SGANoDisponible, SilaboNoDisponible
@@ -54,6 +54,7 @@ def _estado(previa, proveedor, permiso, materia, correo, servicio, pedir) -> Mat
     base = dict(id_sga=materia.id_sga, codigo_pf=materia.codigo_pf, paralelo=materia.paralelo, nombre=materia.nombre)
     if not pedir:
         return MateriaEstado(**base, estado="no_disponible", asignatura_id=previa_id)
+    soltar_orm()  # Cada sílabo es una llamada al SGA: la conexión vuelve al pool mientras responde.
     try:
         crudo = proveedor.obtener_silabo(permiso, materia)
     except (SGANoDisponible, SilaboNoDisponible):
@@ -105,12 +106,14 @@ def sincronizar(proveedor, identidad, permiso, servicio, *, presupuesto_s: float
     (medido con `reloj` desde el inicio) no se piden más sílabos: las materias restantes quedan
     `no_disponible` con su versión anterior y sus asignaturas siguen activas.
 
-    Corre sobre la conexión del ORM del hilo, fuera de toda transacción: cada materia confirma la suya.
+    Corre sobre la conexión del ORM del hilo, fuera de toda transacción: cada materia confirma la suya. Antes de cada
+    llamada al SGA la devuelve al pool (`soltar_orm`).
     """
     if connection.in_atomic_block:
         raise ValueError("sincronizar requiere una conexión en autocommit (una transacción por materia)")
     inicio = reloj()
     correo = identidad.correo
+    soltar_orm()
     lista = proveedor.listar_materias(permiso)
     resultado = []
     for materia in lista:

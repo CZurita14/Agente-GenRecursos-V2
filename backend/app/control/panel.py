@@ -15,7 +15,7 @@ import hmac
 from django.db.models import Q
 
 from app.control.consumo import resumen
-from app.db.crudo import filas, lectura
+from app.db.crudo import filas, lectura, soltar_orm
 from app.errores import ErrorDominio
 
 DURACION = timedelta(minutes=30)
@@ -85,16 +85,21 @@ def consumo_cuenta(config, correo: str, desde: date | None, hasta: date | None, 
 
 
 _SALDO: dict = {}
+_SALDO_VIGENCIA_S, _FALLO_VIGENCIA_S = 300, 60
 
 
 def saldo_searchapi(config) -> int | None:
-    """Créditos que le quedan a la cuenta de SearchAPI (consulta gratuita); 5 min en memoria, None si falla."""
+    """Créditos que le quedan a la cuenta de SearchAPI (consulta gratuita); 5 min en memoria, None si falla.
+
+    El fallo también se recuerda (1 min): con el proveedor caído, cada visita al panel esperaría los 5 s del tope.
+    """
     import time as reloj
     import httpx
     if getattr(config, "searchapi_key", None) is None:
         return None
-    if _SALDO and reloj.monotonic() - _SALDO["en"] < 300:
+    if _SALDO and reloj.monotonic() - _SALDO["en"] < _SALDO["vigencia"]:
         return _SALDO["valor"]
+    soltar_orm()  # No se retiene un cupo del pool mientras responde el proveedor.
     try:
         r = httpx.get(config.searchapi_url.rsplit("/", 1)[0] + "/me", timeout=5, verify=config.llm_tls_estricto,
                       headers={"Authorization": f"Bearer {config.searchapi_key.get_secret_value()}"})
@@ -102,6 +107,7 @@ def saldo_searchapi(config) -> int | None:
         d = r.json()
         valor = (d.get("account") or d).get("remaining_credits")
     except (httpx.HTTPError, ValueError, AttributeError):
+        _SALDO.update(valor=None, en=reloj.monotonic(), vigencia=_FALLO_VIGENCIA_S)
         return None
-    _SALDO.update(valor=valor, en=reloj.monotonic())
+    _SALDO.update(valor=valor, en=reloj.monotonic(), vigencia=_SALDO_VIGENCIA_S)
     return valor

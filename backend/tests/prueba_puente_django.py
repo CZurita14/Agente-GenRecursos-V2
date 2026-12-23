@@ -253,7 +253,7 @@ def _sin_permiso(*_, **__):
 
     Corre dentro del `acceso_orm` real (su `atomic()` y su `lock_timeout`) y hace una consulta, así que el hilo
     toma un cupo de `default` como el permiso de verdad. Si `preparar_parcial` no lo
-    devolviera (`_soltar_orm`) antes del candado, cada hilo retendría dos cupos.
+    devolviera (`soltar_orm`) antes del candado, cada hilo retendría dos cupos.
     """
     from django.db import connection
 
@@ -424,16 +424,16 @@ def test_soltar_orm_dentro_de_un_atomic_falla(bd_django):
     """Dentro de un `atomic()` no puede devolver la conexión: lo dice en vez de retenerla en silencio."""
     from django.db import connection, transaction
 
-    from app.momentos.servicio import _soltar_orm
+    from app.db.crudo import soltar_orm
 
     try:
         with transaction.atomic():
             with connection.cursor() as cur:
                 cur.execute("select 1")
             with pytest.raises(RuntimeError, match="atomic"):
-                _soltar_orm()
+                soltar_orm()
             assert connection.connection is not None
-        _soltar_orm()
+        soltar_orm()
         assert connection.connection is None
     finally:
         connection.close()

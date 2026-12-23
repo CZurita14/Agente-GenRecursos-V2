@@ -105,6 +105,26 @@ def _fuentes_guia(trabajo, silabo, ctx, config, perfil=None) -> dict:
     return {"silabo": bibliografia_silabo(silabo), "web": web}
 
 
+def _agotar(trabajo, cerco) -> None:
+    """Cierra en error el trabajo que agotó sus recuperaciones y, con él, lo que lo esperaba.
+
+    Sin esto la clasificación quedaría «en_curso» (y `solicitar_clasificacion` no la volvería a encolar) y el pedido
+    de chat, abierto. Todo en una transacción y solo si el trabajo sigue siendo de este worker.
+    """
+    from app.chat.servicio import SIN_COMPLETAR
+    from app.nucleo.expresiones import Ahora
+    from app.nucleo.models import ChatPedido, ClasificacionSilabo
+    with transaction.atomic():
+        if not terminar(trabajo.id, "error", "límite de recuperaciones agotado", **cerco):
+            return
+        if trabajo.tipo == "clasificacion":
+            ClasificacionSilabo.objects.filter(trabajo_id=trabajo.id, estado="en_curso").update(
+                estado="error", actualizado=Ahora())
+        elif trabajo.tipo == "chat":
+            ChatPedido.objects.filter(trabajo_id=trabajo.id, estado__in=("en_cola", "procesando")).update(
+                estado="error", respuesta=SIN_COMPLETAR)
+
+
 def procesar_uno(cliente, perfiles, worker_id: str, lease_s: int, razonador=None, config=None) -> bool:
     """Toma y procesa un trabajo sobre la conexión del ORM del hilo; False si no hay ninguno.
 
@@ -117,7 +137,7 @@ def procesar_uno(cliente, perfiles, worker_id: str, lease_s: int, razonador=None
     cerco = dict(worker_id=worker_id, lease_version=trabajo.lease_version)
     try:
         if trabajo.intentos >= MAX_INTENTOS_RECUPERACION:
-            terminar(trabajo.id, "error", "límite de recuperaciones agotado", **cerco)
+            _agotar(trabajo, cerco)
             return True
         if trabajo.tipo == 'chat':
             from app.chat.ejecutor import procesar_chat

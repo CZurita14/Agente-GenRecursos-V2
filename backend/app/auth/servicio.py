@@ -188,6 +188,7 @@ class ServicioAuth:
         if self.proveedor is None:
             raise AuthError(503, "El SGA no está configurado")
         intentos, propio, hasta = self._reservar(clave_u)
+        crudo.soltar_orm()  # El SGA puede tardar `SGA_TIMEOUT_S`: el ingreso no retiene un cupo del pool mientras tanto.
         try:
             identidad, permiso = self.proveedor.autenticar(usuario, clave)
         except CredencialesInvalidas:

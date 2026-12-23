@@ -617,8 +617,7 @@ def test_las_imagenes_se_guardan_con_la_conexion_del_trabajo(conn, monkeypatch):
 def cortar(conn):
     """Termina el backend de la conexión del ORM de este hilo, como un reinicio de PostgreSQL.
 
-    Al acabar sanea el pool: no comprueba al entregar (diferido a la T13), y una conexión muerta en reposo le
-    tocaría a otra prueba.
+    Al acabar sanea el pool, para no dejar conexiones muertas en reposo.
     """
     yield lambda: conn.execute("select pg_terminate_backend(%s, 5000)", (connection.connection.info.backend_pid,))
     connection.close()
@@ -688,6 +687,57 @@ def test_un_corte_no_marca_error_en_la_clasificacion(conn, datos, cortar):
     connection.close()
     assert conn.execute("select estado from clasificacion_silabo").fetchone()["estado"] == "en_curso"
     assert conn.execute("select estado,error from trabajo").fetchone() == dict(estado="generando", error=None)
+
+
+# --- Recuperaciones agotadas (m-5 de la 12e) ----------------------------------------------------------------------------
+
+def test_recuperaciones_agotadas_cierran_la_clasificacion_y_se_puede_pedir_otra(conn, datos):
+    silabo = _con_sin_rotulo(datos)
+    aid = _asignatura(conn, silabo)
+    solicitar_clasificacion(aid, "ingenierias", silabo)
+    conn.execute("update trabajo set intentos=5")
+    assert orquestador.procesar_uno(ClienteSimulado({}), {}, "w", 360)
+    assert conn.execute("select estado from trabajo").fetchone()["estado"] == "error"
+    assert conn.execute("select estado from clasificacion_silabo").fetchone()["estado"] == "error"
+    # Antes quedaba «en_curso» y ya nadie la volvía a encolar.
+    assert solicitar_clasificacion(aid, "ingenierias", silabo) == "en_curso"
+    assert conn.execute("select count(*) n from trabajo where estado='en_cola'").fetchone()["n"] == 1
+
+
+@pytest.mark.parametrize("estado,esperado", [("en_cola", "error"), ("procesando", "error"), ("completado", "completado")])
+def test_recuperaciones_agotadas_cierran_el_pedido_de_chat(conn, silabo, estado, esperado):
+    aid = _asignatura(conn, silabo)
+    ServicioChat(None).enviar(aid, ORM, uuid4(), "Haz un ajuste")
+    conn.execute("update trabajo set intentos=5")
+    conn.execute("update chat_pedido set estado=%s", (estado,))
+    antes = ServicioChat(None).listar(aid, ORM)["pedidos"][0]
+    assert orquestador.procesar_uno(ClienteSimulado({}), {}, "w", 360)
+    assert conn.execute("select estado from trabajo").fetchone()["estado"] == "error"
+    pedido = conn.execute("select estado,respuesta from chat_pedido").fetchone()
+    assert pedido["estado"] == esperado
+    if esperado == "error":  # El mismo texto que ya veía el docente.
+        assert pedido["respuesta"] == ServicioChat(None).listar(aid, ORM)["pedidos"][0]["respuesta"]
+        assert "volver a intentarlo" in pedido["respuesta"]
+    else:
+        assert ServicioChat(None).listar(aid, ORM)["pedidos"][0] == antes
+
+
+def test_recuperaciones_agotadas_no_tocan_un_trabajo_que_otro_retomo(conn, datos, monkeypatch):
+    silabo = _con_sin_rotulo(datos)
+    aid = _asignatura(conn, silabo)
+    solicitar_clasificacion(aid, "ingenierias", silabo)
+    conn.execute("update trabajo set intentos=5")
+    tomar = orquestador.tomar_siguiente
+
+    def tomar_y_perder(*a):
+        trabajo = tomar(*a)
+        conn.execute("update trabajo set lease_version=lease_version+1, worker_id='otro'")
+        return trabajo
+
+    monkeypatch.setattr(orquestador, "tomar_siguiente", tomar_y_perder)
+    assert orquestador.procesar_uno(ClienteSimulado({}), {}, "w", 360)
+    assert conn.execute("select estado from trabajo").fetchone()["estado"] == "generando"
+    assert conn.execute("select estado from clasificacion_silabo").fetchone()["estado"] == "en_curso"
 
 
 def test_conexion_perdida_distingue_el_corte_del_error_de_sentencia(conn, cortar):

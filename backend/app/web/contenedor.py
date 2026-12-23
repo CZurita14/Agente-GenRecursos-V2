@@ -34,6 +34,7 @@ from app.db.crudo import candado, independiente
 from app.db.pool import PoolConexiones
 from app.llm.cliente import contexto_tls
 from app.momentos.servicio import ServicioMomentos
+from app.operacion import validar_configuracion
 from app.recursos.servicio import ServicioRecursos
 from app.sga import SGAError, crear_proveedor
 
@@ -153,12 +154,15 @@ def asegurar_contenedor() -> Contenedor:
     """Arma e inicia el contenedor del proceso si falta; si ya lo armó `ready()` u otro hilo, lo reutiliza.
 
     No llama a `asegurar_django()`: `ready()` corre dentro de `django.setup()`, que no admite otro. Lo que
-    sí lanza es `ValidationError` de `ajustes()` con la configuración incompleta.
+    sí lanza es `ValidationError` de `ajustes()` con la configuración incompleta y `ConfiguracionInvalida` si la de
+    producción no pasa `validar_configuracion` (secretos ausentes, triviales o de desarrollo).
     """
     global _actual
     with _candado_actual:
         if _actual is None:
-            nuevo = construir(ajustes())
+            config = ajustes()
+            validar_configuracion(config)  # Antes de armar nada: un entorno inseguro no llega a servir.
+            nuevo = construir(config)
             nuevo.iniciar()
             _actual = nuevo
         return _actual

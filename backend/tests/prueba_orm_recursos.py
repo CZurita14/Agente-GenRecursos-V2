@@ -97,14 +97,14 @@ def test_crear_trabajos_orm_rechaza_igual_y_no_encola(conn, silabo, perfiles, he
 @pytest.mark.parametrize("ambito_tipo,ambito_id,herramienta", [
     ("clase", "M2-S1", "cuestionario"), ("momento", "M2", "guia_estudio"), ("momento", "M2", "rubrica"),
     ("clase", "M3-S1", "cuestionario"), ("asignatura", "asignatura", "hoja_ruta")])
-def test_material_momento_orm_igual_al_sql(conn, silabo, perfiles, ambito_tipo, ambito_id, herramienta):
+def test_material_momento_igual_al_sql(conn, silabo, perfiles, ambito_tipo, ambito_id, herramienta):
     aid = _asignatura(conn, silabo, perfiles, DUENO)
     _material(conn, aid, silabo)
     assert (material_momento(aid, ambito_tipo, ambito_id, herramienta)
             == servicios_sql.material_momento(conn, aid, ambito_tipo, ambito_id, herramienta))
 
 
-def test_generar_sin_ia_orm_igual_al_sql_y_recurso_orm_igual(conn, silabo, perfiles):
+def test_generar_sin_ia_igual_al_sql(conn, silabo, perfiles):
     sql_aid = _asignatura(conn, silabo, perfiles, DUENO)
     orm_aid = _asignatura(conn, silabo, perfiles, "otro@uti.edu.ec")
     ambito, herramientas = Ambito("asignatura", "asignatura"), ["hoja_ruta"]

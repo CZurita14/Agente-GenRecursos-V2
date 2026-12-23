@@ -25,10 +25,22 @@ from app.db.conexion import asegurar_django
 ALIAS_DEFAULT = "default"
 
 
+class ConfiguracionInvalida(ValueError):
+    """Configuración que no debe arrancar. El mensaje es fijo: nunca lleva rutas ni valores."""
+
+
+# Parte común de los secretos de desarrollo de config/settings.py: son públicos y nunca sirven en producción.
+_MARCA_DESARROLLO = 'inseguro-solo-desarrollo'
+
+
 def validar_configuracion(config):
-    """Validación técnica de producción, sin banderas de aprobación humana."""
+    """Validación técnica de producción, sin banderas de aprobación humana.
+
+    La llaman el arranque de la API y del Monitor (`app.web.contenedor.asegurar_contenedor`), el worker y la CLI. Los
+    secretos siguen las mismas reglas que `infra/operar.py validar`.
+    """
     if config.razonador_ruta is not None and not _ruta_razonador(config).is_dir():
-        raise ValueError('RAZONADOR_RUTA no es una carpeta')
+        raise ConfiguracionInvalida('RAZONADOR_RUTA no es una carpeta')
     if config.entorno != 'produccion':
         return
     def valor(campo):
@@ -38,11 +50,13 @@ def validar_configuracion(config):
     if (len(secreto) < 32 or len(set(secreto)) < 8
             or len(django) < 50 or len(set(django)) < 8
             or len(jwt) < 32 or len(set(jwt)) < 8
+            or len({secreto, django, jwt}) < 3  # Cada uno protege algo distinto: filtrar uno no debe abrir los otros.
+            or any(_MARCA_DESARROLLO in s for s in (secreto, django, jwt))
             or not config.api_origen.startswith('https://')
             or not config.administradores):
-        raise ValueError('Configuración de producción incompleta')
+        raise ConfiguracionInvalida('Configuración de producción incompleta')
     if config.sga_proveedor == 'simulado':
-        raise ValueError('SGA_PROVEEDOR=simulado no se permite en producción')
+        raise ConfiguracionInvalida('SGA_PROVEEDOR=simulado no se permite en producción')
 
 
 def _ruta_razonador(config) -> Path:

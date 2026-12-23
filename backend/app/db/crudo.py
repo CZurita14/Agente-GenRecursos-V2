@@ -9,6 +9,7 @@
   ciclos (las rutas y el middleware de FastAPI, y `control.ip` y `control.registrar` en el ejecutor de `LimiteJSON`) quien llama la devuelve
   al pool con `con_orm` o `_soltando_orm`.
 - `lectura()`: `atomic()` con 3 s por consulta, para los agregados del panel y del monitor.
+- `soltar_orm()`: devuelve al pool la conexión del ORM del hilo, antes de esperar a un servicio externo o un candado.
 - `ERRORES_BASE`: los errores de la base que puede ver quien llama, para no importar psycopg fuera de `app/db`. El
   ORM lanza los de Django; las conexiones de `independiente` y `candado`, los de psycopg.
 - `independiente()`: conexión psycopg del alias `independiente` (otro pool, autocommit, `dict_row`). Lo que
@@ -51,6 +52,23 @@ def lectura() -> Iterator[None]:
     with transaction.atomic():
         filas("set local statement_timeout to '3s'")
         yield
+
+
+def soltar_orm() -> None:
+    """Devuelve al pool la conexión del ORM de este hilo. Solo fuera de un `atomic()`.
+
+    La conexión del ORM queda con el hilo hasta el fin de la solicitud. Quien va a esperar a un servicio externo
+    (SGA, IA, SearchAPI) o a tomar otra conexión la suelta antes: si no, unas pocas esperas lentas a la vez agotarían
+    `default` y dejarían sin base al resto de la API. Con `CONN_MAX_AGE = 0`, `close()` la devuelve al pool; el ORM
+    toma otra al volver a usarse.
+
+    Dentro de un `atomic()` no se puede soltar (cerrarla descartaría lo escrito) y retenerla en silencio
+    devolvería el agotamiento del pool: se rechaza.
+    """
+    from django.db import connection
+    if connection.in_atomic_block:
+        raise RuntimeError("soltar_orm dentro de atomic(): la conexión del ORM no se puede devolver al pool")
+    connection.close()
 
 
 def conexion_perdida(error: BaseException) -> bool:

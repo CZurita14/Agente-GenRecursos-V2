@@ -19,6 +19,7 @@ from app.recursos.servicio import _contexto, _recurso, _restriccion
 from app.silabo.modelo import SilaboUTI
 
 _ACTIVOS = ('en_cola', 'en_espera', 'generando', 'verificando', 'revisando')
+SIN_COMPLETAR = 'No se pudo completar el pedido. Puedes volver a intentarlo.'
 
 
 def publico(f):
@@ -127,7 +128,7 @@ class ServicioChat:
     def _estado(f):
         resultado = publico(f)
         if f['estado'] in ('en_cola','procesando') and f['estado_trabajo'] == 'error':
-            resultado.update(estado='error', respuesta='No se pudo completar el pedido. Puedes volver a intentarlo.')
+            resultado.update(estado='error', respuesta=SIN_COMPLETAR)
         return resultado
 
     def obtener(self, aid, usuario, pedido):

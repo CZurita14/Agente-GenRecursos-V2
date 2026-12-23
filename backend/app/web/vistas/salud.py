@@ -10,6 +10,7 @@ import httpx
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from app.db.crudo import soltar_orm
 from app.operacion import preparado
 from app.web import contenedor
 
@@ -35,6 +36,7 @@ class Salud(APIView):
 
     def get(self, request):
         servicios = contenedor.obtener()
+        soltar_orm()  # La de la cuota: no se retiene mientras responde el servidor de IA (hasta 5 s).
         disponible = _modelo_disponible(servicios)
         return Response({"estado": "ok" if disponible else "degradado", "ia": disponible,
                          "agentes": sorted(servicios.perfiles)}, status=200 if disponible else 503)

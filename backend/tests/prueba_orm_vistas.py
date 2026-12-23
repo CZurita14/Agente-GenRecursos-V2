@@ -6,6 +6,7 @@ las mismas filas (ninguna escribe) y se comparan los datos y el JSON que saldrí
 - una solicitud ocupa un solo cupo de `default` y lo devuelve, en Django y en FastAPI;
 - `ERRORES_BASE`, `conexion_perdida` y el cierre del puente (`test_sin_psycopg_directo`).
 """
+import ast
 from datetime import date, datetime, timedelta, timezone
 import json
 from pathlib import Path
@@ -433,13 +434,62 @@ def _fuentes():
     return [*sorted((BACKEND / "app").rglob("*.py")), BACKEND / "worker.py"]
 
 
+def _usos_psycopg(fuente: str) -> set[str]:
+    """Lo que un módulo toma de psycopg, psycopg_pool y el puente (`conectar`, `Jsonb`), leído del árbol sintáctico.
+
+    Ve cualquier forma de importar (`import psycopg.errors as e`, `from psycopg_pool import …`) y `conectar` también
+    sin paréntesis, pasado como fábrica. No mira comentarios ni docstrings.
+    """
+    usos = set()
+    for nodo in ast.walk(ast.parse(fuente)):
+        if isinstance(nodo, ast.Import):
+            usos |= {a.name for a in nodo.names if a.name.split(".")[0] in {"psycopg", "psycopg_pool"}}
+        elif isinstance(nodo, ast.ImportFrom):
+            if (nodo.module or "").split(".")[0] in {"psycopg", "psycopg_pool"}:
+                usos |= {f"{nodo.module}.{a.name}" for a in nodo.names}
+            usos |= {a.name for a in nodo.names if a.name in {"conectar", "Jsonb"}}
+        elif isinstance(nodo, ast.Name) and nodo.id in {"conectar", "Jsonb"}:
+            usos.add(nodo.id)
+        elif isinstance(nodo, ast.Attribute) and nodo.attr in {"conectar", "Jsonb"}:
+            usos.add(nodo.attr)
+    return usos
+
+
+# Lo único que puede usar psycopg fuera de `crudo.py` y `conexion.py`: clases, nunca conexiones ni SQL.
+_PSYCOPG_PERMITIDO = {
+    # Clases de error para reconocer la causa de un error del ORM (`__cause__`) y entregarla como 503 o 409.
+    "app/asignaturas/servicio.py": {"psycopg.errors.LockNotAvailable"},
+    "app/control/limites.py": {"psycopg.errors.LockNotAvailable"},
+    "app/cola/trabajos.py": {"psycopg.errors.UniqueViolation"},
+    "app/momentos/servicio.py": {"psycopg_pool.PoolTimeout"},
+    # Formato de fila del catálogo de PostgreSQL: comparan el esquema, no son acceso a datos del dominio.
+    "app/db/esquema.py": {"psycopg.rows.tuple_row"},
+    "app/nucleo/management/commands/adoptar_esquema.py": {"psycopg.rows.tuple_row"},
+    # Se retiran con FastAPI (Tarea 13d): entonces estas entradas sobran y la igualdad de abajo lo exige.
+    "app/db/migrar.py": {"psycopg.errors.Error"},
+    "app/db/pool.py": {"psycopg.errors.Error", "psycopg.errors.InterfaceError", "psycopg.pq.TransactionStatus"},
+    "app/web/contenedor.py": {"conectar"},
+}
+
+
 def test_sin_psycopg_directo():
-    """El brief de la Tarea 12: solo `app/db/crudo.py` y `app/db/conexion.py` tratan con psycopg y con el puente."""
-    patron = re.compile(r"import psycopg|from psycopg import|conectar\(|Jsonb")
+    """Solo `app/db/crudo.py` y `app/db/conexion.py` tratan con psycopg y con el puente; el resto, lo declarado."""
     fuentes = _fuentes()
     assert len(fuentes) > 80
-    encontrados = {f.relative_to(BACKEND).as_posix() for f in fuentes if patron.search(f.read_text(encoding="utf-8"))}
-    assert encontrados == {"app/db/crudo.py", "app/db/conexion.py"}
+    usos = {f.relative_to(BACKEND).as_posix(): _usos_psycopg(f.read_text(encoding="utf-8")) for f in fuentes}
+    assert usos.pop("app/db/crudo.py") and usos.pop("app/db/conexion.py")
+    assert {f: u for f, u in usos.items() if u} == _PSYCOPG_PERMITIDO
+
+
+@pytest.mark.parametrize("fuente,uso", [
+    ("import psycopg", "psycopg"), ("import psycopg.errors as e", "psycopg.errors"), ("import os, psycopg_pool", "psycopg_pool"),
+    ("from psycopg.errors import DeadlockDetected", "psycopg.errors.DeadlockDetected"),
+    ("from psycopg import sql", "psycopg.sql"), ("def f():\n    from psycopg_pool import ConnectionPool", "psycopg_pool.ConnectionPool"),
+    ("Pool(conectar)", "conectar"), ("Pool(conexion.conectar)", "conectar"),
+    ("from app.db.conexion import conectar as abrir", "conectar"), ("Jsonb({})", "Jsonb")])
+def test_la_guarda_ve_cada_forma_de_usar_psycopg(fuente, uso):
+    assert uso in _usos_psycopg(fuente)
+    assert not _usos_psycopg('"""psycopg y conectar() en un docstring"""\nx = 1  # import psycopg')
 
 
 def test_no_quedan_interfaces_temporales():

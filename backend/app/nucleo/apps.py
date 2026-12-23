@@ -10,7 +10,8 @@ class NucleoConfig(AppConfig):
     def ready(self) -> None:
         """Arma e inicia el contenedor de servicios (`app.web.contenedor`), salvo bajo pruebas.
 
-        Falla cerrado: solo se tolera la configuración incompleta (`ValidationError` de `ajustes()`), para que
+        Falla cerrado: solo se tolera la configuración incompleta (`ValidationError` de `ajustes()`) o
+        inválida para producción (`ConfiguracionInvalida`), para que
         `manage.py check` y `adoptar_esquema` corran sin el entorno completo. Se registran únicamente los
         campos que fallan, nunca los valores; `obtener()` volverá a fallar donde de verdad se use el
         contenedor. Cualquier otro error (ImportError, TypeError, archivos de agentes) se propaga.
@@ -21,6 +22,7 @@ class NucleoConfig(AppConfig):
 
         from pydantic import ValidationError
 
+        from app.operacion import ConfiguracionInvalida
         from app.web.contenedor import asegurar_contenedor
         try:
             asegurar_contenedor()
@@ -28,6 +30,8 @@ class NucleoConfig(AppConfig):
             campos = sorted({".".join(str(parte) for parte in e["loc"]) for e in exc.errors()})
             logging.getLogger(__name__).warning("Contenedor de servicios sin armar: configuración incompleta (%s)",
                                                 ", ".join(campos))
+        except ConfiguracionInvalida as exc:  # Mensaje fijo, sin valores.
+            logging.getLogger(__name__).warning("Contenedor de servicios sin armar: %s", exc)
 
 
 def _bajo_pruebas() -> bool:
