@@ -268,7 +268,7 @@ def _config_monitor(**kw):
 def _servidor_monitor(impl, config, conexion):
     if impl == "fastapi":
         from app.monitor_servidor import crear_app_monitor
-        return crear_app_monitor(config, conexion=conexion)
+        return crear_app_monitor(config)
     return app_django("config.asgi_monitor", config, conexion=conexion)
 
 
@@ -342,22 +342,18 @@ def test_servidor_del_monitor_django_igual_a_fastapi(nueva_conexion, silabo, con
         assert _comparable(d) == _comparable(f)
 
 
-def test_monitor_django_con_la_base_caida(nueva_conexion):
+def test_monitor_django_con_la_base_caida(nueva_conexion, monkeypatch):
     """`config.asgi_monitor` con la base caída: `/v1/events` da 503 JSON (como la API) y `/v1/health`, `not_ready`."""
+    from django.db.backends.postgresql.base import DatabaseWrapper
     import psycopg
 
-    caida = False
+    def caida(*_):
+        raise psycopg.OperationalError("base caída (prueba)")
 
-    def conexion():
-        if caida:
-            raise psycopg.OperationalError("base caída (prueba)")
-        return nueva_conexion()
-
-    app = app_django("config.asgi_monitor", _config_monitor(), conexion=conexion)
+    app = app_django("config.asgi_monitor", _config_monitor(), conexion=nueva_conexion)
     with TestClient(app, base_url=ORIGEN) as c:
         assert c.get("/v1/events", headers=_h()).status_code == 200
-        caida = True
-        app.contenedor.conexion.cerrar()  # Suelta lo abierto: cada conexión nueva falla.
+        monkeypatch.setattr(DatabaseWrapper, "get_new_connection", caida)  # El ORM ya devolvió la suya.
         r = c.get("/v1/events", headers=_h())
         assert (r.status_code, r.headers["content-type"], r.json()) == (
             503, "application/json", {"detail": "Servicio temporalmente no disponible"})

@@ -177,7 +177,7 @@ def test_cada_consulta_queda_medida_con_su_tiempo(conn, silabo):
     assert [(f["momento"], f["ok"]) for f in filas] == [(2, True), (2, True), (3, False), (3, False)]
     assert all(f["segundos"] >= 0 for f in filas) and filas[0]["resultados"] == 5
     ahora = datetime.now(timezone.utc)
-    bw = resumen(conn, [aid], ahora - timedelta(days=1), ahora + timedelta(days=1))["busqueda_web"]
+    bw = resumen([aid], ahora - timedelta(days=1), ahora + timedelta(days=1))["busqueda_web"]
     assert bw["creditos"] == 4 and bw["fallidas"] == 2 and bw["momentos"] == 2
     assert [(m["momento"], m["creditos"], m["fuentes"]) for m in bw["por_momento"]] == [(2, 2, 2), (3, 2, 0)]
     # El fallo total no se guarda como fuentes: el próximo intento vuelve a buscar (y se vuelve a medir).

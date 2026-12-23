@@ -24,6 +24,7 @@ from app.control.limites import ControlLimites
 from app.control.mantenimiento import limpiar
 from app.db import crudo
 from app.sga.sincronizar import _cerrar_sincronizacion
+from tests.datos.sql_7fc20dd import consumo as consumo_sql
 from tests.prueba_consumo_api import _trabajo
 
 AHORA = datetime(2026, 12, 14, 15, 0, 0, 123456, tzinfo=timezone.utc)
@@ -390,7 +391,7 @@ def _asig(conn, dueno, codigo, nombre):
                         (dueno, codigo, Jsonb({"proyecto_formativo": {"nombre": nombre}}))).fetchone()["id"]
 
 
-def test_resumen_orm_igual_al_del_puente(conn):
+def test_resumen_igual_al_del_puente(conn):
     a1, a2 = _asig(conn, "yo@uti.edu.ec", "PF-1", "Uno"), _asig(conn, "yo@uti.edu.ec", "PF-2", "Dos")
     ajena = _asig(conn, "otro@uti.edu.ec", "PF-3", "Ajena")
     _trabajo(conn, a1, "cuestionario", llamadas=(("worker", 10_000, 4_000, 5.0, True, "deepseek-v4-pro", 8_000, 0.02),
@@ -405,8 +406,8 @@ def test_resumen_orm_igual_al_del_puente(conn):
                  "(%s,2,'google','q1',true,1.25,%s),(%s,2,'google','q2',false,0.5,%s),(%s,3,'google','q3',true,2,%s)",
                  (a1, ahora, a1, ahora, a2, ahora))
     p = ([a1, a2], ahora - timedelta(days=1), ahora + timedelta(minutes=1))
-    orm = consumo.resumen_orm(*p)
-    assert orm == consumo.resumen(conn, *p)
+    orm = consumo.resumen(*p)
+    assert orm == consumo_sql.resumen(conn, *p)
     assert orm["totales"] == {"llamadas": 5, "tokens_entrada": 46_000, "tokens_salida": 11_500, "segundos": 16.5,
                               "fallos": 1, "tokens_cache": 28_000}
     assert orm["chat"] == {"pedidos": 1, "tokens": 2_500}
@@ -415,9 +416,9 @@ def test_resumen_orm_igual_al_del_puente(conn):
     assert orm["busqueda_web"]["creditos"] == 3 and orm["busqueda_web"]["fallidas"] == 1
     assert sorted((f["codigo_pf"], f["momento"], f["creditos"], f["fuentes"])
                   for f in orm["busqueda_web"]["por_momento"]) == [("PF-1", 2, 2, 2), ("PF-2", 3, 1, 0)]
-    assert consumo.busqueda_web_orm(p) == consumo.busqueda_web(conn, p)
+    assert consumo.busqueda_web(p) == consumo_sql.busqueda_web(conn, p)
     vacio = ([], *p[1:])
-    assert consumo.resumen_orm(*vacio) == consumo.resumen(conn, *vacio)
+    assert consumo.resumen(*vacio) == consumo_sql.resumen(conn, *vacio)
 
 
 # --- Cierre de la sincronización con el SGA ---------------------------------------------------------------
@@ -536,8 +537,8 @@ class _AuthOrm:
         return "docente@uti.edu.ec"
 
 
-def test_el_middleware_suelta_el_orm_antes_de_la_vista(conn, monkeypatch):
-    """La vista puede pedir el puente al mismo pool: la conexión del ORM de la cuota y la sesión ya volvió."""
+def test_la_vista_sigue_con_la_conexion_de_la_cuota_y_la_sesion(conn, monkeypatch):
+    """Desde la 12f ninguna vista pide el puente: toda la solicitud va por una sola conexión del ORM."""
     from django.http import JsonResponse
     from django.test import RequestFactory
 
@@ -552,14 +553,14 @@ def test_el_middleware_suelta_el_orm_antes_de_la_vista(conn, monkeypatch):
     en_la_vista = []
 
     def vista(request):
-        en_la_vista.append(connection.connection is None)
+        en_la_vista.append(connection.connection)
         return JsonResponse({})
 
     solicitud = RequestFactory().get("/asignaturas")
     solicitud.COOKIES["sesion"] = "token"
     assert ControlAcceso(vista)(solicitud).status_code == 200
-    assert len(Servicios.control.conexiones) == 2 and en_la_vista == [True]
-    assert all(c is not None for _, c in Servicios.control.conexiones)
+    assert len(Servicios.control.conexiones) == 2 and len(en_la_vista) == 1
+    assert en_la_vista[0] is not None and all(c is en_la_vista[0] for _, c in Servicios.control.conexiones)
 
 
 def test_limite_json_devuelve_la_conexion_del_orm_del_ejecutor(conn):

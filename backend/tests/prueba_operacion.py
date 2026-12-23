@@ -65,8 +65,12 @@ def test_migrar_desbloquea_si_falla_sql(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize('ruta', ['/salud/vivo', '/salud/listo'])
 @pytest.mark.parametrize('metodo', ['get', 'head'])
-def test_salud_interna_sin_cuotas_ni_ia(ruta, metodo):
-    def fallo(): raise psycopg.OperationalError('credencial-privada')
+def test_salud_interna_sin_cuotas_ni_ia(ruta, metodo, bd_django, monkeypatch):
+    from django.db import connection
+    from django.db.backends.postgresql.base import DatabaseWrapper
+    def fallo(*_): raise psycopg.OperationalError('credencial-privada')
+    connection.close()
+    monkeypatch.setattr(DatabaseWrapper, 'get_new_connection', fallo)  # La sonda va por el ORM.
     def ia(_): raise AssertionError('No debe consultar IA')
     app = crear_app(config(), conexion=fallo, transporte=httpx.MockTransport(ia))
     with TestClient(app) as c:
@@ -77,16 +81,20 @@ def test_salud_interna_sin_cuotas_ni_ia(ruta, metodo):
         assert 'privada' not in r.text
 
 
-def test_preparado_exige_migraciones_y_perfiles(conn, django_en):
+def test_preparado_exige_migraciones_y_perfiles(conn, django_en, monkeypatch):
     """Tarea 11: «sin migraciones pendientes según Django», no la tabla `migracion` heredada.
 
     El esquema de `conn` tiene los 23 SQL (la tabla `migracion` completa) pero ninguna migración de Django."""
     from app.operacion import preparado
     general = {'general': object()}
-    assert preparado(config(), conexion=lambda: BD(), perfiles=general)  # Base de pruebas: migrate completo.
-    assert not preparado(config(), conexion=lambda: BD(), perfiles=general, database=django_en(conn._esquema))
-    assert not preparado(config(), conexion=lambda: BD(), perfiles={})
-    assert not preparado(config(), conexion=lambda: BD(error=True), perfiles=general)
+    assert preparado(config(), perfiles=general)  # Base de pruebas: migrate completo.
+    assert not preparado(config(), perfiles=general, database=django_en(conn._esquema))
+    assert not preparado(config(), perfiles={})
+    # La base caída: la sonda va por el ORM (desde la 12f ya no recibe la fábrica del puente).
+    from django.db.backends.postgresql.base import DatabaseWrapper
+    def caida(*_): raise psycopg.OperationalError('credencial-privada')
+    monkeypatch.setattr(DatabaseWrapper, 'get_new_connection', caida)
+    assert not preparado(config(), perfiles=general)
 
 
 def test_latido_todos_consumidores_y_reinicio(tmp_path):
