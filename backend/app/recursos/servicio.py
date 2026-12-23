@@ -215,7 +215,7 @@ class ServicioRecursos:
             nuevas = [h for h in herramientas if h not in activos]
             try:
                 ids = crear_trabajos(SolicitudGeneracion(aid, ambito, nuevas, cantidad=cantidad,
-                                      instrucciones=instrucciones, perfil_dificultad=perfil)) if nuevas else []
+                                     instrucciones=instrucciones, perfil_dificultad=perfil)) if nuevas else []
             except (ValueError, KeyError):
                 raise ErrorDominio(422, "Selección de generación no válida") from None
             creados = dict(zip(nuevas, ids))

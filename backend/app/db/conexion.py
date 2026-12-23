@@ -10,7 +10,7 @@ Cómo funciona y por qué es seguro en hilos
   registro por hilo de `django.db.connections`, y le pide una conexión al pool de psycopg de Django
   (`ensure_connection` → `pool.getconn()`). El pool es seguro en hilos y nunca entrega la misma conexión
   dos veces: dos llamadas, del mismo hilo o de hilos distintos, reciben siempre conexiones distintas.
-  Así el worker (`ThreadPoolExecutor`), FastAPI (que mueve una solicitud entre hilos del threadpool) y
+  Así FastAPI (que mueve una solicitud entre hilos del threadpool) y
   las pruebas de concurrencia (`nueva_conexion`) se comportan igual que con `psycopg.connect`.
 - No se presta la conexión por hilo del ORM (`connections["default"]`): el código existente fija
   `autocommit = True` y abre `conn.transaction()` por su cuenta, algo incompatible con un `atomic()` de

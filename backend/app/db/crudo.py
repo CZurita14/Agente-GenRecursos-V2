@@ -5,8 +5,8 @@
   un agregado): fuera de un `atomic()` corre en autocommit; dentro, en la misma transacción, igual que el
   resto del ORM. Sin filas que devolver (sin `RETURNING`), da `[]`. Los tipos llegan con los loaders de Django:
   `jsonb` como texto (no se piden columnas `jsonb` por aquí) y `timestamptz` en UTC. La conexión queda con el
-  hilo: en una solicitud de Django la cierra `request_finished`; fuera de ese ciclo (las rutas y el middleware
-  de FastAPI, y `control.ip` y `control.registrar` en el ejecutor de `LimiteJSON`) quien llama la devuelve
+  hilo: en una solicitud de Django la cierra `request_finished` y en el worker, `trabajar_uno`; fuera de esos
+  ciclos (las rutas y el middleware de FastAPI, y `control.ip` y `control.registrar` en el ejecutor de `LimiteJSON`) quien llama la devuelve
   al pool con `con_orm` o `_soltando_orm`.
 - `independiente()`: conexión psycopg del alias `independiente` (otro pool, autocommit, `dict_row`). Lo que
   se escribe ahí se confirma al instante y sobrevive aunque falle la transacción de quien llama: las

@@ -364,13 +364,34 @@ def test_historial_y_contexto_del_interprete_iguales_al_sql(conn, silabo, perfil
     assert [m["content"] for m in historial if m["role"] == "user"] == [f"completado-True-{n}" for n in range(2, 8)]
 
 
+def test_crear_asignatura_igual_al_sql(conn, silabo, perfiles):
+    """Alta y versión nueva (upsert): cambian versión, agente y sílabo; el id y las demás columnas se conservan."""
+    from app.agentes.facultades import cargar_catalogo
+    catalogo = cargar_catalogo(RAIZ / "kb/catalogo.yaml")
+    pf = silabo.proyecto_formativo.model_copy(update={"version": "9.9"})
+    nuevo = silabo.model_copy(update={"facultad": "FACULTAD DE ASTRONOMÍA", "proyecto_formativo": pf})
+    filas = []
+    for version in (silabo, nuevo):
+        datos = dict(silabo=version, catalogo=catalogo, perfiles=perfiles)
+        ids = [orquestador_sql.crear_asignatura(conn, dueno=SQL, **datos), orquestador.crear_asignatura(dueno=ORM, **datos)]
+        a, b = (conn.execute("select * from asignatura where id=%s", (i,)).fetchone() for i in ids)
+        assert (a.pop("dueno"), b.pop("dueno")) == (SQL, ORM)
+        propias = {"id", "creado"}
+        assert {k: v for k, v in a.items() if k not in propias} == {k: v for k, v in b.items() if k not in propias}
+        filas.append(b)
+    assert filas[0]["id"] == filas[1]["id"] and filas[0]["creado"] == filas[1]["creado"]
+    assert filas[1]["silabo"] == nuevo.model_dump(mode="json") != filas[0]["silabo"]
+    assert (filas[0]["agente"], filas[1]["agente"], filas[1]["version_silabo"]) == ("ingenierias", "general", "9.9")
+
+
 def test_crear_trabajos_retiene_la_asignatura(conn, silabo):
     """FOR SHARE hasta que confirme quien llama: el sílabo no cambia entre la instantánea y el encolado."""
     aid = _asignatura(conn, silabo)
     with transaction.atomic():
         _pedir()(aid, ORM)
+        # `no key update` y no `update`: el INSERT de `trabajo` ya toma un KEY SHARE por la FK, que no basta.
         with pytest.raises(psycopg.errors.LockNotAvailable):
-            conn.execute("select id from asignatura where id=%s for update nowait", (aid,))
+            conn.execute("select id from asignatura where id=%s for no key update nowait", (aid,))
         conn.execute("select id from asignatura where id=%s for share nowait", (aid,))  # Compartido: otros la leen.
 
 
@@ -592,13 +613,21 @@ def test_las_imagenes_se_guardan_con_la_conexion_del_trabajo(conn, monkeypatch):
     assert conn.execute("select count(*) n from imagen").fetchone()["n"] == 1  # Confirmada: la ve otra conexión.
 
 
-def _cortar(conn):
-    """Termina el backend de la conexión del ORM de este hilo, como un reinicio de PostgreSQL."""
-    conn.execute("select pg_terminate_backend(%s, 5000)", (connection.connection.info.backend_pid,))
+@pytest.fixture
+def cortar(conn):
+    """Termina el backend de la conexión del ORM de este hilo, como un reinicio de PostgreSQL.
+
+    Al acabar sanea el pool: no comprueba al entregar (diferido a la T13), y una conexión muerta en reposo le
+    tocaría a otra prueba.
+    """
+    yield lambda: conn.execute("select pg_terminate_backend(%s, 5000)", (connection.connection.info.backend_pid,))
+    connection.close()
+    connections["default"].pool.check()
 
 
 @pytest.mark.parametrize("momento", ["entre_transacciones", "dentro_de_una"])
-def test_un_corte_de_la_base_no_cierra_el_trabajo(conn, silabo, perfiles, workers_falsos, monkeypatch, momento):
+def test_un_corte_de_la_base_no_cierra_el_trabajo(conn, silabo, perfiles, workers_falsos, monkeypatch, cortar,
+                                                  momento):
     """El trabajo conserva su lease y otro worker lo retoma al vencer; no queda en «error» por reconectar."""
     import worker
     aid = _asignatura(conn, silabo)
@@ -609,13 +638,13 @@ def test_un_corte_de_la_base_no_cierra_el_trabajo(conn, silabo, perfiles, worker
     def cortando(*a, **k):
         if momento == "entre_transacciones" and not cortes:
             cortes.append(1)
-            _cortar(conn)
+            cortar()
         return completar(*a, **k)
 
     def guardar_cortando(mensaje):
         if momento == "dentro_de_una" and not cortes and isinstance(mensaje, mensajes.EntregaLote):
             cortes.append(1)
-            _cortar(conn)
+            cortar()
         guardar(mensaje)
 
     cliente.completar = cortando
@@ -635,13 +664,23 @@ def test_un_corte_de_la_base_no_cierra_el_trabajo(conn, silabo, perfiles, worker
     assert conn.execute("select count(*) n from recurso").fetchone()["n"] == 1
 
 
-def test_un_corte_no_marca_error_en_la_clasificacion(conn, datos):
+def test_el_worker_suelta_la_conexion_anterior_antes_de_tomar(conn, perfiles, monkeypatch):
+    """El trabajo nunca empieza con una conexión heredada del hilo, que podría estar rota."""
+    import worker
+    al_empezar = []
+    monkeypatch.setattr(worker, "procesar_uno", lambda *a, **k: al_empezar.append(connection.connection) or False)
+    connection.ensure_connection()
+    assert worker.trabajar_uno(Ajustes(**CONFIG), cliente_revisor(), perfiles, "w") is False
+    assert al_empezar == [None]
+
+
+def test_un_corte_no_marca_error_en_la_clasificacion(conn, datos, cortar):
     silabo = _con_sin_rotulo(datos)
     aid = _asignatura(conn, silabo)
     assert solicitar_clasificacion(aid, "ingenierias", silabo) == "en_curso"
 
     def responder(mensajes_):
-        _cortar(conn)
+        cortar()
         return _responder()(mensajes_)
 
     with pytest.raises(django.db.Error):
@@ -651,7 +690,7 @@ def test_un_corte_no_marca_error_en_la_clasificacion(conn, datos):
     assert conn.execute("select estado,error from trabajo").fetchone() == dict(estado="generando", error=None)
 
 
-def test_conexion_perdida_distingue_el_corte_del_error_de_sentencia(conn):
+def test_conexion_perdida_distingue_el_corte_del_error_de_sentencia(conn, cortar):
     def error_de(sql):
         with pytest.raises(django.db.Error) as e, transaction.atomic():
             cola.filas(sql)
@@ -661,7 +700,7 @@ def test_conexion_perdida_distingue_el_corte_del_error_de_sentencia(conn):
     assert not conexion_perdida(error_de("set local statement_timeout to 20; select pg_sleep(1)"))
     assert not conexion_perdida(ValueError("otro")) and not conexion_perdida(django.db.OperationalError("sin causa"))
     connection.ensure_connection()
-    _cortar(conn)
+    cortar()
     assert conexion_perdida(error_de("select 1"))
     assert conexion_perdida(psycopg.OperationalError("the connection is closed"))
 
