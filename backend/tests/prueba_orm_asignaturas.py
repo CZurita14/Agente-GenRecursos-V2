@@ -7,11 +7,11 @@ from django.db import transaction
 from psycopg.types.json import Jsonb
 
 from app.agentes.facultades import cargar_catalogo, cargar_perfiles
-from app.asignaturas.servicio import ServicioAsignaturas, exigir_acceso_orm
+from app.asignaturas.servicio import ServicioAsignaturas, exigir_acceso
 from app.config import RAIZ
 from app.errores import ErrorDominio
-from app.fuentes.searchapi import fuentes_momento_orm
-from app.herramientas.imagenes import Imagen, guardar_orm, leer
+from app.fuentes.searchapi import fuentes_momento
+from app.herramientas.imagenes import Imagen, guardar, leer
 from app.sga.sincronizar import MateriaEstado, procesar, registrar_materia
 from tests.prueba_fuentes import _asignatura, _config, _http
 from tests.prueba_imagenes import PNG
@@ -43,24 +43,24 @@ def test_listar_una_fila_por_asignatura_con_rol_y_orden(conn, servicio):
     assert list(filas[0]) == ["id", "dueno", "codigo_pf", "version_silabo", "agente", "nombre", "rol"]
 
 
-def test_exigir_acceso_orm_requiere_atomic_y_retiene_la_fila(conn):
+def test_exigir_acceso_requiere_atomic_y_retiene_la_fila(conn):
     aid = _asig(conn, "yo@uti.edu.ec", "PF-1")
     conn.execute("insert into asignatura_acceso values (%s,'lector@uti.edu.ec','lector')", (aid,))
     with pytest.raises(RuntimeError):
-        exigir_acceso_orm(aid, "yo@uti.edu.ec")
+        exigir_acceso(aid, "yo@uti.edu.ec")
     with transaction.atomic():
-        fila, rol = exigir_acceso_orm(aid, "yo@uti.edu.ec", editar=True)
+        fila, rol = exigir_acceso(aid, "yo@uti.edu.ec", editar=True)
         assert (fila.id, rol) == (aid, "dueno")
         with pytest.raises(psycopg.errors.LockNotAvailable):  # FOR SHARE: nadie la actualiza mientras tanto.
             conn.execute("select id from asignatura where id=%s for update nowait", (aid,))
     with transaction.atomic():
-        assert exigir_acceso_orm(aid, "lector@uti.edu.ec")[1] == "lector"
+        assert exigir_acceso(aid, "lector@uti.edu.ec")[1] == "lector"
         with pytest.raises(ErrorDominio) as e:
-            exigir_acceso_orm(aid, "lector@uti.edu.ec", editar=True)
+            exigir_acceso(aid, "lector@uti.edu.ec", editar=True)
         assert e.value.codigo == 403
     conn.execute("update asignatura set activa_sga=false where id=%s", (aid,))
     with transaction.atomic(), pytest.raises(ErrorDominio) as e:
-        exigir_acceso_orm(aid, "yo@uti.edu.ec")
+        exigir_acceso(aid, "yo@uti.edu.ec")
     assert e.value.codigo == 404
 
 
@@ -91,25 +91,25 @@ def test_procesar_sin_pedir_conserva_la_asignatura_previa(conn, servicio):
     assert procesar(None, None, otra, "yo@uti.edu.ec", servicio, pedir=False).asignatura_id is None
 
 
-def test_imagenes_orm_guardar_es_idempotente_y_leer(conn):
+def test_imagenes_guardar_es_idempotente_y_leer(conn):
     imagen = Imagen(PNG, "image/png", "Ana", "Licencia Pexels", "Pexels", "")
-    guardar_orm(imagen)
-    guardar_orm(imagen)
+    guardar(imagen)
+    guardar(imagen)
     assert leer(imagen.hash) == (PNG, "image/png") and leer("0" * 64) is None
     assert conn.execute("select count(*) n from imagen").fetchone()["n"] == 1
 
 
-def test_fuentes_momento_orm_guarda_y_mide(conn, silabo):
+def test_fuentes_momento_guarda_y_mide(conn, silabo):
     ctx, aid = _asignatura(conn, silabo)
     llamadas = []
-    primera = fuentes_momento_orm(_config(), aid, 2, list(ctx.contenidos), ctx.carrera,
+    primera = fuentes_momento(_config(), aid, 2, list(ctx.contenidos), ctx.carrera,
                                   bases=("google_scholar", "scielo"), http=_http(llamadas))
-    segunda = fuentes_momento_orm(_config(), aid, 2, list(ctx.contenidos), ctx.carrera,
+    segunda = fuentes_momento(_config(), aid, 2, list(ctx.contenidos), ctx.carrera,
                                   bases=("google_scholar", "scielo"), http=_http(llamadas))
     assert primera == segunda and len(primera) == 2 and len(llamadas) == 2
     fila = conn.execute("select creditos,consultas from fuente_momento where asignatura_id=%s", (aid,)).fetchone()
     assert fila["creditos"] == 2 and len(fila["consultas"]) == 2
-    fuentes_momento_orm(_config(), aid, 3, list(ctx.contenidos), ctx.carrera,
+    fuentes_momento(_config(), aid, 3, list(ctx.contenidos), ctx.carrera,
                         bases=("google_scholar", "scielo"), http=_http([], estado=500))
     filas = conn.execute("select momento,ok,resultados,segundos from busqueda_web order by id").fetchall()
     assert [(f["momento"], f["ok"]) for f in filas] == [(2, True), (2, True), (3, False), (3, False)]

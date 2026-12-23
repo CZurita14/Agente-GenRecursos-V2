@@ -180,9 +180,9 @@ def test_guia_de_estudio_en_cuatro_secciones(conn, silabo):
     aid = conn.execute("insert into asignatura (dueno,codigo_pf,version_silabo,agente,silabo) "
                        "values ('p@uti.edu.ec',%s,%s,'ingenierias',%s) returning id",
                        (ctx.codigo_pf, ctx.version_silabo, Jsonb(silabo.model_dump(mode="json")))).fetchone()["id"]
-    encolar(conn, asignatura_id=aid, agente="ingenierias", ambito=Ambito("momento", "M2"),
+    encolar(asignatura_id=aid, agente="ingenierias", ambito=Ambito("momento", "M2"),
             herramienta="guia_estudio", parametros={"material_momento": "Contexto del docente: " + CONTEXTO})
-    t = tomar_siguiente(conn, "w1", 360)
+    t = tomar_siguiente("w1", 360)
     e = Encargo(trabajo_id=t.id, asignatura_id=aid, codigo_pf=ctx.codigo_pf, version_silabo=ctx.version_silabo,
                 carrera=ctx.carrera, nivel=ctx.nivel, ambito=t.ambito, herramienta="guia_estudio",
                 perfil_dificultad="fundamentacion", material_momento="Contexto del docente: " + CONTEXTO)
@@ -196,7 +196,7 @@ def test_guia_de_estudio_en_cuatro_secciones(conn, silabo):
 
     cliente = ClienteSimulado({"worker": worker, "revisor": _revisor()})
     cliente.contexto_max = 1_000_000  # Ventana de DeepSeek: el revisor lee la guía completa.
-    cierre = Coordinador(PERFIL, {"guia_estudio": WorkerGuiaEstudio()}, cliente).ejecutar(conn, t, e, ctx, lambda: True)
+    cierre = Coordinador(PERFIL, {"guia_estudio": WorkerGuiaEstudio()}, cliente).ejecutar(t, e, ctx, lambda: True)
     r = conn.execute("select * from recurso").fetchone()
     assert cierre.estado == "listo", json.dumps(r["evidencia"]["verificaciones"])
     assert set(r["contenido"]) == {"introduccion", "desarrollo_1", "desarrollo_2", "aplicacion"}

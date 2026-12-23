@@ -84,8 +84,8 @@ def test_un_fallo_de_red_no_lanza():
 
 def test_guardar_y_leer_por_hash(conn):
     imagen = Imagen(PNG, "image/png", "Ana", "Licencia Pexels", "Pexels", "")
-    guardar(conn, imagen)
-    guardar(conn, imagen)  # Idempotente.
+    guardar(imagen)
+    guardar(imagen)  # Idempotente.
     assert leer(imagen.hash) == (PNG, "image/png") and leer("0" * 64) is None
 
 

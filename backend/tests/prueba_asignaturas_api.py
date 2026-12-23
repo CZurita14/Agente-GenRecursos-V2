@@ -3,6 +3,7 @@ from contextlib import closing
 from uuid import uuid4
 
 import pytest
+from django.db import transaction
 from fastapi.testclient import TestClient
 from app.errores import ErrorDominio
 
@@ -114,16 +115,16 @@ def test_guardia_de_escritura_deniega_lector_y_permiso_retirado(entorno, conn, d
         aid = subir(app, "dueno@uti.edu.ec", datos)["id"]
         dar_acceso(conn, aid, "editor@uti.edu.ec", "editor")
         dar_acceso(conn, aid, "lector@uti.edu.ec", "lector")
-        with conn.transaction():
-            assert exigir_acceso(conn, aid, "dueno@uti.edu.ec", editar=True)[1] == "dueno"
-            assert exigir_acceso(conn, aid, "editor@uti.edu.ec", editar=True)[1] == "editor"
+        with transaction.atomic():
+            assert exigir_acceso(aid, "dueno@uti.edu.ec", editar=True)[1] == "dueno"
+            assert exigir_acceso(aid, "editor@uti.edu.ec", editar=True)[1] == "editor"
         for correo in ("lector@uti.edu.ec", "otro@uti.edu.ec"):
-            with pytest.raises(ErrorDominio) as exc, conn.transaction():
-                exigir_acceso(conn, aid, correo, editar=True)
+            with pytest.raises(ErrorDominio) as exc, transaction.atomic():
+                exigir_acceso(aid, correo, editar=True)
             assert exc.value.codigo == 403
         dar_acceso(conn, aid, "editor@uti.edu.ec", "lector")
-        with pytest.raises(ErrorDominio) as exc, conn.transaction():
-            exigir_acceso(conn, aid, "editor@uti.edu.ec", editar=True)
+        with pytest.raises(ErrorDominio) as exc, transaction.atomic():
+            exigir_acceso(aid, "editor@uti.edu.ec", editar=True)
         assert exc.value.codigo == 403
 
 

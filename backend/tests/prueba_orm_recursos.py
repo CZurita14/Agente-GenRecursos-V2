@@ -1,9 +1,7 @@
-"""Las copias ORM de la Tarea 12b frente a su SQL: mismas filas sobre el mismo escenario.
+"""El ORM de los recursos frente al SQL que reemplaza: mismas filas sobre el mismo escenario.
 
-- `_crear_trabajos` (copia de `orquestador.crear_trabajos` + `cola.encolar`, TEMPORAL 12e);
-- `material_momento_orm` frente a `material_momento(conn)`;
-- `_generar_sin_ia_orm` frente a `ServicioRecursos._generar_sin_ia(conn)` (TEMPORAL 12e);
-- `_recurso_orm` y `como_fila` frente a `_recurso(conn)` y `select *`;
+- `crear_trabajos` (con `encolar`), `material_momento`, `_generar_sin_ia` y `_recurso` frente a sus originales
+  (`tests/datos/sql_99719a9`), y `como_fila` frente a `select *`;
 - `trabajos` y `listar` frente al SQL literal que reemplazan.
 """
 from pathlib import Path
@@ -16,10 +14,11 @@ from app.agentes.facultades import cargar_catalogo, cargar_perfiles
 from app.agentes.orquestador import SolicitudGeneracion, crear_asignatura, crear_trabajos
 from app.asignaturas.servicio import como_fila
 from app.cola.trabajos import Ambito
-from app.momentos.contexto import material_momento, material_momento_orm
+from app.momentos.contexto import material_momento
 from app.nucleo.models import Asignatura
-from app.recursos.servicio import (ServicioRecursos, _crear_trabajos, _generar_sin_ia_orm, _recurso,
-                                   _recurso_orm)
+from app.recursos.servicio import ServicioRecursos, _generar_sin_ia, _recurso
+from tests.datos.sql_99719a9 import orquestador as orquestador_sql
+from tests.datos.sql_99719a9 import servicios as servicios_sql
 
 RAIZ = Path(__file__).resolve().parents[2]
 DUENO = "docente@uti.edu.ec"
@@ -33,7 +32,7 @@ def perfiles():
 
 
 def _asignatura(conn, silabo, perfiles, dueno):
-    return crear_asignatura(conn, dueno=dueno, silabo=silabo, catalogo=cargar_catalogo(RAIZ / "kb/catalogo.yaml"),
+    return crear_asignatura(dueno=dueno, silabo=silabo, catalogo=cargar_catalogo(RAIZ / "kb/catalogo.yaml"),
                             perfiles=perfiles)
 
 
@@ -70,9 +69,9 @@ def test_crear_trabajos_orm_inserta_las_mismas_filas_que_el_sql(conn, silabo, pe
         return SolicitudGeneracion(aid, Ambito("clase", "M2-S1"), herramientas, cantidad=7, instrucciones="Breve",
                                    perfil_dificultad="fundamentacion")
 
-    sql_ids = crear_trabajos(conn, pedido(sql_aid))
+    sql_ids = orquestador_sql.crear_trabajos(conn, pedido(sql_aid))
     with transaction.atomic():
-        orm_ids = _crear_trabajos(pedido(orm_aid))
+        orm_ids = crear_trabajos(pedido(orm_aid))
 
     assert len(orm_ids) == len(sql_ids) == 2
     sql, orm = _filas(conn, "trabajo", sql_ids), _filas(conn, "trabajo", orm_ids)
@@ -88,9 +87,9 @@ def test_crear_trabajos_orm_rechaza_igual_y_no_encola(conn, silabo, perfiles, he
     aid = _asignatura(conn, silabo, perfiles, DUENO)
     pedido = SolicitudGeneracion(aid, Ambito("clase", "M2-S1"), herramientas)
     with pytest.raises(ValueError) as sql_error:
-        crear_trabajos(conn, pedido)
+        orquestador_sql.crear_trabajos(conn, pedido)
     with pytest.raises(ValueError) as orm_error, transaction.atomic():
-        _crear_trabajos(pedido)
+        crear_trabajos(pedido)
     assert str(orm_error.value) == str(sql_error.value)
     assert conn.execute("select count(*) n from trabajo").fetchone()["n"] == 0
 
@@ -101,8 +100,8 @@ def test_crear_trabajos_orm_rechaza_igual_y_no_encola(conn, silabo, perfiles, he
 def test_material_momento_orm_igual_al_sql(conn, silabo, perfiles, ambito_tipo, ambito_id, herramienta):
     aid = _asignatura(conn, silabo, perfiles, DUENO)
     _material(conn, aid, silabo)
-    assert (material_momento_orm(aid, ambito_tipo, ambito_id, herramienta)
-            == material_momento(conn, aid, ambito_tipo, ambito_id, herramienta))
+    assert (material_momento(aid, ambito_tipo, ambito_id, herramienta)
+            == servicios_sql.material_momento(conn, aid, ambito_tipo, ambito_id, herramienta))
 
 
 def test_generar_sin_ia_orm_igual_al_sql_y_recurso_orm_igual(conn, silabo, perfiles):
@@ -116,9 +115,9 @@ def test_generar_sin_ia_orm_igual_al_sql_y_recurso_orm_igual(conn, silabo, perfi
     assert como_fila(Asignatura.objects.get(id=sql_aid)) == sql_fila  # `como_fila` es la fila de `select *`.
 
     with conn.transaction():
-        sql = ServicioRecursos._generar_sin_ia(conn, sql_aid, sql_fila, ambito, herramientas)["trabajos"]
+        sql = servicios_sql._generar_sin_ia(conn, sql_aid, sql_fila, ambito, herramientas)["trabajos"]
     with transaction.atomic():
-        orm = _generar_sin_ia_orm(orm_aid, orm_fila, ambito, herramientas)["trabajos"]
+        orm = _generar_sin_ia(orm_aid, orm_fila, ambito, herramientas)["trabajos"]
     assert [{k: v for k, v in t.items() if k not in ("id", "recurso_id")} for t in orm] == \
         [{k: v for k, v in t.items() if k not in ("id", "recurso_id")} for t in sql]
     assert _filas(conn, "trabajo", [t["id"] for t in orm]) == _filas(conn, "trabajo", [t["id"] for t in sql])
@@ -126,7 +125,7 @@ def test_generar_sin_ia_orm_igual_al_sql_y_recurso_orm_igual(conn, silabo, perfi
         _filas(conn, "recurso", [t["recurso_id"] for t in sql])
 
     rid = sql[0]["recurso_id"]
-    assert _recurso_orm(sql_aid, rid) == _recurso(conn, sql_aid, rid)
+    assert _recurso(sql_aid, rid) == servicios_sql._recurso(conn, sql_aid, rid)
 
 
 _TRABAJOS_SQL = (

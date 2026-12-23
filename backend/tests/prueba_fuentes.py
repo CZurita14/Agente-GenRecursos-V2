@@ -81,15 +81,15 @@ def _asignatura(conn, silabo):
 def test_fuentes_se_guardan_por_momento(conn, silabo):
     ctx, aid = _asignatura(conn, silabo)
     llamadas = []
-    primera = fuentes_momento(conn, _config(), aid, 2, list(ctx.contenidos), ctx.carrera, bases=("google_scholar", "scielo"),
+    primera = fuentes_momento(_config(), aid, 2, list(ctx.contenidos), ctx.carrera, bases=("google_scholar", "scielo"),
                                http=_http(llamadas))
-    segunda = fuentes_momento(conn, _config(), aid, 2, list(ctx.contenidos), ctx.carrera, bases=("google_scholar", "scielo"),
+    segunda = fuentes_momento(_config(), aid, 2, list(ctx.contenidos), ctx.carrera, bases=("google_scholar", "scielo"),
                                http=_http(llamadas))
     assert primera == segunda and len(primera) == 2 and len(llamadas) == 2  # La segunda no gasta créditos.
     fila = conn.execute("select creditos,consultas from fuente_momento where asignatura_id=%s", (aid,)).fetchone()
     assert fila["creditos"] == 2 and len(fila["consultas"]) == 2
     sin_clave = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1", llm_model="m")
-    assert fuentes_momento(conn, sin_clave, aid, 3, list(ctx.contenidos), ctx.carrera) == []
+    assert fuentes_momento(sin_clave, aid, 3, list(ctx.contenidos), ctx.carrera) == []
 
 
 def _fuentes(silabo):
@@ -101,9 +101,9 @@ def _fuentes(silabo):
 def test_guia_cita_fuentes_verificadas_y_trae_bibliografia(conn, silabo):
     ctx, aid = _asignatura(conn, silabo)
     fuentes = _fuentes(silabo)
-    encolar(conn, asignatura_id=aid, agente="ingenierias", ambito=Ambito("momento", "M2"),
+    encolar(asignatura_id=aid, agente="ingenierias", ambito=Ambito("momento", "M2"),
             herramienta="guia_estudio", parametros={})
-    t = tomar_siguiente(conn, "w1", 360)
+    t = tomar_siguiente("w1", 360)
     e = Encargo(trabajo_id=t.id, asignatura_id=aid, codigo_pf=ctx.codigo_pf, version_silabo=ctx.version_silabo,
                 carrera=ctx.carrera, nivel=ctx.nivel, ambito=t.ambito, herramienta="guia_estudio",
                 perfil_dificultad="fundamentacion", fuentes=fuentes)
@@ -119,7 +119,7 @@ def test_guia_cita_fuentes_verificadas_y_trae_bibliografia(conn, silabo):
 
     cliente = ClienteSimulado({"worker": worker, "revisor": _revisor()})
     cliente.contexto_max = 1_000_000
-    cierre = Coordinador(PERFIL, {"guia_estudio": WorkerGuiaEstudio()}, cliente).ejecutar(conn, t, e, ctx, lambda: True)
+    cierre = Coordinador(PERFIL, {"guia_estudio": WorkerGuiaEstudio()}, cliente).ejecutar(t, e, ctx, lambda: True)
     r = conn.execute("select * from recurso").fetchone()
     assert cierre.estado == "listo", json.dumps(r["evidencia"]["verificaciones"])
     assert all("<fuentes>" in p and "[F1]" in p and "no escribas enlaces" in p for p in pedidos)
@@ -169,9 +169,9 @@ def test_cada_consulta_queda_medida_con_su_tiempo(conn, silabo):
     from datetime import datetime, timedelta, timezone
     from app.control.consumo import resumen
     ctx, aid = _asignatura(conn, silabo)
-    fuentes_momento(conn, _config(), aid, 2, list(ctx.contenidos), ctx.carrera, bases=("google_scholar", "scielo"),
+    fuentes_momento(_config(), aid, 2, list(ctx.contenidos), ctx.carrera, bases=("google_scholar", "scielo"),
                     http=_http([]))
-    fuentes_momento(conn, _config(), aid, 3, list(ctx.contenidos), ctx.carrera, bases=("google_scholar", "scielo"),
+    fuentes_momento(_config(), aid, 3, list(ctx.contenidos), ctx.carrera, bases=("google_scholar", "scielo"),
                     http=_http([], estado=500))
     filas = conn.execute("select momento,motor,ok,resultados,segundos from busqueda_web order by id").fetchall()
     assert [(f["momento"], f["ok"]) for f in filas] == [(2, True), (2, True), (3, False), (3, False)]

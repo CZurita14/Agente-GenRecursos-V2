@@ -53,10 +53,10 @@ def test_humo_nucleo(silabo, conn, nueva_conexion, record_property):
     assert modelo.get("max_model_len") == 8192
 
     perfiles = cargar_perfiles(RAIZ / "agentes")
-    aid = crear_asignatura(conn, dueno="humo@uti.edu.ec", silabo=silabo,
+    aid = crear_asignatura(dueno="humo@uti.edu.ec", silabo=silabo,
                            catalogo=cargar_catalogo(RAIZ / "kb/catalogo.yaml"), perfiles=perfiles)
     for clase, herramienta in (("M3-S4", "cuestionario"), ("M2-S1", "ficha_clase")):
-        crear_trabajos(conn, SolicitudGeneracion(aid, Ambito("clase", clase), [herramienta], cantidad=4))
+        crear_trabajos(SolicitudGeneracion(aid, Ambito("clase", clase), [herramienta], cantidad=4))
 
     def registrar(datos):
         c = nueva_conexion()
@@ -71,7 +71,7 @@ def test_humo_nucleo(silabo, conn, nueva_conexion, record_property):
     try:
         # La prueba no espera 30-600 s de backoff: una espera queda visible como tal.
         for _ in range(2):
-            assert procesar_uno(conn, cliente, perfiles, "humo-local", config.lease_s)
+            assert procesar_uno(cliente, perfiles, "humo-local", config.lease_s)
     finally:
         cliente.close()
     trabajos = conn.execute("select estado,error from trabajo").fetchall()
@@ -101,11 +101,11 @@ def test_humo_momento(silabo, conn, nueva_conexion, record_property):
     """P3b: simulacro, guía de la evidencia y estudio de caso de M3, y guía del producto final."""
     config = ajustes()
     perfiles = cargar_perfiles(RAIZ / "agentes")
-    aid = crear_asignatura(conn, dueno="humo@uti.edu.ec", silabo=silabo,
+    aid = crear_asignatura(dueno="humo@uti.edu.ec", silabo=silabo,
                            catalogo=cargar_catalogo(RAIZ / "kb/catalogo.yaml"), perfiles=perfiles)
-    crear_trabajos(conn, SolicitudGeneracion(aid, Ambito("momento", "M3"),
+    crear_trabajos(SolicitudGeneracion(aid, Ambito("momento", "M3"),
                                              ["simulacro", "guia_evidencia", "estudio_caso"], cantidad=4))
-    crear_trabajos(conn, SolicitudGeneracion(aid, Ambito("asignatura", "asignatura"), ["guia_producto_final"]))
+    crear_trabajos(SolicitudGeneracion(aid, Ambito("asignatura", "asignatura"), ["guia_producto_final"]))
 
     def registrar(datos):
         c = nueva_conexion()
@@ -119,7 +119,7 @@ def test_humo_momento(silabo, conn, nueva_conexion, record_property):
                           config.llm_max_concurrencia, registrar, config.llm_api_key)
     try:
         for _ in range(4):
-            assert procesar_uno(conn, cliente, perfiles, "humo-momento", config.lease_s)
+            assert procesar_uno(cliente, perfiles, "humo-momento", config.lease_s)
     finally:
         cliente.close()
     trabajos = conn.execute("select herramienta,estado from trabajo").fetchall()

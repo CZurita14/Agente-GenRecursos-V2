@@ -1,8 +1,8 @@
 """Worker, operación y sondas sobre Django (Tarea 11).
 
 La cola sigue en PostgreSQL con su SQL de siempre: estas pruebas la usan de verdad (sin simular `_TOMAR`,
-`renovar_lease` ni `terminar`). El worker llega al esquema de la prueba porque `worker.conectar` se cambia
-por un préstamo del mismo puente que fija el `search_path`; la IA es `cliente_sano` (simulada).
+`renovar_lease` ni `terminar`). El worker usa la conexión del ORM de su hilo, que el fixture `conn` pone en el
+esquema de la prueba (`connection_created`); la IA es `cliente_sano` (simulada).
 """
 import json
 import signal
@@ -33,17 +33,6 @@ def perfiles():
     return cargar_perfiles(RAIZ / "agentes")
 
 
-def _en_esquema(esquema: str):
-    """`conectar` del worker sobre el esquema de la prueba: el mismo puente, sin autocommit como siempre."""
-    def conectar_en(url=None):
-        c = conectar()
-        c.autocommit = True
-        c.execute(f"set search_path to {esquema}")
-        c.autocommit = False
-        return c
-    return conectar_en
-
-
 def _recursos(conn, trabajo_id) -> int:
     return conn.execute("select count(*) n from recurso where trabajo_id=%s", (trabajo_id,)).fetchone()["n"]
 
@@ -57,17 +46,16 @@ def _en_uso(alias: str = "default") -> int:
 
 # --- Worker ------------------------------------------------------------------------------------
 
-def test_worker_retoma_trabajo_del_worker_anterior(conn, silabo, perfiles, monkeypatch):
+def test_worker_retoma_trabajo_del_worker_anterior(conn, silabo, perfiles):
     """Un trabajo `generando` cuyo worker murió (lease vencido) termina una sola vez, con un solo recurso."""
     import worker
     from django.db import connections
 
     aid = asignatura(conn, silabo, perfiles)
-    tid = crear_trabajos(conn, solicitud(aid))[0]
-    anterior = tomar_siguiente(conn, "worker-anterior", 360)  # Lo tomó y murió sin terminarlo.
+    tid = crear_trabajos(solicitud(aid))[0]
+    anterior = tomar_siguiente("worker-anterior", 360)  # Lo tomó y murió sin terminarlo.
     assert anterior.id == tid
     conn.execute("update trabajo set lease_hasta = now() - interval '1 s' where id = %s", (tid,))
-    monkeypatch.setattr(worker, "conectar", _en_esquema(conn._esquema))
     config = Ajustes(**DESARROLLO)
 
     # La conexión por hilo del ORM, abierta antes del trabajo: close_old_connections la devuelve al pool.
@@ -82,8 +70,8 @@ def test_worker_retoma_trabajo_del_worker_anterior(conn, silabo, perfiles, monke
     assert fila["intentos"] == anterior.intentos + 1
     assert _recursos(conn, tid) == 1
     # Si el worker anterior reviviera, su lease ya no vale: no renueva ni cierra el trabajo.
-    assert not renovar_lease(conn, tid, "worker-anterior", 360, lease_version=anterior.lease_version)
-    assert not terminar(conn, tid, "error", "tarde", worker_id="worker-anterior",
+    assert not renovar_lease(tid, "worker-anterior", 360, lease_version=anterior.lease_version)
+    assert not terminar(tid, "error", "tarde", worker_id="worker-anterior",
                         lease_version=anterior.lease_version)
     assert conn.execute("select estado from trabajo where id=%s", (tid,)).fetchone()["estado"] == "listo"
 
@@ -106,14 +94,13 @@ def test_sigterm_drena(conn, silabo, perfiles, monkeypatch, tmp_path):
     from django.db import connections
 
     aid = asignatura(conn, silabo, perfiles)
-    primero = crear_trabajos(conn, solicitud(aid))[0]
-    segundo = crear_trabajos(conn, solicitud(aid))[0]  # Mismo carril, encolado después: espera al primero.
+    primero = crear_trabajos(solicitud(aid))[0]
+    segundo = crear_trabajos(solicitud(aid))[0]  # Mismo carril, encolado después: espera al primero.
     salud = tmp_path / "worker-salud.json"
     monkeypatch.setenv("WORKER_SALUD_ARCHIVO", str(salud))
     monkeypatch.setenv("MIGRAR_AL_INICIO", "0")
     monkeypatch.setattr(worker, "ajustes", lambda: Ajustes(llm_max_concurrencia=1, **DESARROLLO))
-    monkeypatch.setattr(worker, "conectar", _en_esquema(conn._esquema))
-    sano, enviada = cliente_sano([silabo]), threading.Event()
+    sano, enviada, durante = cliente_sano([silabo]), threading.Event(), []
 
     class ClientePrueba:
         """La IA simulada con la firma de `ClienteConLatido`; envía SIGTERM en su primera llamada."""
@@ -128,8 +115,9 @@ def test_sigterm_drena(conn, silabo, perfiles, monkeypatch, tmp_path):
             self._pulsar()
             if not enviada.is_set():
                 enviada.set()
-                # El trabajo usa el ORM en el hilo del consumidor (el código de la Tarea 12e lo hará).
-                connections["default"].ensure_connection()
+                # El trabajo usa el ORM en el hilo del consumidor, y es el único cupo de `default` que ocupa.
+                assert connections["default"].connection is not None
+                durante.append(_en_uso())
                 signal.raise_signal(signal.SIGTERM)
                 # El supervisor ya empezó a cerrar (latido «detenido»): el trabajo sigue hasta el final.
                 _esperar(lambda: json.loads(salud.read_text(encoding="utf-8"))["detenido"] is True)
@@ -139,15 +127,16 @@ def test_sigterm_drena(conn, silabo, perfiles, monkeypatch, tmp_path):
             pass
 
     monkeypatch.setattr(worker, "ClienteConLatido", ClientePrueba)
+    connections["default"].close()  # La del hilo de la prueba, que ya encoló: el consumidor usa la suya.
     en_uso, manejador = _en_uso(), signal.getsignal(signal.SIGTERM)
 
     worker.main()  # Vuelve sin error tras drenar.
 
-    assert enviada.is_set()
+    assert enviada.is_set() and durante == [en_uso + 1]
     estados = {f["id"]: f["estado"] for f in conn.execute("select id, estado from trabajo").fetchall()}
     assert estados == {primero: "listo", segundo: "en_cola"}
     assert _recursos(conn, primero) == 1 and _recursos(conn, segundo) == 0
-    assert _en_uso() == en_uso  # Ni el préstamo del puente ni la conexión del ORM del consumidor quedan fuera.
+    assert _en_uso() == en_uso  # La conexión del ORM del consumidor no queda fuera.
     assert signal.getsignal(signal.SIGTERM) is manejador
     assert json.loads(salud.read_text(encoding="utf-8"))["detenido"] is True
 

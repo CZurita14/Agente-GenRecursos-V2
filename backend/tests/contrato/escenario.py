@@ -170,7 +170,7 @@ def escenario_completo(conn) -> Escenario:
             for herramienta in ("cuestionario", "ficha_clase"):
                 r = recursos.generar(UUID(aid), DOCENTE, Ambito("clase", AMBITO_CLASE), [herramienta], 4, "", None)
                 trabajos[herramienta] = r["trabajos"][0]["id"]
-                assert procesar_uno(conn, cliente_revisor(), perfiles, "contrato", 360)
+                assert procesar_uno(cliente_revisor(), perfiles, "contrato", 360)
         finally:
             for h, w in previos.items():
                 if w is None:
@@ -183,7 +183,7 @@ def escenario_completo(conn) -> Escenario:
         item_id = _fila(conn, "select contenido->0->>'item_id' i from recurso where id=%s", (rid,))["i"]
 
         # Presentación con una imagen guardada (el worker real busca imágenes en la red: se siembra por SQL).
-        guardar_imagen(conn, Imagen(PNG, "image/png", "Autor de prueba", "Licencia de prueba", "Pruebas", ""))
+        guardar_imagen(Imagen(PNG, "image/png", "Autor de prueba", "Licencia de prueba", "Pruebas", ""))
         diapositiva = {"titulo": "Diapositiva", "puntos": ["Uno", "Dos"], "notas": "Notas suficientes para el docente.",
                        "imagen_busqueda": "computer code", "imagen": None}
         presentacion = {"titulo": "Presentación de prueba", "diapositivas": [dict(diapositiva) for _ in range(6)]}

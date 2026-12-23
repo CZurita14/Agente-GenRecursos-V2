@@ -35,6 +35,21 @@ def filas(sql, params=None) -> list[dict]:
         return [dict(zip(nombres, fila)) for fila in cur.fetchall()]
 
 
+def conexion_perdida(error: BaseException) -> bool:
+    """¿El error es de una conexión que se cortó (o que no se pudo abrir) y no de la sentencia?
+
+    Un error de sentencia trae el SQLSTATE del servidor (`23505`, `57014`, `55P03`…). Sin SQLSTATE, el error es
+    del cliente: conexión cerrada o caída, o el pool sin cupo. La clase 08 y los `57P0x` son cierres del servidor.
+    """
+    from django.db import InterfaceError, OperationalError
+    if isinstance(error, (InterfaceError, OperationalError)):
+        error = error.__cause__
+    if not isinstance(error, (psycopg.InterfaceError, psycopg.OperationalError)):
+        return False
+    estado = error.sqlstate
+    return estado is None or estado.startswith(("08", "57P0"))
+
+
 @contextmanager
 def independiente() -> Iterator[psycopg.Connection]:
     conn = prestar(ALIAS_INDEPENDIENTE, autocommit=True)

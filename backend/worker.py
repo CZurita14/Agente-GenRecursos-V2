@@ -1,9 +1,9 @@
 """Proceso de consumidores: python worker.py; SIGTERM/SIGINT drenan trabajos.
 
-Corre sobre Django (`django.setup()` al arrancar): el SQL de la cola sale del pool de Django por el puente
-(`app.db.conexion`). Cada trabajo usa su propio préstamo y `close_old_connections()` antes y después, así
-ninguna conexión (del puente ni del ORM del hilo) pasa de un trabajo al siguiente. Los consumidores son
-hilos de un solo proceso: el worker nunca hace `fork` (el hilo de conexiones olvidadas del puente sigue vivo).
+Corre sobre Django (`django.setup()` al arrancar): la cola y los trabajos van por la conexión del ORM de cada
+hilo. Un trabajo toma una sola conexión del pool `default` y `close_old_connections()`, antes y después, la
+devuelve: ninguna pasa de un trabajo al siguiente. Las bitácoras salen aparte, por `independiente`. Los
+consumidores son hilos de un solo proceso y el worker nunca hace `fork`.
 
 MIGRAR_AL_INICIO=0 exige esquema sin migraciones pendientes (según Django) sin aplicar nada; con 1, el
 arranque ejecuta `adoptar_esquema`. WORKER_GRACIA_S (default 570, máximo 590) acota el drenaje antes del
@@ -23,7 +23,7 @@ from django.db import DEFAULT_DB_ALIAS, close_old_connections
 from app.agentes.facultades import cargar_perfiles
 from app.agentes.orquestador import procesar_uno
 from app.config import RAIZ, ajustes
-from app.db.conexion import asegurar_django, conectar
+from app.db.conexion import asegurar_django
 from app.db.crudo import independiente
 from app.llm.cliente import ClienteVLLM
 from app.operacion import (LatidoWorker, cargar_razonador, migrar, plazo_latido, ruta_latido,
@@ -59,17 +59,14 @@ def preparar_esquema(config, *, database=DEFAULT_DB_ALIAS):
 
 
 def trabajar_uno(config, cliente, perfiles, worker_id, *, razonador=None) -> bool:
-    """Toma y procesa un trabajo con un préstamo propio del pool; False si la cola está vacía.
+    """Toma y procesa un trabajo con una sola conexión del pool; False si la cola está vacía.
 
     `close_old_connections()` antes y después: la conexión por hilo del ORM no pasa de un trabajo a otro
-    (con `CONN_MAX_AGE = 0` vuelve al pool) y el préstamo del puente se devuelve limpio al salir del `with`.
+    (con `CONN_MAX_AGE = 0` vuelve al pool) y una rota se descarta en vez de quedarse con el hilo.
     """
     close_old_connections()
     try:
-        with conectar(config.database_url) as conn:
-            conn.autocommit = True
-            return procesar_uno(conn, cliente, perfiles, worker_id, config.lease_s,
-                                razonador=razonador, config=config)
+        return procesar_uno(cliente, perfiles, worker_id, config.lease_s, razonador=razonador, config=config)
     finally:
         close_old_connections()
 

@@ -1,27 +1,23 @@
 """Generación, seguimiento y recursos, con permisos y pertenencia transaccionales.
 
 Los servicios van por el ORM de Django: cada operación es un `transaction.atomic()` (`acceso_orm`) con el
-FOR SHARE de la asignatura, la relectura del permiso y la operación en la misma transacción. Las versiones
-SQL que siguen aquí (`_recurso`, `ServicioRecursos._generar_sin_ia`) las usa el ejecutor del chat
-(`chat/ejecutor.procesar_chat`) con el `conn` del puente del worker hasta la 12e.
+FOR SHARE de la asignatura, la relectura del permiso y la operación en la misma transacción. El ejecutor del
+chat (`chat/ejecutor.procesar_chat`) usa `_recurso` y `_generar_sin_ia` dentro de su propio `atomic()`.
 """
 import re
 
-from django.db import transaction
 from django.db.models import (BooleanField, Case, ExpressionWrapper, F, FilteredRelation, IntegerField, OuterRef,
                               Q, Subquery, TextField, Value, When)
 
 from app.errores import ErrorDominio
-from psycopg.types.json import Jsonb
 
-from app.agentes.orquestador import SolicitudGeneracion
-from app.agentes.planificador import PERFILES, perfil_por_nivel
+from app.agentes.orquestador import SolicitudGeneracion, crear_trabajos
+from app.agentes.planificador import perfil_por_nivel
 from app.agentes.workers import WORKERS
 from app.agentes.verificador import revision_claves
 from app.agentes.workers.definiciones import DEFINICIONES, DEL_PLAN
 from app.asignaturas.servicio import acceso_orm
 from app.nucleo.expresiones import RelojActual
-from app.silabo.contexto import contexto_ambito
 from app.herramientas.sin_ia import HERRAMIENTAS_SIN_IA, generar_sin_ia
 from app.recursos.validacion import EdicionInvalida, validar_contenido
 from app.exportar.html import CON_RESPUESTAS, exportar_html, nombre_archivo
@@ -35,8 +31,8 @@ from app.silabo.nivel import es_posgrado
 _ACTIVOS = ("en_cola", "en_espera", "generando", "verificando", "revisando")
 
 
-def _recurso_orm(aid, rid, *, editar=False):
-    """`_recurso` sobre el ORM; con `editar`, dentro de un `atomic()` (FOR UPDATE OF recurso)."""
+def _recurso(aid, rid, *, editar=False):
+    """El recurso con la instantánea de su trabajo; con `editar`, dentro de un `atomic()` (FOR UPDATE OF recurso)."""
     from app.nucleo.models import Recurso, RecursoEdicion
     # join trabajo t on t.id=r.trabajo_id and t.asignatura_id=r.asignatura_id: en un INNER JOIN la segunda
     # condición equivale en el WHERE. La subconsulta escalar no lleva LIMIT, igual que el SQL (la pareja
@@ -48,18 +44,6 @@ def _recurso_orm(aid, rid, *, editar=False):
     if editar:
         qs = qs.select_for_update(of=("self",))
     fila = next(iter(qs.values()), None)
-    if fila is None:
-        raise ErrorDominio(404, "Recurso inexistente en este Proyecto Formativo")
-    return fila
-
-
-# TEMPORAL: la retira la 12e (`chat/ejecutor.procesar_chat` la llama con el `conn` del puente del worker).
-def _recurso(conn, aid, rid, *, editar=False):
-    fila = conn.execute("select r.*,t.parametros snapshot,(select e.revision_ia from recurso_edicion e where "
-                        "e.recurso_id=r.id and e.revision=r.revision) revision_ia from recurso r join trabajo t "
-                        "on t.id=r.trabajo_id and t.asignatura_id=r.asignatura_id "
-                        "where r.id=%s and r.asignatura_id=%s" + (" for update of r" if editar else ""),
-                        (rid, aid)).fetchone()
     if fila is None:
         raise ErrorDominio(404, "Recurso inexistente en este Proyecto Formativo")
     return fila
@@ -156,64 +140,9 @@ def _para_lector(detalle):
             "presentacion": [sin_respuestas(b) for b in detalle["presentacion"]]}
 
 
-# TEMPORAL: la retira la 12e. Copia sobre el ORM de `agentes.orquestador.crear_trabajos(conn)` y de
-# `cola.trabajos.encolar(conn)` (un INSERT en `trabajo`): corren sobre el puente y no pueden entrar en el
-# `atomic()` de `generar`. Un cambio en las validaciones o en las columnas de aquellas se repite aquí.
-def _crear_trabajos(solicitud: SolicitudGeneracion) -> list:
-    from app.momentos.contexto import material_momento_orm
-    from app.nucleo.models import Asignatura, Trabajo
-    if solicitud.perfil_dificultad is not None and solicitud.perfil_dificultad not in PERFILES:
-        raise ValueError("perfil de dificultad desconocido")
-    if not solicitud.herramientas or any(h not in WORKERS or h not in DEFINICIONES for h in solicitud.herramientas):
-        raise ValueError("herramienta desconocida o selección vacía")
-    if any(DEFINICIONES[h].ambito != solicitud.ambito.tipo for h in solicitud.herramientas):
-        raise ValueError("herramienta de otro ámbito")
-    if type(solicitud.cantidad) is not int or not 1 <= solicitud.cantidad <= 40:
-        raise ValueError("cantidad debe ser un entero entre 1 y 40")
-    if len(set(solicitud.herramientas)) != len(solicitud.herramientas):
-        raise ValueError("herramientas duplicadas en la solicitud")
-    with transaction.atomic():  # `conn.transaction()` anidada: un savepoint, como en el original.
-        # FOR SHARE: `select_for_update()` no lo emite; `raw()` con el SQL literal (como `exigir_acceso_orm`).
-        asignatura = next(iter(Asignatura.objects.raw("select * from asignatura where id=%s for share",
-                                                      [solicitud.asignatura_id])), None)
-        if asignatura is None:
-            raise ValueError("Proyecto Formativo inexistente")
-        silabo = SilaboUTI.model_validate(asignatura.silabo)
-        contexto = contexto_ambito(silabo, solicitud.ambito)  # Falla antes de encolar si el ámbito no existe.
-        for h in solicitud.herramientas:
-            if motivo := DEFINICIONES[h].requisitos(contexto):
-                raise ValueError(motivo)
-        parametros = dict(cantidad=solicitud.cantidad, instrucciones=solicitud.instrucciones,
-                          silabo=asignatura.silabo, version_silabo=asignatura.version_silabo)
-        if solicitud.perfil_dificultad is not None:
-            parametros["perfil_dificultad"] = solicitud.perfil_dificultad
-
-        def con_material(h: str) -> dict:
-            material = material_momento_orm(solicitud.asignatura_id, solicitud.ambito.tipo, solicitud.ambito.id, h)
-            return {**parametros, "material_momento": material} if material else parametros
-        # insert into trabajo (asignatura_id,agente,ambito_tipo,ambito_id,herramienta,parametros,tipo)
-        # values (…) returning id: las demás columnas toman su DEFAULT y el id vuelve por RETURNING.
-        return [Trabajo.objects.create(asignatura_id=solicitud.asignatura_id, agente=asignatura.agente,
-                                       ambito_tipo=solicitud.ambito.tipo, ambito_id=solicitud.ambito.id,
-                                       herramienta=h, parametros=con_material(h), tipo="generacion").pk
-                for h in solicitud.herramientas]
-
-
-# TEMPORAL: la retira la 12e. Copia sobre el ORM de `cola.trabajos.encolar(conn)`, que corre sobre el puente y no
-# puede entrar en el `atomic()` de quien encola (`ServicioChat.enviar`, `evaluacion.solicitar_clasificacion`).
-# Un cambio en las columnas de aquella se repite aquí.
-def _encolar(*, asignatura_id, agente: str, ambito, herramienta: str, parametros: dict, tipo: str = "generacion"):
-    from app.nucleo.models import Trabajo
-    with transaction.atomic():  # `conn.transaction()` de `encolar`: un savepoint dentro de la transacción de quien llama.
-        # insert into trabajo (asignatura_id,agente,ambito_tipo,ambito_id,herramienta,parametros,tipo) values (…)
-        # returning id: las demás columnas toman su DEFAULT y el id vuelve por RETURNING.
-        return Trabajo.objects.create(asignatura_id=asignatura_id, agente=agente, ambito_tipo=ambito.tipo,
-                                      ambito_id=ambito.id, herramienta=herramienta, parametros=parametros,
-                                      tipo=tipo).pk
-
-
-def _sin_ia(asignatura, ambito, herramientas):
-    """Validación y contenidos de las herramientas sin IA (común a las versiones SQL y ORM)."""
+def _generar_sin_ia(aid, asignatura, ambito, herramientas):
+    """Al instante y en el `atomic()` del pedido: trabajo ya `listo` + recurso, sin cola ni modelo."""
+    from app.nucleo.models import Recurso, Trabajo
     if len(set(herramientas)) != len(herramientas) or any(
             HERRAMIENTAS_SIN_IA.get(h) != ambito.tipo for h in herramientas):
         raise ErrorDominio(422, "Selección de generación no válida")
@@ -224,13 +153,6 @@ def _sin_ia(asignatura, ambito, herramientas):
         raise ErrorDominio(422, "El sílabo no tiene lo necesario para esta herramienta") from None
     parametros = {"silabo": asignatura["silabo"], "version_silabo": asignatura["version_silabo"]}
     evidencia = {"origen": "silabo", "sin_ia": True, "ambito": {"tipo": ambito.tipo, "id": ambito.id}}
-    return contenidos, parametros, evidencia
-
-
-def _generar_sin_ia_orm(aid, asignatura, ambito, herramientas):
-    """`_generar_sin_ia` sobre el ORM, en el `atomic()` del pedido."""
-    from app.nucleo.models import Recurso, Trabajo
-    contenidos, parametros, evidencia = _sin_ia(asignatura, ambito, herramientas)
     trabajos = []
     for herramienta, contenido in zip(herramientas, contenidos):
         # insert into trabajo (…,estado) values (…,'listo') returning id
@@ -280,7 +202,7 @@ class ServicioRecursos:
         from app.nucleo.models import Trabajo
         with acceso_orm(aid, correo, editar=True) as (a, _):
             if any(h in HERRAMIENTAS_SIN_IA for h in herramientas):
-                return _generar_sin_ia_orm(aid, a, ambito, herramientas)
+                return _generar_sin_ia(aid, a, ambito, herramientas)
             motivo = _restriccion(SilaboUTI.model_validate(a["silabo"]), ambito.tipo, ambito.id)
             if motivo:
                 raise ErrorDominio(422, motivo)
@@ -292,7 +214,7 @@ class ServicioRecursos:
                 .order_by("herramienta", "creado").distinct("herramienta").values("id", "herramienta", "estado"))}
             nuevas = [h for h in herramientas if h not in activos]
             try:
-                ids = _crear_trabajos(SolicitudGeneracion(aid, ambito, nuevas, cantidad=cantidad,
+                ids = crear_trabajos(SolicitudGeneracion(aid, ambito, nuevas, cantidad=cantidad,
                                       instrucciones=instrucciones, perfil_dificultad=perfil)) if nuevas else []
             except (ValueError, KeyError):
                 raise ErrorDominio(422, "Selección de generación no válida") from None
@@ -301,30 +223,11 @@ class ServicioRecursos:
                                  if h in activos else {"id": str(creados[h]), "herramienta": h, "estado": "en_cola"}
                                  for h in herramientas]}
 
-    # TEMPORAL: la retira la 12e (`chat/ejecutor.procesar_chat` la llama con el `conn` del puente del worker).
-    @staticmethod
-    def _generar_sin_ia(conn, aid, asignatura, ambito, herramientas):
-        """Al instante y en la transacción del pedido: trabajo ya `listo` + recurso, sin cola ni modelo."""
-        contenidos, parametros, evidencia = _sin_ia(asignatura, ambito, herramientas)
-        trabajos = []
-        for herramienta, contenido in zip(herramientas, contenidos):
-            tid = conn.execute(
-                "insert into trabajo (asignatura_id,agente,ambito_tipo,ambito_id,herramienta,parametros,estado) "
-                "values (%s,%s,%s,%s,%s,%s,'listo') returning id",
-                (aid, asignatura["agente"], ambito.tipo, ambito.id, herramienta, Jsonb(parametros))).fetchone()["id"]
-            rid = conn.execute(
-                "insert into recurso (trabajo_id,asignatura_id,ambito_id,herramienta,version_silabo,contenido,"
-                "evidencia,estado) values (%s,%s,%s,%s,%s,%s,%s,'listo') returning id",
-                (tid, aid, ambito.id, herramienta, asignatura["version_silabo"], Jsonb(contenido),
-                 Jsonb(evidencia))).fetchone()["id"]
-            trabajos.append({"id": str(tid), "herramienta": herramienta, "estado": "listo", "recurso_id": str(rid)})
-        return {"trabajos": trabajos}
-
     def exportar(self, aid, rid, correo, formato="html", version="estudiante"):
         """Exportación validada (spec §13). La versión del docente trae las respuestas: lector no accede."""
         docente = version == "docente"
         with acceso_orm(aid, correo, editar=docente):
-            r = _recurso_orm(aid, rid)
+            r = _recurso(aid, rid)
             if r["validado_por"] is None:
                 raise ErrorDominio(409, "Valida el recurso antes de descargarlo")
             contexto = _contexto(r, None)
@@ -357,7 +260,7 @@ class ServicioRecursos:
         """Imagen de una diapositiva: solo si este recurso la referencia y el docente tiene acceso."""
         from app.herramientas.imagenes import hashes, leer
         with acceso_orm(aid, correo):
-            r = _recurso_orm(aid, rid)
+            r = _recurso(aid, rid)
             leida = leer(hash_) if hash_ in hashes(r["contenido"]) else None
         if leida is None:
             raise ErrorDominio(404, "Imagen inexistente en este recurso")
@@ -367,11 +270,11 @@ class ServicioRecursos:
         """El docente da por revisado el recurso (spec §13); exigido para exportar."""
         from app.nucleo.models import Recurso
         with acceso_orm(aid, correo, editar=True) as (a, _):
-            r = _recurso_orm(aid, rid, editar=True)
+            r = _recurso(aid, rid, editar=True)
             if r["revision"] != revision:
                 raise ErrorDominio(409, "El recurso cambió; recárguelo antes de validar")
             Recurso.objects.filter(id=rid, asignatura_id=aid).update(validado_por=correo, validado_en=RelojActual())
-            return _detalle(_recurso_orm(aid, rid), a)
+            return _detalle(_recurso(aid, rid), a)
 
     # Columnas de `trabajos` en el orden del SELECT original (`values()` pone las anotaciones al final).
     _COLUMNAS_TRABAJOS = ("id", "herramienta", "ambito_tipo", "ambito_id", "estado", "lotes_total", "lotes_hechos",
@@ -415,13 +318,13 @@ class ServicioRecursos:
 
     def obtener(self, aid, rid, correo):
         with acceso_orm(aid, correo) as (a, rol):
-            detalle = _detalle(_recurso_orm(aid, rid), a)
+            detalle = _detalle(_recurso(aid, rid), a)
             return _para_lector(detalle) if rol == "lector" else detalle
 
     def editar(self, aid, rid, correo, revision, contenido):
         from app.nucleo.models import Recurso, RecursoEdicion
         with acceso_orm(aid, correo, editar=True) as (a, _):
-            r = _recurso_orm(aid, rid, editar=True)
+            r = _recurso(aid, rid, editar=True)
             if r["herramienta"] in HERRAMIENTAS_SIN_IA:
                 # Reproducen el sílabo: se cambian subiendo una versión nueva del sílabo.
                 raise ErrorDominio(422, "Esta herramienta reproduce el sílabo y no se edita")
@@ -443,4 +346,4 @@ class ServicioRecursos:
             Recurso.objects.filter(id=rid, asignatura_id=aid).update(
                 contenido=canonico, revision=nueva_revision, estado="requiere_revision", validado_por=None,
                 validado_en=None, verificacion_edicion=verificaciones, actualizado=RelojActual())
-            return _detalle(_recurso_orm(aid, rid), a)
+            return _detalle(_recurso(aid, rid), a)

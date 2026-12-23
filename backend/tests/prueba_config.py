@@ -1,6 +1,5 @@
 import json
 import logging
-from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -138,7 +137,7 @@ def test_worker_carga_una_vez_y_entrega_la_instancia_a_los_consumidores(monkeypa
     class Alto(Exception):
         pass
 
-    def procesar(conn, cliente, perfiles, worker_id, lease_s, razonador=None, config=None):
+    def procesar(cliente, perfiles, worker_id, lease_s, razonador=None, config=None):
         recibidos.append(razonador)
         raise Alto
 
@@ -146,7 +145,6 @@ def test_worker_carga_una_vez_y_entrega_la_instancia_a_los_consumidores(monkeypa
     monkeypatch.setattr(worker, "ajustes", lambda: Ajustes(llm_max_concurrencia=2, razonador_ruta=tmp_path, **DESARROLLO))
     monkeypatch.setattr(worker, "cargar_razonador", lambda config: cargas.append(config) or falso)
     monkeypatch.setattr(worker, "preparar_esquema", lambda config: None)
-    monkeypatch.setattr(worker, "conectar", lambda url: nullcontext(SimpleNamespace(autocommit=False)))
     monkeypatch.setattr(worker, "procesar_uno", procesar)
     with caplog.at_level(logging.INFO, logger="worker"), pytest.raises(Alto):
         worker.main()

@@ -2,11 +2,11 @@
 
 - `evaluacion.servicio`: la lectura de `clasificacion_silabo`, `solicitar_clasificacion` (FOR UPDATE, encolado y
   upsert), `pesos_confirmados`, `guardar_pesos` (upsert) y `borrar_pesos`;
-- `recursos._encolar` (copia de `cola.encolar`, TEMPORAL 12e);
+- `cola.encolar`;
 - `chat.servicio`: el historial y el pedido (`p.*` + `t.estado` con INNER JOIN), las dos cuotas y el INSERT
   `returning *` de `enviar`.
 
-El SQL de referencia es el literal que reemplazan (copiado de `b9a1971`).
+El SQL de referencia es el literal que reemplazan (copiado de `b9a1971`; `encolar_sql`, de `99719a9`).
 """
 from uuid import uuid4
 
@@ -19,8 +19,8 @@ from app.cola.trabajos import Ambito, encolar
 from app.evaluacion.norma import norma_de
 from app.evaluacion.servicio import (HERRAMIENTA, _clasificacion, _lectura_incompleta, borrar_pesos, guardar_pesos,
                                      huella, pesos_confirmados, sin_rotulo, solicitar_clasificacion)
-from app.recursos.servicio import _encolar
 from app.silabo.modelo import SilaboUTI
+from tests.datos.sql_99719a9.trabajos import encolar as encolar_sql
 
 DUENO = "docente@uti.edu.ec"
 OTRO = "otro@uti.edu.ec"
@@ -59,9 +59,9 @@ def _solicitar_sql(conn, asignatura_id, agente, silabo):
         if fila is not None and (fila["estado"] == "en_curso" or (
                 fila["estado"] == "lista" and not _lectura_incompleta(silabo, faltan, fila["tipos"]))):
             return fila["estado"]
-        trabajo_id = encolar(conn, asignatura_id=asignatura_id, agente=agente, ambito=Ambito("asignatura", "asignatura"),
-                             herramienta=HERRAMIENTA, parametros={"silabo": silabo.model_dump(mode="json"), "huella": h},
-                             tipo="clasificacion")
+        trabajo_id = encolar_sql(conn, asignatura_id=asignatura_id, agente=agente, ambito=Ambito("asignatura", "asignatura"),
+                                 herramienta=HERRAMIENTA, parametros={"silabo": silabo.model_dump(mode="json"), "huella": h},
+                                 tipo="clasificacion")
         conn.execute(
             "insert into clasificacion_silabo (asignatura_id, huella, estado, trabajo_id) values (%s,%s,'en_curso',%s) "
             "on conflict (asignatura_id, huella) do update set estado='en_curso', trabajo_id=excluded.trabajo_id, "
@@ -134,15 +134,15 @@ def test_encolar_orm_igual_al_sql(conn, silabo):
     sql_aid, orm_aid = _asignatura(conn, silabo), _asignatura(conn, silabo, OTRO)
     pedido = dict(agente="general", ambito=Ambito("asignatura", "asignatura"), herramienta="chat",
                   parametros={"pedido_id": "x", "anidado": {"a": [1, 2]}}, tipo="chat")
-    sql = encolar(conn, asignatura_id=sql_aid, **pedido)
+    sql = encolar_sql(conn, asignatura_id=sql_aid, **pedido)
     with transaction.atomic():
-        orm = _encolar(asignatura_id=orm_aid, **pedido)
+        orm = encolar(asignatura_id=orm_aid, **pedido)
     assert _trabajos(conn, orm_aid) == _trabajos(conn, sql_aid)
     assert {sql, orm} == {f["id"] for f in conn.execute("select id from trabajo").fetchall()}
     # Sin `tipo`, «generacion», como el DEFAULT de `encolar`.
     sin_tipo = {k: v for k, v in pedido.items() if k != "tipo"}
-    encolar(conn, asignatura_id=sql_aid, **sin_tipo)
-    _encolar(asignatura_id=orm_aid, **sin_tipo)
+    encolar_sql(conn, asignatura_id=sql_aid, **sin_tipo)
+    encolar(asignatura_id=orm_aid, **sin_tipo)
     assert _trabajos(conn, orm_aid) == _trabajos(conn, sql_aid)
 
 
@@ -266,8 +266,8 @@ def test_enviar_inserta_la_misma_fila_que_el_sql(conn, silabo):
                 (sql_aid, OTRO, peticion, "Haz más precisa la pregunta 1", None, None,
                  Jsonb(entrada) if entrada else None, Jsonb(entrada) if entrada else None,
                  Jsonb(sql_fila["silabo"]))).fetchone()
-            tid = encolar(conn, asignatura_id=sql_aid, agente=sql_fila["agente"], ambito=Ambito("asignatura", "asignatura"),
-                          herramienta="chat", tipo="chat", parametros={"pedido_id": str(fila["id"])})
+            tid = encolar_sql(conn, asignatura_id=sql_aid, agente=sql_fila["agente"], ambito=Ambito("asignatura", "asignatura"),
+                              herramienta="chat", tipo="chat", parametros={"pedido_id": str(fila["id"])})
             conn.execute("update chat_pedido set trabajo_id=%s where id=%s", (tid, fila["id"]))
 
         publico = ServicioChat(None).enviar(orm_aid, DUENO, peticion, "Haz más precisa la pregunta 1", accion=entrada)

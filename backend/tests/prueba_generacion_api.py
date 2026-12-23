@@ -45,7 +45,7 @@ def entorno(nueva_conexion, silabo, conn, monkeypatch):
         def producir(herramienta="cuestionario", **kw):
             r = generar(dueno, aid, herramientas=[herramienta], **kw)
             assert r.status_code == 202, r.text
-            assert procesar_uno(conn, cliente_revisor(), app.state.perfiles, "api-prueba", 360)
+            assert procesar_uno(cliente_revisor(), app.state.perfiles, "api-prueba", 360)
             filas = dueno.get(f"/asignaturas/{aid}/recursos").json()
             rid = next(f["id"] for f in filas if f["trabajo_id"] == r.json()["trabajos"][0]["id"])
             return dueno.get(f"/asignaturas/{aid}/recursos/{rid}").json()
@@ -186,7 +186,7 @@ def test_dos_asignaturas_con_recursos_no_mezclan_listados(entorno, silabo, conn)
     otro = cliente("otro@uti.edu.ec")
     bid = app.state.asignaturas.guardar("otro@uti.edu.ec", silabo)["id"]
     assert generar(otro, bid).status_code == 202
-    assert procesar_uno(conn, cliente_revisor(), app.state.perfiles, "api-prueba", 360)
+    assert procesar_uno(cliente_revisor(), app.state.perfiles, "api-prueba", 360)
     propios = d.get(f"/asignaturas/{aid}/recursos").json()
     ajenos = otro.get(f"/asignaturas/{bid}/recursos").json()
     assert [r["id"] for r in propios] == [primero["id"]]
@@ -333,7 +333,7 @@ def test_ejecucion_posterior_a_cambio_respeta_snapshot_y_perfil(entorno, silabo,
     sesion = m.sesiones[0].model_copy(update={"contenidos": ["Contenido de otra versión"]})
     nuevo = silabo.model_copy(update={"momentos": [m.model_copy(update={"sesiones": [sesion, *m.sesiones[1:]]}), *silabo.momentos[1:]]})
     app.state.asignaturas.guardar("dueno@uti.edu.ec", nuevo)
-    assert procesar_uno(conn, cliente_revisor(), app.state.perfiles, "api-prueba", 360)
+    assert procesar_uno(cliente_revisor(), app.state.perfiles, "api-prueba", 360)
     rid = d.get(f"/asignaturas/{aid}/recursos").json()[0]["id"]
     recurso = d.get(f"/asignaturas/{aid}/recursos/{rid}").json()
     assert recurso["evidencia"]["perfil_dificultad"] == "avanzado"

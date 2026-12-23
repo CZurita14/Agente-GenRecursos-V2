@@ -31,7 +31,7 @@ def test_generar_simulacro_encola(entorno, conn, monkeypatch):
     r = _momento(d, aid, ["simulacro"])
     assert r.status_code == 202 and r.json()["trabajos"][0]["estado"] == "en_cola"
     from tests.prueba_coordinador import cliente_revisor
-    assert procesar_uno(conn, cliente_revisor(), app.state.perfiles, "w", 360)
+    assert procesar_uno(cliente_revisor(), app.state.perfiles, "w", 360)
     recurso = d.get(f"/asignaturas/{aid}/recursos").json()[0]
     assert (recurso["herramienta"], recurso["ambito_id"], recurso["estado"]) == ("simulacro", "M3", "listo")
 
@@ -67,7 +67,7 @@ def guia(entorno, conn, silabo):
     datos = _respuestas(contexto_momento(silabo, "M3"))["guia_evidencia"]
     assert _momento(d, aid, ["guia_evidencia"]).status_code == 202
     cliente = ClienteSimulado({"worker": lambda m: json.dumps(datos), "revisor": _revisor()})
-    assert procesar_uno(conn, cliente, app.state.perfiles, "w", 360)
+    assert procesar_uno(cliente, app.state.perfiles, "w", 360)
     rid = d.get(f"/asignaturas/{aid}/recursos").json()[0]["id"]
     return d, aid, d.get(f"/asignaturas/{aid}/recursos/{rid}").json()
 

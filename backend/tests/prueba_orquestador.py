@@ -22,7 +22,7 @@ def perfiles():
 
 
 def asignatura(conn, silabo, perfiles, dueno="prueba@uti.edu.ec"):
-    return crear_asignatura(conn, dueno=dueno, silabo=silabo,
+    return crear_asignatura(dueno=dueno, silabo=silabo,
                             catalogo=cargar_catalogo(RAIZ / "kb/catalogo.yaml"), perfiles=perfiles)
 
 
@@ -80,7 +80,7 @@ def test_enruta_al_crear(conn, silabo, perfiles):
 
 def test_un_trabajo_por_herramienta(conn, silabo, perfiles):
     aid = asignatura(conn, silabo, perfiles)
-    trabajos = crear_trabajos(conn, solicitud(aid, ["cuestionario", "ficha_clase"]))
+    trabajos = crear_trabajos(solicitud(aid, ["cuestionario", "ficha_clase"]))
     assert len(trabajos) == 2
     assert [r["estado"] for r in conn.execute("select estado from trabajo")] == ["en_cola", "en_cola"]
 
@@ -88,39 +88,39 @@ def test_un_trabajo_por_herramienta(conn, silabo, perfiles):
 def test_peticion_invalida_no_encola_parcialmente(conn, silabo, perfiles):
     aid = asignatura(conn, silabo, perfiles)
     with pytest.raises(ValueError):
-        crear_trabajos(conn, solicitud(aid, ["cuestionario", "inexistente"]))
+        crear_trabajos(solicitud(aid, ["cuestionario", "inexistente"]))
     assert conn.execute("select count(*) as n from trabajo").fetchone()["n"] == 0
 
 
 def test_servidor_caido_queda_en_espera(conn, silabo, perfiles):
     aid = asignatura(conn, silabo, perfiles)
-    tid = crear_trabajos(conn, solicitud(aid))[0]
+    tid = crear_trabajos(solicitud(aid))[0]
     class Caido(ClienteSimulado):
         def contar_tokens(self, mensajes):
             raise ServidorNoDisponible("fuera de red")
-    assert procesar_uno(conn, Caido({}), perfiles, "w1", 360)
+    assert procesar_uno(Caido({}), perfiles, "w1", 360)
     f = conn.execute("select estado,intentos from trabajo where id=%s", (tid,)).fetchone()
     assert f == dict(estado="en_espera", intentos=1)
     conn.execute("update trabajo set disponible_desde=now() where id=%s", (tid,))
-    assert procesar_uno(conn, cliente_sano([silabo]), perfiles, "w2", 360)
+    assert procesar_uno(cliente_sano([silabo]), perfiles, "w2", 360)
     assert conn.execute("select estado from trabajo where id=%s", (tid,)).fetchone()["estado"] == "listo"
 
 
 def test_json_invalido_termina_en_error(conn, silabo, perfiles):
     aid = asignatura(conn, silabo, perfiles)
-    crear_trabajos(conn, solicitud(aid))
-    procesar_uno(conn, ClienteSimulado({"worker": lambda _: "no es JSON"}), perfiles, "w", 360)
+    crear_trabajos(solicitud(aid))
+    procesar_uno(ClienteSimulado({"worker": lambda _: "no es JSON"}), perfiles, "w", 360)
     fila = conn.execute("select estado,error from trabajo").fetchone()
     assert fila["estado"] == "error" and "JSON" in fila["error"]
 
 
 def test_trabajo_conserva_version_del_silabo(conn, silabo, perfiles):
     aid = asignatura(conn, silabo, perfiles)
-    crear_trabajos(conn, solicitud(aid))
+    crear_trabajos(solicitud(aid))
     cambiado = silabo.model_copy(deep=True)
     cambiado = cambiado.model_copy(update={"proyecto_formativo": cambiado.proyecto_formativo.model_copy(update={"version": "2.0"})})
     asignatura(conn, cambiado, perfiles)
-    procesar_uno(conn, cliente_sano([silabo]), perfiles, "w", 360)
+    procesar_uno(cliente_sano([silabo]), perfiles, "w", 360)
     assert conn.execute("select version_silabo from recurso").fetchone()["version_silabo"] == silabo.proyecto_formativo.version
 
 
@@ -132,7 +132,7 @@ def test_aislamiento_dos_asignaturas(conn, nueva_conexion, silabo, perfiles):
     otro.momentos[0].sesiones[0].contenidos[:] = ["CONTENIDO-EXCLUSIVO-TIC"]
     a, b = [asignatura(conn, s, perfiles, f"docente{k}@uti.edu.ec") for k, s in enumerate([silabo, otro])]
     for aid in (a, b):
-        crear_trabajos(conn, solicitud(aid, cantidad=1))
+        crear_trabajos(solicitud(aid, cantidad=1))
     cliente = cliente_sano([silabo, otro], threading.Barrier(2))
     completar = cliente.completar
     def completar_y_registrar(mensajes, **kw):
@@ -147,7 +147,7 @@ def test_aislamiento_dos_asignaturas(conn, nueva_conexion, silabo, perfiles):
         return respuesta
     cliente.completar = completar_y_registrar
     with ThreadPoolExecutor(max_workers=2) as pool:
-        futuros = [pool.submit(procesar_uno, nueva_conexion(), cliente, perfiles, f"w{k}", 360) for k in range(2)]
+        futuros = [pool.submit(procesar_uno, cliente, perfiles, f"w{k}", 360) for k in range(2)]
         assert all(f.result(timeout=40) for f in futuros)
     assert conn.execute("select count(*) as n from recurso").fetchone()["n"] == 2
     registros = conn.execute("select l.asignatura_id, t.asignatura_id as asignatura_trabajo "
@@ -167,15 +167,15 @@ def test_aislamiento_dos_asignaturas(conn, nueva_conexion, silabo, perfiles):
 
 
 def test_cola_vacia(conn, perfiles):
-    assert not procesar_uno(conn, ClienteSimulado({}), perfiles, "w", 360)
+    assert not procesar_uno(ClienteSimulado({}), perfiles, "w", 360)
 
 
 def test_recuperaciones_agotadas_terminan_trabajo(conn, silabo, perfiles):
     aid = asignatura(conn, silabo, perfiles)
-    crear_trabajos(conn, solicitud(aid))
+    crear_trabajos(solicitud(aid))
     conn.execute("update trabajo set intentos=5")
     cliente = ClienteSimulado({})
-    assert procesar_uno(conn, cliente, perfiles, "w", 360)
+    assert procesar_uno(cliente, perfiles, "w", 360)
     fila = conn.execute("select estado,error from trabajo").fetchone()
     assert fila["estado"] == "error" and "recuperaciones" in fila["error"]
     assert not cliente.llamadas

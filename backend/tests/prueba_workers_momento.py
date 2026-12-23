@@ -49,9 +49,9 @@ def _ejecutar(conn, silabo, herramienta, worker, revisor=None):
     aid = conn.execute("insert into asignatura (dueno,codigo_pf,version_silabo,agente,silabo) "
                        "values ('p@uti.edu.ec',%s,%s,'ingenierias',%s) returning id",
                        (ctx.codigo_pf, ctx.version_silabo, Jsonb(silabo.model_dump(mode="json")))).fetchone()["id"]
-    encolar(conn, asignatura_id=aid, agente="ingenierias", ambito=Ambito("momento", "M3"),
+    encolar(asignatura_id=aid, agente="ingenierias", ambito=Ambito("momento", "M3"),
             herramienta=herramienta, parametros={})
-    t = tomar_siguiente(conn, "w1", 360)
+    t = tomar_siguiente("w1", 360)
     e = Encargo(trabajo_id=t.id, asignatura_id=aid, codigo_pf=ctx.codigo_pf, version_silabo=ctx.version_silabo,
                 carrera=ctx.carrera, nivel=ctx.nivel, ambito=t.ambito, herramienta=herramienta,
                 perfil_dificultad="fundamentacion")
@@ -64,7 +64,7 @@ def _ejecutar(conn, silabo, herramienta, worker, revisor=None):
         return json.dumps(datos)
 
     cliente = ClienteSimulado({"worker": worker_responde, "revisor": revisor or _revisor()})
-    cierre = Coordinador(PERFIL, {herramienta: worker}, cliente).ejecutar(conn, t, e, ctx, lambda: True)
+    cierre = Coordinador(PERFIL, {herramienta: worker}, cliente).ejecutar(t, e, ctx, lambda: True)
     return cierre, conn.execute("select * from recurso").fetchone()
 
 
@@ -159,15 +159,15 @@ def test_guia_producto_final(conn, silabo):
     aid = conn.execute("insert into asignatura (dueno,codigo_pf,version_silabo,agente,silabo) "
                        "values ('p@uti.edu.ec',%s,%s,'ingenierias',%s) returning id",
                        (ctx.codigo_pf, ctx.version_silabo, Jsonb(silabo.model_dump(mode="json")))).fetchone()["id"]
-    encolar(conn, asignatura_id=aid, agente="ingenierias", ambito=Ambito("asignatura", "asignatura"),
+    encolar(asignatura_id=aid, agente="ingenierias", ambito=Ambito("asignatura", "asignatura"),
             herramienta="guia_producto_final", parametros={})
-    t = tomar_siguiente(conn, "w1", 360)
+    t = tomar_siguiente("w1", 360)
     e = Encargo(trabajo_id=t.id, asignatura_id=aid, codigo_pf=ctx.codigo_pf, version_silabo=ctx.version_silabo,
                 carrera=ctx.carrera, nivel=ctx.nivel, ambito=t.ambito, herramienta="guia_producto_final",
                 perfil_dificultad="fundamentacion")
     cliente = ClienteSimulado({"worker": lambda m: json.dumps(_guia_final(ctx)), "revisor": _revisor()})
     cierre = Coordinador(PERFIL, {"guia_producto_final": GUIA_PRODUCTO_FINAL}, cliente).ejecutar(
-        conn, t, e, ctx, lambda: True)
+        t, e, ctx, lambda: True)
     r = conn.execute("select * from recurso").fetchone()
     assert cierre.estado == "listo", json.dumps(r["evidencia"]["verificaciones"])
     assert [p["momento"] for p in r["contenido"]["guia_final"]["ruta"]] == ["M2", "M3"]

@@ -76,7 +76,7 @@ def test_la_prosa_de_posgrado_la_clasifica_la_ia_y_se_completa_lo_que_falte(conn
 
     def clasificar():
         assert solicitar_clasificacion(aid, "general", maestria) == "en_curso"
-        assert procesar_uno(conn, ClienteSimulado({"clasificador": responder}), {}, "w1", 360) is True
+        assert procesar_uno(ClienteSimulado({"clasificador": responder}), {}, "w1", 360) is True
         assert solicitar_clasificacion(aid, "general", maestria) == "lista"
 
     clasificar()

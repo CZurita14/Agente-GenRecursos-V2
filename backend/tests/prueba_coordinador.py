@@ -27,9 +27,9 @@ def preparar(conn, silabo, herramienta="cuestionario", cantidad=12):
         "values ('prueba@uti.edu.ec',%s,%s,'ingenierias',%s) returning id",
         (ctx.codigo_pf, ctx.version_silabo, Jsonb(silabo.model_dump(mode="json"))),
     ).fetchone()["id"]
-    encolar(conn, asignatura_id=aid, agente="ingenierias", ambito=Ambito("clase", ctx.clase_id),
+    encolar(asignatura_id=aid, agente="ingenierias", ambito=Ambito("clase", ctx.clase_id),
             herramienta=herramienta, parametros={"cantidad": cantidad})
-    t = tomar_siguiente(conn, "w1", 360)
+    t = tomar_siguiente("w1", 360)
     encargo = Encargo(trabajo_id=t.id, asignatura_id=aid, codigo_pf=ctx.codigo_pf,
                       version_silabo=ctx.version_silabo, carrera=ctx.carrera, nivel=ctx.nivel,
                       ambito=t.ambito, herramienta=herramienta, perfil_dificultad="fundamentacion")
@@ -88,13 +88,13 @@ def coordinador(worker, cliente=None):
 
 def test_camino_feliz(conn, silabo):
     t, e, ctx = preparar(conn, silabo)
-    cierre = coordinador(WorkerPrueba()).ejecutar(conn, t, e, ctx, lambda: True)
+    cierre = coordinador(WorkerPrueba()).ejecutar(t, e, ctx, lambda: True)
     r = conn.execute("select * from recurso").fetchone()
     assert cierre.estado == r["estado"] == "listo"
     assert len(r["contenido"]) == 12
     assert r["evidencia"]["tabla_real"] == dict(receptivo=2, resolutivo=5, reflexivo=4, critico=1)
     assert r["evidencia"]["borrador"] is True
-    tipos = [type(m).__name__ for m in leer(conn, t.id)]
+    tipos = [type(m).__name__ for m in leer(t.id)]
     assert tipos[:3] == ["Encargo", "TareaLote", "EntregaLote"]
     assert tipos[-2:] == ["Veredicto", "Cierre"]
 
@@ -102,7 +102,7 @@ def test_camino_feliz(conn, silabo):
 def test_item_ambiguo_requiere_revision(conn, silabo):
     t, e, ctx = preparar(conn, silabo, cantidad=4)
     worker = WorkerPrueba()
-    cierre = coordinador(worker, cliente_revisor(ambiguo=True)).ejecutar(conn, t, e, ctx, lambda: True)
+    cierre = coordinador(worker, cliente_revisor(ambiguo=True)).ejecutar(t, e, ctx, lambda: True)
     assert cierre.estado == "requiere_revision"
     assert sum(any(p.item_id == "i3" for p in x.plan) for x in worker.tareas) == 3
     assert "opciones" in conn.execute("select evidencia from recurso").fetchone()["evidencia"]["veredictos"]["i3"]
@@ -111,7 +111,7 @@ def test_item_ambiguo_requiere_revision(conn, silabo):
 def test_reintento_de_lote_por_verificacion(conn, silabo):
     t, e, ctx = preparar(conn, silabo, cantidad=4)
     worker = WorkerPrueba(prohibida=True)
-    cierre = coordinador(worker).ejecutar(conn, t, e, ctx, lambda: True)
+    cierre = coordinador(worker).ejecutar(t, e, ctx, lambda: True)
     assert cierre.estado == "listo"
     assert "prohibida" in worker.tareas[1].devoluciones[0].motivo
 
@@ -122,10 +122,10 @@ def test_retoma_tras_caida(conn, silabo):
     def latido():
         return conn.execute("select lotes_hechos from trabajo where id=%s", (t.id,)).fetchone()["lotes_hechos"] < 2
     with pytest.raises(LeasePerdido):
-        coordinador(worker).ejecutar(conn, t, e, ctx, latido)
+        coordinador(worker).ejecutar(t, e, ctx, latido)
     assert conn.execute("select count(*) as n from recurso").fetchone()["n"] == 0
     worker2 = WorkerPrueba()
-    coordinador(worker2).ejecutar(conn, t, e, ctx, lambda: True)
+    coordinador(worker2).ejecutar(t, e, ctx, lambda: True)
     assert [x.lote for x in worker2.tareas] == [3]
     r = conn.execute("select contenido from recurso").fetchone()["contenido"]
     assert len({x["item_id"] for x in r}) == 12
@@ -133,7 +133,7 @@ def test_retoma_tras_caida(conn, silabo):
 
 def test_ficha_clase(conn, silabo):
     t, e, ctx = preparar(conn, silabo, herramienta="ficha_clase")
-    cierre = coordinador(WorkerPrueba("ficha_clase")).ejecutar(conn, t, e, ctx, lambda: True)
+    cierre = coordinador(WorkerPrueba("ficha_clase")).ejecutar(t, e, ctx, lambda: True)
     r = conn.execute("select * from recurso").fetchone()
     assert cierre.estado == "listo"
     assert set(r["contenido"]) == {"conceptual", "aplicacion"}
@@ -146,7 +146,7 @@ def test_worker_zombi_no_publica(conn, silabo):
         conn.execute("update trabajo set worker_id='otro' where id=%s", (t.id,))
         return True  # Incluso un callback defectuoso no vence el cerco de la BD.
     with pytest.raises(LeasePerdido):
-        coordinador(WorkerPrueba()).ejecutar(conn, t, e, ctx, latido)
+        coordinador(WorkerPrueba()).ejecutar(t, e, ctx, latido)
     assert conn.execute("select count(*) as n from recurso").fetchone()["n"] == 0
 
 
@@ -157,23 +157,23 @@ def test_fallos_persistentes_no_se_publican_listos(conn, silabo):
             self.tareas.clear()
             self.prohibida = True
             return super().generar(tarea, cliente)
-    assert coordinador(SiempreMal()).ejecutar(conn, t, e, ctx, lambda: True).estado == "requiere_revision"
+    assert coordinador(SiempreMal()).ejecutar(t, e, ctx, lambda: True).estado == "requiere_revision"
 
 
 def test_contexto_de_otra_asignatura_rechazado(conn, silabo):
     t, e, ctx = preparar(conn, silabo, cantidad=4)
     ajeno = ctx.model_copy(update={"codigo_pf": "OTRA-ASIGNATURA"})
     with pytest.raises(ValueError):
-        coordinador(WorkerPrueba()).ejecutar(conn, t, e.model_copy(update={"codigo_pf": ajeno.codigo_pf}), ajeno, lambda: True)
-    assert leer(conn, t.id) == []
+        coordinador(WorkerPrueba()).ejecutar(t, e.model_copy(update={"codigo_pf": ajeno.codigo_pf}), ajeno, lambda: True)
+    assert leer(t.id) == []
 
 
 def test_retomar_mismo_worker_invalida_ejecucion_antigua(conn, silabo):
     t, e, ctx = preparar(conn, silabo, cantidad=4)
     conn.execute("update trabajo set lease_hasta=now()-interval '1 second' where id=%s", (t.id,))
-    assert tomar_siguiente(conn, "w1", 360) is not None
+    assert tomar_siguiente("w1", 360) is not None
     with pytest.raises(LeasePerdido):
-        coordinador(WorkerPrueba()).ejecutar(conn, t, e, ctx, lambda: True)
+        coordinador(WorkerPrueba()).ejecutar(t, e, ctx, lambda: True)
 
 
 def test_retoma_ronda_de_revision_incompleta(conn, silabo):
@@ -187,8 +187,8 @@ def test_retoma_ronda_de_revision_incompleta(conn, silabo):
                 raise Caida()
             return super().generar(tarea, cliente)
     with pytest.raises(Caida):
-        coordinador(CaeSegundoItem(), cliente_revisor(True)).ejecutar(conn, t, e, ctx, lambda: True)
-    coordinador(worker, cliente_revisor(True)).ejecutar(conn, t, e, ctx, lambda: True)
+        coordinador(CaeSegundoItem(), cliente_revisor(True)).ejecutar(t, e, ctx, lambda: True)
+    coordinador(worker, cliente_revisor(True)).ejecutar(t, e, ctx, lambda: True)
     assert [(x.ronda, x.plan[0].item_id) for x in worker.tareas] == [(2, "i2")]
 
 
@@ -209,7 +209,7 @@ def revisor_contado(ambiguos=(), todos=False):
 def test_ronda_revisa_solo_los_devueltos(conn, silabo):
     t, e, ctx = preparar(conn, silabo, cantidad=4)
     cliente, llamadas = revisor_contado(ambiguos=["i3"])
-    cierre = coordinador(WorkerPrueba(), cliente).ejecutar(conn, t, e, ctx, lambda: True)
+    cierre = coordinador(WorkerPrueba(), cliente).ejecutar(t, e, ctx, lambda: True)
     assert cierre.estado == "requiere_revision"
     assert len(llamadas) == 4 + 1 + 1  # revisión inicial + i3 en cada una de las 2 rondas
     evidencia = conn.execute("select evidencia from recurso").fetchone()["evidencia"]
@@ -229,7 +229,7 @@ def test_correccion_que_falla_verificacion_se_reintenta(conn, silabo):
             return super().generar(tarea, cliente)
     worker = CorrigeMal()
     cliente, _ = revisor_contado(ambiguos=["i3"])
-    coordinador(worker, cliente).ejecutar(conn, t, e, ctx, lambda: True)
+    coordinador(worker, cliente).ejecutar(t, e, ctx, lambda: True)
     ronda1 = [x for x in worker.historial if x.ronda == 1 and x.plan[0].item_id == "i3"]
     assert len(ronda1) == 2
     assert any("prohibida" in d.motivo for d in ronda1[1].devoluciones)
@@ -245,9 +245,9 @@ def test_retoma_sin_repetir_revision_guardada(conn, silabo):
                 raise Caida()
             return super().generar(tarea, cliente)
     with pytest.raises(Caida):
-        coordinador(CaeSegundoItem(), revisor_contado(todos=True)[0]).ejecutar(conn, t, e, ctx, lambda: True)
+        coordinador(CaeSegundoItem(), revisor_contado(todos=True)[0]).ejecutar(t, e, ctx, lambda: True)
     cliente, llamadas = revisor_contado(todos=True)
-    coordinador(WorkerPrueba(), cliente).ejecutar(conn, t, e, ctx, lambda: True)
+    coordinador(WorkerPrueba(), cliente).ejecutar(t, e, ctx, lambda: True)
     assert len(llamadas) == 2  # solo la revisión de la ronda 2, no la ya guardada
 
 
@@ -263,9 +263,9 @@ def test_reintentos_de_lote_no_se_reinician(conn, silabo):
     w = SiempreCae()
     for _ in range(3):
         with pytest.raises(Cae):
-            coordinador(w).ejecutar(conn, t, e, ctx, lambda: True)
+            coordinador(w).ejecutar(t, e, ctx, lambda: True)
     with pytest.raises(JsonInvalido):
-        coordinador(w).ejecutar(conn, t, e, ctx, lambda: True)
+        coordinador(w).ejecutar(t, e, ctx, lambda: True)
     assert len(w.tareas) == 3
 
 
@@ -276,7 +276,7 @@ def test_entrega_incompleta_se_reintenta(conn, silabo):
             entrega = super().generar(tarea, cliente)
             return entrega.model_copy(update={"contenido": entrega.contenido[:3]}) if len(self.tareas) == 1 else entrega
     w = Incompleta()
-    assert coordinador(w).ejecutar(conn, t, e, ctx, lambda: True).estado == "listo"
+    assert coordinador(w).ejecutar(t, e, ctx, lambda: True).estado == "listo"
     assert len(w.tareas) == 2
 
 
@@ -290,7 +290,7 @@ def test_lease_perdido_durante_llamada_no_guarda_recurso(conn, silabo):
         return respuesta
     cliente.completar = perder_lease
     with pytest.raises(LeasePerdido):
-        coordinador(WorkerPrueba(), cliente).ejecutar(conn, t, e, ctx, lambda: True)
+        coordinador(WorkerPrueba(), cliente).ejecutar(t, e, ctx, lambda: True)
     assert conn.execute("select count(*) as n from recurso").fetchone()["n"] == 0
 
 
@@ -349,22 +349,22 @@ def evidencia(conn):
 def test_evidencia_registra_la_version_y_el_plan_usa_los_temas(conn, silabo):
     t, e, ctx = preparar(conn, silabo)
     worker = WorkerPrueba()
-    cierre = coordinador_con(worker, FalsoRazonador()).ejecutar(conn, t, e, ctx, lambda: True)
+    cierre = coordinador_con(worker, FalsoRazonador()).ejecutar(t, e, ctx, lambda: True)
     assert cierre.estado == "listo"
     assert evidencia(conn)["razonador_version"] == "v-prueba"
-    guardado = leer(conn, t.id, PlanRazonado)
+    guardado = leer(t.id, PlanRazonado)
     assert len(guardado) == 1 and guardado[0].version == "v-prueba"
     assert [x.plan for x in worker.tareas] == guardado[0].planes
     esperados = _casos_libres(estilo_base(ctx).escenarios, ctx.entregables_momento)[1:]
     assert guardado[0].escenarios == esperados == worker.tareas[0].estilo.escenarios
-    assert [type(m).__name__ for m in leer(conn, t.id)][:3] == ["Encargo", "PlanRazonado", "TareaLote"]
+    assert [type(m).__name__ for m in leer(t.id)][:3] == ["Encargo", "PlanRazonado", "TareaLote"]
 
 
 def test_sin_razonador_no_se_guarda_plan_ni_version(conn, silabo):
     t, e, ctx = preparar(conn, silabo, cantidad=4)
     worker = WorkerPrueba()
-    coordinador(worker).ejecutar(conn, t, e, ctx, lambda: True)
-    assert leer(conn, t.id, PlanRazonado) == []
+    coordinador(worker).ejecutar(t, e, ctx, lambda: True)
+    assert leer(t.id, PlanRazonado) == []
     assert evidencia(conn)["razonador_version"] is None
     assert [x.plan for x in worker.tareas] == planificar(ctx, 4, "fundamentacion", escenarios=estilo_base(ctx).escenarios)
 
@@ -372,24 +372,24 @@ def test_sin_razonador_no_se_guarda_plan_ni_version(conn, silabo):
 def test_reanudar_conserva_el_plan_guardado_con_otro_modelo(conn, silabo):
     t, e, ctx = preparar(conn, silabo)
     with pytest.raises(LeasePerdido):
-        coordinador_con(WorkerPrueba(), FalsoRazonador()).ejecutar(conn, t, e, ctx, cae_tras_lotes(conn, t, 2))
-    guardado = leer(conn, t.id, PlanRazonado)[0]
+        coordinador_con(WorkerPrueba(), FalsoRazonador()).ejecutar(t, e, ctx, cae_tras_lotes(conn, t, 2))
+    guardado = leer(t.id, PlanRazonado)[0]
     assert guardado.planes != planificar(ctx, 12, "fundamentacion", escenarios=estilo_base(ctx).escenarios)
     worker = WorkerPrueba()
-    coordinador_con(worker, RazonadorVetado()).ejecutar(conn, t, e, ctx, lambda: True)
+    coordinador_con(worker, RazonadorVetado()).ejecutar(t, e, ctx, lambda: True)
     assert [x.plan for x in worker.tareas] == guardado.planes[2:]
     assert worker.tareas[0].estilo.escenarios == guardado.escenarios
-    assert len(leer(conn, t.id, PlanRazonado)) == 1
+    assert len(leer(t.id, PlanRazonado)) == 1
     assert evidencia(conn)["razonador_version"] == "v-prueba"
 
 
 def test_reanudar_sin_razonador_usa_el_plan_guardado(conn, silabo):
     t, e, ctx = preparar(conn, silabo)
     with pytest.raises(LeasePerdido):
-        coordinador_con(WorkerPrueba(), FalsoRazonador()).ejecutar(conn, t, e, ctx, cae_tras_lotes(conn, t, 2))
-    guardado = leer(conn, t.id, PlanRazonado)[0]
+        coordinador_con(WorkerPrueba(), FalsoRazonador()).ejecutar(t, e, ctx, cae_tras_lotes(conn, t, 2))
+    guardado = leer(t.id, PlanRazonado)[0]
     worker = WorkerPrueba()
-    cierre = coordinador(worker).ejecutar(conn, t, e, ctx, lambda: True)
+    cierre = coordinador(worker).ejecutar(t, e, ctx, lambda: True)
     assert cierre.estado == "listo"
     assert [x.plan for x in worker.tareas] == guardado.planes[2:]
     assert evidencia(conn)["razonador_version"] == "v-prueba"
@@ -399,13 +399,13 @@ def test_trabajo_empezado_sin_razonador_no_mezcla_planes(conn, silabo):
     # Los lotes ya entregados siguen el plan antiguo: un plan nuevo a medias rompería la verificación.
     t, e, ctx = preparar(conn, silabo)
     with pytest.raises(LeasePerdido):
-        coordinador(WorkerPrueba()).ejecutar(conn, t, e, ctx, cae_tras_lotes(conn, t, 2))
+        coordinador(WorkerPrueba()).ejecutar(t, e, ctx, cae_tras_lotes(conn, t, 2))
     worker = WorkerPrueba()
-    cierre = coordinador_con(worker, RazonadorVetado()).ejecutar(conn, t, e, ctx, lambda: True)
+    cierre = coordinador_con(worker, RazonadorVetado()).ejecutar(t, e, ctx, lambda: True)
     assert cierre.estado == "listo"
     original = planificar(ctx, 12, "fundamentacion", escenarios=estilo_base(ctx).escenarios)
     assert [x.plan for x in worker.tareas] == original[2:]
-    assert leer(conn, t.id, PlanRazonado) == []
+    assert leer(t.id, PlanRazonado) == []
     assert evidencia(conn)["razonador_version"] is None
 
 
@@ -413,12 +413,12 @@ def test_herramienta_sin_plan_conserva_los_casos_al_reanudar(conn, silabo):
     t, e, ctx = preparar(conn, silabo, herramienta="ficha_clase")
     primero = WorkerPrueba("ficha_clase")
     with pytest.raises(LeasePerdido):
-        coordinador_con(primero, FalsoRazonador()).ejecutar(conn, t, e, ctx, cae_tras_lotes(conn, t, 1))
-    guardado = leer(conn, t.id, PlanRazonado)[0]
+        coordinador_con(primero, FalsoRazonador()).ejecutar(t, e, ctx, cae_tras_lotes(conn, t, 1))
+    guardado = leer(t.id, PlanRazonado)[0]
     assert guardado.planes == [[], []]
     assert guardado.escenarios == primero.tareas[0].estilo.escenarios != estilo_base(ctx).escenarios
     worker = WorkerPrueba("ficha_clase")
-    coordinador_con(worker, RazonadorVetado()).ejecutar(conn, t, e, ctx, lambda: True)
+    coordinador_con(worker, RazonadorVetado()).ejecutar(t, e, ctx, lambda: True)
     assert [x.lote for x in worker.tareas] == [2]
     assert worker.tareas[0].estilo.escenarios == guardado.escenarios
     assert evidencia(conn)["razonador_version"] == "v-prueba"
@@ -426,11 +426,11 @@ def test_herramienta_sin_plan_conserva_los_casos_al_reanudar(conn, silabo):
 
 def test_razonador_roto_termina_en_error_sin_filtrar_texto(conn, silabo):
     perfiles = cargar_perfiles(RAIZ / "agentes")
-    aid = crear_asignatura(conn, dueno="prueba@uti.edu.ec", silabo=silabo,
+    aid = crear_asignatura(dueno="prueba@uti.edu.ec", silabo=silabo,
                            catalogo=cargar_catalogo(RAIZ / "kb/catalogo.yaml"), perfiles=perfiles)
-    tid = crear_trabajos(conn, SolicitudGeneracion(aid, Ambito("clase", "M2-S1"), ["cuestionario"], 4))[0]
-    assert procesar_uno(conn, cliente_revisor(), perfiles, "w", 360, razonador=RazonadorRoto())
+    tid = crear_trabajos(SolicitudGeneracion(aid, Ambito("clase", "M2-S1"), ["cuestionario"], 4))[0]
+    assert procesar_uno(cliente_revisor(), perfiles, "w", 360, razonador=RazonadorRoto())
     fila = conn.execute("select estado,error from trabajo where id=%s", (tid,)).fetchone()
     assert fila == dict(estado="error", error="RuntimeError: no se pudo completar el trabajo")
     assert conn.execute("select count(*) as n from recurso").fetchone()["n"] == 0
-    assert leer(conn, tid) == []  # Sin plan alternativo silencioso: nada avanzó con el filtro de palabras.
+    assert leer(tid) == []  # Sin plan alternativo silencioso: nada avanzó con el filtro de palabras.

@@ -22,7 +22,7 @@ def ids(conn):
         "values ('d@uti.edu.ec', 'PF-1', 'v1', 'ingenieria', %s) returning id",
         (Jsonb({}),),
     ).fetchone()["id"]
-    t = encolar(conn, asignatura_id=asig, agente="ingenieria", ambito=AMBITO,
+    t = encolar(asignatura_id=asig, agente="ingenieria", ambito=AMBITO,
                 herramienta="cuestionario", parametros={})
     return t, asig
 
@@ -63,8 +63,8 @@ def test_ida_y_vuelta(conn, ids, silabo):
                tokens=(1, 2)),
     ]
     for m in msgs:
-        guardar(conn, m)
-    leidos = leer(conn, t)
+        guardar(m)
+    leidos = leer(t)
     assert leidos == msgs
     assert [type(m) for m in leidos] == [type(m) for m in msgs]
     assert leidos[1].contexto.ra and isinstance(leidos[1].devoluciones[0], Devolucion)
@@ -72,10 +72,10 @@ def test_ida_y_vuelta(conn, ids, silabo):
 
 def test_filtrar_por_tipo(conn, ids):
     t, a = ids
-    guardar(conn, _encargo(t, a))
+    guardar(_encargo(t, a))
     d1 = Devolucion(trabajo_id=t, asignatura_id=a, item_id="a", motivo="m", ronda=1)
     d2 = Devolucion(trabajo_id=t, asignatura_id=a, item_id="b", motivo="m", ronda=2)
-    guardar(conn, d1)
-    guardar(conn, d2)
-    assert leer(conn, t, Devolucion) == [d1, d2]
-    assert leer(conn, uuid.uuid4()) == []
+    guardar(d1)
+    guardar(d2)
+    assert leer(t, Devolucion) == [d1, d2]
+    assert leer(uuid.uuid4()) == []

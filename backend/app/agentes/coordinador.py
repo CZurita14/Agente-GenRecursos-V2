@@ -2,7 +2,8 @@
 from collections.abc import Callable
 from uuid import uuid4
 
-from psycopg.types.json import Jsonb
+from django.db import transaction
+from django.db.models import F
 
 from app.agentes.evidencia import PaqueteEvidencia
 from app.agentes.facultades import estilo_para
@@ -13,8 +14,10 @@ from app.agentes.planificador import NIVELES, estilo_razonado, planificar, tabla
 from app.agentes.revisor import revisar_ficha, revisar_items
 from app.agentes.verificador import verificar_distribucion, verificar_items
 from app.agentes.workers.definiciones import DEFINICIONES
+from app.cola.trabajos import ACTIVOS
 from app.herramientas.esquemas import ItemCuestionario
 from app.llm.cliente import JsonInvalido
+from app.nucleo.expresiones import RelojActual
 from app.silabo.contexto import contexto_ambito
 from app.silabo.modelo import SilaboUTI
 
@@ -53,7 +56,8 @@ class Coordinador:
     def __init__(self, perfil, workers, cliente, razonador=None):
         self.perfil, self.workers, self.cliente, self.razonador = perfil, workers, cliente, razonador
 
-    def ejecutar(self, conn, trabajo, encargo: Encargo, contexto, latido: Callable[[], bool]) -> Cierre:
+    def ejecutar(self, trabajo, encargo: Encargo, contexto, latido: Callable[[], bool]) -> Cierre:
+        from app.nucleo.models import Asignatura, Recurso, Trabajo
         if (encargo.trabajo_id, encargo.asignatura_id, encargo.codigo_pf, encargo.version_silabo,
             encargo.ambito, encargo.herramienta) != (
                 trabajo.id, trabajo.asignatura_id, contexto.codigo_pf, contexto.version_silabo,
@@ -61,7 +65,7 @@ class Coordinador:
             raise ValueError("encargo y contexto no corresponden al trabajo")
         if contexto.clase_id != trabajo.ambito.id or self.perfil.id != trabajo.agente:
             raise ValueError("clase o agente ajeno al trabajo")
-        asignatura = conn.execute("select codigo_pf,silabo from asignatura where id=%s", (trabajo.asignatura_id,)).fetchone()
+        asignatura = next(iter(Asignatura.objects.filter(id=trabajo.asignatura_id).values("codigo_pf", "silabo")), None)
         if asignatura is None or asignatura["codigo_pf"] != contexto.codigo_pf:
             raise ValueError("contexto ajeno al Proyecto Formativo guardado")
         fuente = SilaboUTI.model_validate(trabajo.parametros.get("silabo", asignatura["silabo"]))
@@ -74,40 +78,40 @@ class Coordinador:
         ids = dict(trabajo_id=trabajo.id, asignatura_id=trabajo.asignatura_id)
 
         def bloquear():
-            fila = conn.execute(
-                "select * from trabajo where id=%s and worker_id=%s and lease_version=%s "
-                "and estado in ('generando','verificando','revisando') "
-                "and lease_hasta > clock_timestamp() for update",
-                (trabajo.id, trabajo.worker_id, trabajo.lease_version),
-            ).fetchone()
+            # select … where … and lease_hasta > clock_timestamp() for update: dentro del atomic() de quien llama.
+            fila = next(iter(Trabajo.objects.select_for_update().filter(
+                id=trabajo.id, worker_id=trabajo.worker_id, lease_version=trabajo.lease_version,
+                estado__in=ACTIVOS, lease_hasta__gt=RelojActual(),
+            ).values("tokens_entrada", "tokens_salida")), None)
             if fila is None:
                 raise LeasePerdido("el trabajo perdió su lease")
             return fila
 
         def comprobar():
-            with conn.transaction():
+            with transaction.atomic():
                 bloquear()
             if not latido():
                 raise LeasePerdido("el latido no pudo renovar el lease")
-            with conn.transaction():
+            with transaction.atomic():
                 bloquear()
 
         def persistir(mensajes=(), *, estado=None, lote_cerrado=False, ronda=None, tokens=(0, 0)):
-            with conn.transaction():
-                fila = bloquear()
+            cambios = {}  # coalesce(%s, columna): None deja la columna como está.
+            if estado is not None:
+                cambios["estado"] = estado
+            if ronda is not None:
+                cambios["rondas_revision"] = ronda
+            with transaction.atomic():
+                bloquear()
                 for mensaje in mensajes:
-                    guardar(conn, mensaje)
-                conn.execute(
-                    "update trabajo set estado=coalesce(%s,estado), lotes_total=%s, "
-                    "lotes_hechos=lotes_hechos+%s, rondas_revision=coalesce(%s,rondas_revision), "
-                    "tokens_entrada=tokens_entrada+%s, tokens_salida=tokens_salida+%s, "
-                    "actualizado=clock_timestamp() where id=%s",
-                    (estado, len(planes), int(lote_cerrado), ronda, *tokens, trabajo.id),
-                )
-            return fila
+                    guardar(mensaje)
+                Trabajo.objects.filter(id=trabajo.id).update(
+                    **cambios, lotes_total=len(planes), lotes_hechos=F("lotes_hechos") + int(lote_cerrado),
+                    tokens_entrada=F("tokens_entrada") + tokens[0], tokens_salida=F("tokens_salida") + tokens[1],
+                    actualizado=RelojActual())
 
         comprobar()
-        existentes = leer(conn, trabajo.id)
+        existentes = leer(trabajo.id)
         encargos = [m for m in existentes if isinstance(m, Encargo)]
         if encargos and encargos[0] != encargo:
             raise ValueError("el encargo cambió al reanudar")
@@ -274,7 +278,7 @@ class Coordinador:
         estado = "requiere_revision" if (any(fallos.values()) or distribucion or
                                          any(r.revisor != "ok" for r in resultados)) else "listo"
         comprobar()
-        with conn.transaction():
+        with transaction.atomic():
             fila = bloquear()  # Escritura y cierre bajo el mismo bloqueo; sin HTTP dentro.
             tokens = (fila["tokens_entrada"], fila["tokens_salida"])
             evidencia = PaqueteEvidencia(
@@ -283,19 +287,17 @@ class Coordinador:
                 agente=self.perfil.id, perfil_dificultad=encargo.perfil_dificultad,
                 tabla_planificada=tabla, tabla_real=reales, verificaciones=fallos,
                 veredictos={r.item_id: r.motivo or r.revisor for r in resultados},
-                devoluciones=sum(isinstance(m, Devolucion) for m in leer(conn, trabajo.id)),
+                devoluciones=sum(isinstance(m, Devolucion) for m in leer(trabajo.id)),
                 tokens=tokens, borrador=es_quiz, motivos_revision=distribucion,
                 razonador_version=razonador_version,
             )
             rid = uuid4()
-            conn.execute(
-                "insert into recurso(id,trabajo_id,asignatura_id,ambito_id,herramienta,version_silabo,contenido,evidencia,estado) "
-                "values (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                (rid, trabajo.id, trabajo.asignatura_id, contexto.clase_id, trabajo.herramienta,
-                 encargo.version_silabo, Jsonb(recurso_contenido), Jsonb(evidencia.model_dump(mode="json")), estado),
-            )
+            Recurso.objects.create(
+                id=rid, trabajo_id=trabajo.id, asignatura_id=trabajo.asignatura_id, ambito_id=contexto.clase_id,
+                herramienta=trabajo.herramienta, version_silabo=encargo.version_silabo, contenido=recurso_contenido,
+                evidencia=evidencia.model_dump(mode="json"), estado=estado)
             cierre = Cierre(**ids, recurso_id=rid, estado=estado, tokens=tokens)
-            guardar(conn, cierre)
-            conn.execute("update trabajo set estado=%s, worker_id=null, lease_hasta=null, "
-                         "actualizado=clock_timestamp() where id=%s", (estado, trabajo.id))
+            guardar(cierre)
+            Trabajo.objects.filter(id=trabajo.id).update(estado=estado, worker_id=None, lease_hasta=None,
+                                                         actualizado=RelojActual())
         return cierre

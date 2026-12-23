@@ -1,28 +1,30 @@
 """Despacho de pedidos privados con fencing y publicación atómica de ajustes.
 
-TEMPORAL: la retira la 12e. Sigue entero sobre el `conn` del puente del worker (regla T12-4 b): lo llama
-`orquestador.procesar_uno` con su `conn`, y cada transacción mezcla el permiso y el recurso (`exigir_acceso`,
-`_recurso`, `ServicioRecursos._generar_sin_ia`) con la cola (`renovar_lease`, `registrar_avance`, `terminar`) y
-con `orquestador.crear_trabajos`. Pasarlo al ORM antes partiría esas transacciones o adelantaría la 12e.
+Va por el ORM en el hilo del worker. Cada `atomic()` mezcla el permiso y el recurso (`exigir_acceso`, `_recurso`,
+`_generar_sin_ia`) con la cola (`renovar_lease`, `terminar`, `crear_trabajos`): se confirma entero o nada. No hay
+ninguna transacción abierta mientras responde el modelo, y el permiso se espera sin `lock_timeout`, como siempre.
 """
+from django.db import transaction
+
 from app.errores import ErrorDominio
-from psycopg.types.json import Jsonb
 
 from app.agentes.coordinador import LeasePerdido, _ClienteConLease
 from app.agentes.orquestador import crear_trabajos, SolicitudGeneracion
 from app.agentes.workers.definiciones import DEFINICIONES
-from app.asignaturas.servicio import exigir_acceso
+from app.asignaturas.servicio import como_fila, exigir_acceso
 from app.cola.trabajos import Ambito, renovar_lease, terminar, registrar_avance
 from app.herramientas.sin_ia import HERRAMIENTAS_SIN_IA
-from app.recursos.servicio import _recurso, _contexto, _restriccion, ServicioRecursos
+from app.nucleo.expresiones import RelojActual
+from app.recursos.servicio import _contexto, _generar_sin_ia, _recurso, _restriccion
 from app.silabo.modelo import SilaboUTI
 
 
-def _seleccion(conn, p):
-    a, _ = exigir_acceso(conn, p['asignatura_id'], p['usuario'], editar=True)
+def _seleccion(p):
+    asignatura, _ = exigir_acceso(p['asignatura_id'], p['usuario'], editar=True)
+    a = como_fila(asignatura)
     r = None
     if p['recurso_id']:
-        r = _recurso(conn, p['asignatura_id'], p['recurso_id'], editar=True)
+        r = _recurso(p['asignatura_id'], p['recurso_id'], editar=True)
         if r['revision'] != p['revision']:
             raise ErrorDominio(409, 'El recurso cambió durante el ajuste. No se sobrescribieron los cambios.')
         if r['herramienta'] in HERRAMIENTAS_SIN_IA:
@@ -34,48 +36,48 @@ def _seleccion(conn, p):
     return a, r
 
 
-def procesar_chat(conn, trabajo, cliente, perfiles, worker_id, lease_s):
+def procesar_chat(trabajo, cliente, perfiles, worker_id, lease_s):
     from app.chat.interprete import interpretar, limpiar_texto
     from app.chat.acciones import validar_accion
     from app.chat.ajustes import regenerar, rutas_editables
+    from app.nucleo.models import ChatPedido, Recurso, RecursoEdicion, Trabajo
     cerco = dict(worker_id=worker_id, lease_version=trabajo.lease_version)
 
     def comprobar():
-        if not renovar_lease(conn, trabajo.id, worker_id, lease_s, lease_version=trabajo.lease_version):
+        if not renovar_lease(trabajo.id, worker_id, lease_s, lease_version=trabajo.lease_version):
             raise LeasePerdido()
 
     def cercar():
         # Se llama dentro de una transacción corta. El lock dura hasta publicar.
-        conn.execute('select id from trabajo where id=%s for update', (trabajo.id,))
+        list(Trabajo.objects.select_for_update().filter(id=trabajo.id).values_list('id'))
         comprobar()
 
     def uso(tokens):
-        if not registrar_avance(conn, trabajo.id, tokens=tokens, **cerco):
+        if not registrar_avance(trabajo.id, tokens=tokens, **cerco):
             raise LeasePerdido()
 
     cliente = _ClienteConLease(cliente, comprobar, uso)
-    p = conn.execute('select * from chat_pedido where trabajo_id=%s and asignatura_id=%s',
-                     (trabajo.id, trabajo.asignatura_id)).fetchone()
+    p = next(iter(ChatPedido.objects.filter(trabajo_id=trabajo.id, asignatura_id=trabajo.asignatura_id).values()), None)
     if not p:
         raise ValueError('pedido de chat inexistente')
+    pedido = ChatPedido.objects.filter(id=p['id'])
 
     def cerrar(estado, respuesta, *, revision=None, trabajos=None):
-        conn.execute('update chat_pedido set estado=%s,respuesta=%s,revision_resultado=%s,trabajos=%s where id=%s',
-                     (estado, respuesta, revision, Jsonb(trabajos or []), p['id']))
-        if not terminar(conn, trabajo.id, 'listo', **cerco):
+        pedido.update(estado=estado, respuesta=respuesta, revision_resultado=revision, trabajos=trabajos or [])
+        if not terminar(trabajo.id, 'listo', **cerco):
             raise LeasePerdido()
 
     try:
-        with conn.transaction():
+        with transaction.atomic():
             cercar()
             if p['estado'] in ('completado','conflicto','error'):
-                terminar(conn, trabajo.id, 'listo', **cerco)
+                terminar(trabajo.id, 'listo', **cerco)
                 return
-            a, r = _seleccion(conn, p)
-            conn.execute("update chat_pedido set estado='procesando' where id=%s", (p['id'],))
-            historial = conn.execute('select mensaje,respuesta from chat_pedido where asignatura_id=%s and usuario=%s '
-                                     'and orden<%s and estado=\'completado\' order by orden desc limit 6',
-                                     (p['asignatura_id'],p['usuario'],p['orden'])).fetchall()
+            a, r = _seleccion(p)
+            pedido.update(estado='procesando')
+            historial = list(ChatPedido.objects.filter(asignatura_id=p['asignatura_id'], usuario=p['usuario'],
+                                                       orden__lt=p['orden'], estado='completado')
+                             .order_by('-orden').values('mensaje', 'respuesta')[:6])
             contexto = {'facultad': trabajo.agente, 'catalogo': [*[{'id':h,'tipo':d.ambito} for h,d in DEFINICIONES.items()],
                         *[{'id':h,'tipo':tipo,'usa_ia':False} for h,tipo in HERRAMIENTAS_SIN_IA.items()]],
                         'ambitos': ['asignatura', *[f'M{m.numero}' for m in SilaboUTI.model_validate(a['silabo']).momentos],
@@ -95,31 +97,31 @@ def procesar_chat(conn, trabajo, cliente, perfiles, worker_id, lease_s):
         datos = accion.model_dump(mode='json')
         if 'instrucciones' in datos:
             datos['instrucciones'] = limpiar_texto(datos['instrucciones'])
-        with conn.transaction():
+        with transaction.atomic():
             cercar()
-            _seleccion(conn, p)
-            conn.execute('update chat_pedido set accion=%s where id=%s', (Jsonb(datos),p['id']))
+            _seleccion(p)
+            pedido.update(accion=datos)
         if datos['accion'] in ('aclarar','fuera_de_alcance'):
-            with conn.transaction():
+            with transaction.atomic():
                 cercar()
-                _seleccion(conn, p)
+                _seleccion(p)
                 cerrar('completado', datos['mensaje_al_docente'])
             return
         if datos['accion'] == 'generar':
-            with conn.transaction():
+            with transaction.atomic():
                 cercar()
-                actual, _ = _seleccion(conn, p)
+                actual, _ = _seleccion(p)
                 if actual['silabo'] != version:
                     raise ErrorDominio(409, 'El sílabo cambió; vuelve a enviar tu pedido')
                 ambito = Ambito(**datos['ambito'])
                 hs = datos['herramientas']
                 if any(h in HERRAMIENTAS_SIN_IA for h in hs):
-                    salida = ServicioRecursos._generar_sin_ia(conn, trabajo.asignatura_id, actual, ambito, hs)
+                    salida = _generar_sin_ia(trabajo.asignatura_id, actual, ambito, hs)
                     ids = [x['id'] for x in salida['trabajos']]
                 else:
                     if _restriccion(SilaboUTI.model_validate(actual['silabo']), ambito.tipo, ambito.id):
                         raise ErrorDominio(422, 'La política de IA no permite la generación solicitada')
-                    ids = [str(x) for x in crear_trabajos(conn, SolicitudGeneracion(trabajo.asignatura_id, ambito, hs,
+                    ids = [str(x) for x in crear_trabajos(SolicitudGeneracion(trabajo.asignatura_id, ambito, hs,
                            cantidad=datos['cantidad'], instrucciones=datos['instrucciones']))]
                 cerrar('completado', 'Se crearon los trabajos solicitados; revisa su avance.', trabajos=ids)
             return
@@ -132,9 +134,9 @@ def procesar_chat(conn, trabajo, cliente, perfiles, worker_id, lease_s):
             raise ErrorDominio(422, 'Selecciona preguntas o textos editables del recurso')
         contenido, verificaciones, revision_ia = regenerar(cliente, recurso=r, contexto=_contexto(r,a),
                        perfil=perfiles[trabajo.agente], accion=datos, trabajo_id=trabajo.id, asignatura_id=trabajo.asignatura_id)
-        with conn.transaction():
+        with transaction.atomic():
             cercar()
-            _, actual = _seleccion(conn, p)
+            _, actual = _seleccion(p)
             if contenido == actual['contenido']:
                 cerrar('completado', 'No se detectaron cambios en el recurso.', revision=actual['revision'])
                 return
@@ -144,15 +146,16 @@ def procesar_chat(conn, trabajo, cliente, perfiles, worker_id, lease_s):
             for veredicto in revision_ia.get('veredictos', []):
                 if veredicto['revisor'] != 'ok':
                     alertas.setdefault(veredicto['item_id'], []).append(veredicto.get('motivo') or 'El revisor requiere revisión docente.')
-            conn.execute('insert into recurso_edicion (recurso_id,asignatura_id,usuario,revision,contenido_anterior,'
-                         'contenido_nuevo,estado_anterior,verificaciones,revision_ia) values (%s,%s,%s,%s,%s,%s,%s,%s,%s)',
-                         (actual['id'],trabajo.asignatura_id,p['usuario'],revision,Jsonb(actual['contenido']),Jsonb(contenido),actual['estado'],Jsonb(alertas),Jsonb(revision_ia)))
-            conn.execute("update recurso set contenido=%s,revision=%s,estado='requiere_revision',validado_por=null,validado_en=null,"
-                         'verificacion_edicion=%s,actualizado=clock_timestamp() where id=%s and asignatura_id=%s',
-                         (Jsonb(contenido),revision,Jsonb(alertas),actual['id'],trabajo.asignatura_id))
+            RecursoEdicion.objects.create(
+                recurso_id=actual['id'], asignatura_id=trabajo.asignatura_id, usuario=p['usuario'], revision=revision,
+                contenido_anterior=actual['contenido'], contenido_nuevo=contenido, estado_anterior=actual['estado'],
+                verificaciones=alertas, revision_ia=revision_ia)
+            Recurso.objects.filter(id=actual['id'], asignatura_id=trabajo.asignatura_id).update(
+                contenido=contenido, revision=revision, estado='requiere_revision', validado_por=None, validado_en=None,
+                verificacion_edicion=alertas, actualizado=RelojActual())
             cerrar('completado', 'Ajuste guardado. Revisa las alertas y vuelve a validar el recurso.', revision=revision)
     except ErrorDominio as error:
-        with conn.transaction():
+        with transaction.atomic():
             cercar()
             cerrar('conflicto' if error.codigo==409 else 'error',
                    error.mensaje if error.codigo in (409,422) else 'El permiso de edición ya no está disponible.')

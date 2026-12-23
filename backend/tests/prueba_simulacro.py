@@ -24,9 +24,9 @@ def _preparar(conn, silabo, cantidad=12):
     aid = conn.execute("insert into asignatura (dueno,codigo_pf,version_silabo,agente,silabo) "
                        "values ('p@uti.edu.ec',%s,%s,'ingenierias',%s) returning id",
                        (ctx.codigo_pf, ctx.version_silabo, Jsonb(silabo.model_dump(mode="json")))).fetchone()["id"]
-    encolar(conn, asignatura_id=aid, agente="ingenierias", ambito=Ambito("momento", "M3"),
+    encolar(asignatura_id=aid, agente="ingenierias", ambito=Ambito("momento", "M3"),
             herramienta="simulacro", parametros={"cantidad": cantidad})
-    t = tomar_siguiente(conn, "w1", 360)
+    t = tomar_siguiente("w1", 360)
     e = Encargo(trabajo_id=t.id, asignatura_id=aid, codigo_pf=ctx.codigo_pf, version_silabo=ctx.version_silabo,
                 carrera=ctx.carrera, nivel=ctx.nivel, ambito=t.ambito, herramienta="simulacro",
                 perfil_dificultad="fundamentacion")
@@ -40,7 +40,7 @@ def _coordinador(worker):
 def test_simulacro_m3(conn, silabo):
     t, e, ctx = _preparar(conn, silabo)
     worker = WorkerPrueba("simulacro")
-    cierre = _coordinador(worker).ejecutar(conn, t, e, ctx, lambda: True)
+    cierre = _coordinador(worker).ejecutar(t, e, ctx, lambda: True)
     r = conn.execute("select * from recurso").fetchone()
     assert cierre.estado == "listo" and r["ambito_id"] == "M3" and len(r["contenido"]) == 12
     assert r["evidencia"]["tabla_real"] == dict(receptivo=2, resolutivo=5, reflexivo=4, critico=1)
@@ -59,4 +59,4 @@ def test_simulacro_con_contenido_ajeno_se_marca(conn, silabo):
             contenido = [dict(i, contenido="DISTRIBUCIONES DE OTRO MOMENTO") for i in entrega.contenido]
             return entrega.model_copy(update={"contenido": contenido})
 
-    assert _coordinador(Ajeno("simulacro")).ejecutar(conn, t, e, ctx, lambda: True).estado == "requiere_revision"
+    assert _coordinador(Ajeno("simulacro")).ejecutar(t, e, ctx, lambda: True).estado == "requiere_revision"

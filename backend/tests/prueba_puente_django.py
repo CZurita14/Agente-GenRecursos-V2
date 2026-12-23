@@ -249,11 +249,11 @@ def test_acceso_previo_al_candado_no_espera_para_siempre(conn, silabo):
 
 
 def _sin_permiso(*_, **__):
-    """Sustituto de `exigir_acceso_orm`: el permiso siempre alcanza, pero ocupa la conexión del ORM.
+    """Sustituto de `exigir_acceso`: el permiso siempre alcanza, pero ocupa la conexión del ORM.
 
     Corre dentro del `acceso_orm` real (su `atomic()` y su `lock_timeout`) y hace una consulta, así que el hilo
-    toma un cupo de `default` como el permiso de verdad. Si `preparar_parcial` o `plan_evaluacion` no lo
-    devolvieran (`_soltar_orm`) antes del candado o del puente, cada hilo retendría dos cupos.
+    toma un cupo de `default` como el permiso de verdad. Si `preparar_parcial` no lo
+    devolviera (`_soltar_orm`) antes del candado, cada hilo retendría dos cupos.
     """
     from django.db import connection
 
@@ -264,7 +264,7 @@ def _sin_permiso(*_, **__):
     return Asignatura(), "editor"
 
 
-_PERMISO = "app.asignaturas.servicio.exigir_acceso_orm"
+_PERMISO = "app.asignaturas.servicio.exigir_acceso"
 
 
 def test_bitacora_sigue_con_dos_lotes_en_curso(bd_django, monkeypatch):

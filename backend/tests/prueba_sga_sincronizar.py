@@ -112,16 +112,16 @@ def test_materia_retirada(conn, servicio, base):
     aid = conn.execute("select id from asignatura where codigo_pf=%s", (PF_B,)).fetchone()["id"]
     sync(conn, servicio, Envoltorio(base, quita={"90003"}))
     assert {f["id_sga"] for f in filas(conn)} == {"90001", "90002"}
-    with pytest.raises(ErrorDominio) as exc, conn.transaction():
-        exigir_acceso(conn, aid, CORREO)
+    with pytest.raises(ErrorDominio) as exc, transaction.atomic():
+        exigir_acceso(aid, CORREO)
     assert exc.value.codigo == 404
     assert [x["codigo_pf"] for x in servicio.listar(CORREO)] == [PF_A]
     # La asignatura (y con ella sus recursos) sigue en la base de datos.
     assert conn.execute("select count(*) n from asignatura where id=%s", (aid,)).fetchone()["n"] == 1
     # Si la materia vuelve, vuelve el acceso.
     sync(conn, servicio, base)
-    with conn.transaction():
-        assert exigir_acceso(conn, aid, CORREO)[1] == "dueno"
+    with transaction.atomic():
+        assert exigir_acceso(aid, CORREO)[1] == "dueno"
     assert sorted(x["codigo_pf"] for x in servicio.listar(CORREO)) == [PF_A, PF_B]
 
 

@@ -56,10 +56,7 @@ GUION_CLASE = WorkerSeccion(
 
 def _buscador_configurado():
     """Buscador e inserción en la base según la configuración; None si las imágenes están apagadas."""
-    from contextlib import closing
-
     from app.config import ajustes
-    from app.db.conexion import conectar
     from app.herramientas.imagenes import crear_buscador, guardar
     from app.llm.cliente import contexto_tls
 
@@ -72,11 +69,9 @@ def _buscador_configurado():
                             unsplash_clave=secreto(config.unsplash_access_key),
                             verificar=contexto_tls(config.llm_tls_estricto))
 
-    def guardar_imagen(imagen) -> None:
-        with closing(conectar(config.database_url)) as conn:
-            conn.autocommit = True
-            guardar(conn, imagen)
-    return buscar, guardar_imagen
+    # `guardar` va en autocommit por la conexión del ORM del hilo: el worker la llama fuera de toda transacción,
+    # así que cada imagen se confirma sola y un fallo al guardarla no afecta al trabajo.
+    return buscar, guardar
 
 
 # Se reemplaza en las pruebas: (buscar(consulta, usadas), guardar(imagen)) o None.

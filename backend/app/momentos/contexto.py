@@ -80,7 +80,7 @@ def _numero(ambito_tipo: str, ambito_id: str) -> int | None:
     return numero_momento(ambito_id) if ambito_tipo in ("momento", "clase") else None
 
 
-def material_momento_orm(asignatura_id, ambito_tipo: str, ambito_id: str, herramienta: str) -> str:
+def material_momento(asignatura_id, ambito_tipo: str, ambito_id: str, herramienta: str) -> str:
     """Material del momento del ámbito (momento o clase); vacío en el ámbito de asignatura.
 
     Sobre la conexión del ORM: dentro del `atomic()` de quien encola, la instantánea sale de su transacción.
@@ -98,20 +98,3 @@ def material_momento_orm(asignatura_id, ambito_tipo: str, ambito_id: str, herram
                                                 herramienta="guia_estudio", validado_por__isnull=False)
                          .order_by("-validado_en").values_list("contenido", flat=True)[:1]), None)
     return armar_material(texto if texto is not None else "", guia)
-
-
-# TEMPORAL: la retira la 12e (`orquestador.crear_trabajos` la llama con el `conn` del puente).
-def material_momento(conn, asignatura_id, ambito_tipo: str, ambito_id: str, herramienta: str) -> str:
-    """Material del momento del ámbito (momento o clase); vacío en el ámbito de asignatura."""
-    n = _numero(ambito_tipo, ambito_id)
-    if n is None:
-        return ""
-    fila = conn.execute("select texto from momento_contexto where asignatura_id=%s and momento=%s",
-                        (asignatura_id, n)).fetchone()
-    guia = None
-    if herramienta != "guia_estudio":
-        g = conn.execute("select contenido from recurso where asignatura_id=%s and ambito_id=%s and "
-                         "herramienta='guia_estudio' and validado_por is not null order by validado_en desc limit 1",
-                         (asignatura_id, f"M{n}")).fetchone()
-        guia = g["contenido"] if g else None
-    return armar_material(fila["texto"] if fila else "", guia)

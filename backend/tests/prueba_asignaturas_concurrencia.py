@@ -5,7 +5,7 @@ import time
 
 from app.errores import ErrorDominio
 import pytest
-from django.db import connection
+from django.db import connection, transaction
 from psycopg.types.json import Jsonb
 
 from app.asignaturas.servicio import exigir_acceso
@@ -27,7 +27,7 @@ def esperar_locks(conn, pids, cantidad):
 
 
 @pytest.mark.parametrize("cambio,editar", [("retirar", False), ("degradar", True)])
-def test_permiso_se_relee_despues_de_esperar(conn, nueva_conexion, silabo, cambio, editar):
+def test_permiso_se_relee_despues_de_esperar(conn, silabo, cambio, editar):
     aid = conn.execute("insert into asignatura (dueno,codigo_pf,version_silabo,agente,silabo) "
                        "values ('dueno@uti.edu.ec','PF','1','ingenierias',%s) returning id",
                        (Jsonb(silabo.model_dump(mode="json")),)).fetchone()["id"]
@@ -35,16 +35,20 @@ def test_permiso_se_relee_despues_de_esperar(conn, nueva_conexion, silabo, cambi
     pids, listo = [], threading.Event()
 
     def autorizar():
-        with nueva_conexion() as c:
-            c.execute("set statement_timeout to '5s'")
-            with c.transaction():
-                pids.append(c.info.backend_pid)
+        # La conexión del ORM de este hilo es la que espera el bloqueo.
+        try:
+            with transaction.atomic():
+                with connection.cursor() as cur:
+                    cur.execute("set local statement_timeout to '5s'")
+                pids.append(connection.connection.info.backend_pid)
                 listo.set()
                 try:
-                    exigir_acceso(c, aid, "editor@uti.edu.ec", editar=editar)
+                    exigir_acceso(aid, "editor@uti.edu.ec", editar=editar)
                     return 200
                 except ErrorDominio as exc:
                     return exc.codigo
+        finally:
+            connection.close()
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         with conn.transaction():

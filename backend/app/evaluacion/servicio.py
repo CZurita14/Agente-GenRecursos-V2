@@ -6,19 +6,20 @@
 
 Las consultas van por el ORM de Django (conexión por hilo): fuera de un `atomic()` en autocommit, como antes
 sobre el puente; `solicitar_clasificacion` abre su propia transacción (o un savepoint dentro de la de quien
-llama). `procesar_clasificacion` sigue sobre el `conn` del puente del worker hasta la 12e.
+llama). `procesar_clasificacion` corre en el worker, sobre la conexión del ORM de su hilo.
 """
 import hashlib
 import logging
 
 from django.db import transaction
-from psycopg.types.json import Jsonb
 
-from app.cola.trabajos import Ambito, renovar_lease, terminar
+from app.cola.trabajos import Ambito, encolar, renovar_lease, terminar
+from app.db.crudo import conexion_perdida
 from app.evaluacion.clasificador import Actividad, actividad_de, clasificar, sin_duplicados, textos_de
 from app.evaluacion.ia import clasificar_con_ia
 from app.evaluacion.norma import Norma, norma_de
 from app.llm.cliente import ServidorNoDisponible
+from app.nucleo.expresiones import Ahora
 from app.silabo.modelo import SilaboUTI
 from app.silabo.nivel import es_posgrado
 
@@ -80,7 +81,6 @@ def plan_actividades(asignatura_id, silabo: SilaboUTI) -> tuple[list[Actividad],
 def solicitar_clasificacion(asignatura_id, agente: str, silabo: SilaboUTI) -> str:
     """Encola la clasificación con IA si hace falta y no está hecha ni en curso; devuelve el estado."""
     from app.nucleo.models import ClasificacionSilabo
-    from app.recursos.servicio import _encolar
     faltan = sin_rotulo(silabo, norma_de(silabo.proyecto_formativo.modalidad))
     if not faltan:
         return "no_necesaria"
@@ -90,9 +90,9 @@ def solicitar_clasificacion(asignatura_id, agente: str, silabo: SilaboUTI) -> st
         if fila is not None and (fila["estado"] == "en_curso" or (
                 fila["estado"] == "lista" and not _lectura_incompleta(silabo, faltan, fila["tipos"]))):
             return fila["estado"]
-        trabajo_id = _encolar(asignatura_id=asignatura_id, agente=agente, ambito=Ambito("asignatura", "asignatura"),
-                              herramienta=HERRAMIENTA, parametros={"silabo": silabo.model_dump(mode="json"), "huella": h},
-                              tipo="clasificacion")
+        trabajo_id = encolar(asignatura_id=asignatura_id, agente=agente, ambito=Ambito("asignatura", "asignatura"),
+                             herramienta=HERRAMIENTA, parametros={"silabo": silabo.model_dump(mode="json"), "huella": h},
+                             tipo="clasificacion")
         # insert … values (…,'en_curso',…) on conflict (asignatura_id, huella) do update set estado='en_curso',
         # trabajo_id=excluded.trabajo_id, actualizado=now(). `actualizado` no se envía: toma su DEFAULT now(), así que
         # excluded.actualizado es el mismo now() de la transacción. `creado` no se toca, como antes.
@@ -103,13 +103,13 @@ def solicitar_clasificacion(asignatura_id, agente: str, silabo: SilaboUTI) -> st
     return "en_curso"
 
 
-# TEMPORAL: la retira la 12e. Sigue sobre el `conn` del puente del worker: la llama `orquestador.procesar_uno`, y
-# `renovar_lease` y `terminar` (cola) van en sus transacciones (regla T12-4 b).
-def procesar_clasificacion(conn, trabajo, cliente, worker_id: str, lease_s: int) -> None:
+def procesar_clasificacion(trabajo, cliente, worker_id: str, lease_s: int) -> None:
     """Trabajo del worker: la IA clasifica las columnas sin rótulo y se guarda su tipo."""
+    from app.nucleo.models import ClasificacionSilabo
     cerco = dict(worker_id=worker_id, lease_version=trabajo.lease_version)
     silabo = SilaboUTI.model_validate(trabajo.parametros["silabo"])
     h = trabajo.parametros["huella"]
+    fila = ClasificacionSilabo.objects.filter(asignatura_id=trabajo.asignatura_id, huella=h)
     try:
         norma = norma_de(silabo.proyecto_formativo.modalidad)
         items = sin_rotulo(silabo, norma)
@@ -118,17 +118,16 @@ def procesar_clasificacion(conn, trabajo, cliente, worker_id: str, lease_s: int)
             cliente, pf.nombre, pf.modalidad, items, ya_reconocidas=sum(a.evaluable for a in clasificar(silabo, norma)),
             posgrado=es_posgrado(silabo.carrera, pf.codigo),
             trabajo_id=trabajo.id, asignatura_id=trabajo.asignatura_id,
-            renovar=lambda: renovar_lease(conn, trabajo.id, worker_id, lease_s, lease_version=trabajo.lease_version))
+            renovar=lambda: renovar_lease(trabajo.id, worker_id, lease_s, lease_version=trabajo.lease_version))
     except ServidorNoDisponible:
         raise  # El orquestador lo pone en espera y se reintenta; sigue «en_curso».
     except Exception as error:
-        conn.execute("update clasificacion_silabo set estado='error', actualizado=now() "
-                     "where asignatura_id=%s and huella=%s", (trabajo.asignatura_id, h))
+        if not conexion_perdida(error):  # Con la base cortada sigue «en_curso»: el trabajo se retoma.
+            fila.update(estado="error", actualizado=Ahora())
         raise error
-    with conn.transaction():
-        conn.execute("update clasificacion_silabo set estado='lista', tipos=%s, actualizado=now() "
-                     "where asignatura_id=%s and huella=%s", (Jsonb(tipos), trabajo.asignatura_id, h))
-        terminar(conn, trabajo.id, "listo", **cerco)
+    with transaction.atomic():
+        fila.update(estado="lista", tipos=tipos, actualizado=Ahora())
+        terminar(trabajo.id, "listo", **cerco)
 
 
 # --- Pesos confirmados por el docente (V4-4) ----------------------------------------------------

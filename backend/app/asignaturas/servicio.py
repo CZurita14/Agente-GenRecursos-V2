@@ -1,8 +1,7 @@
 """Permisos por UUID de asignatura, comprobados dentro de la transacción.
 
-Los servicios van por el ORM de Django (conexión por hilo, `transaction.atomic()`). `exigir_acceso(conn, …)`
-conserva su versión SQL sobre la conexión del puente de quien llama: el `for share` tiene que vivir en la
-transacción de esa conexión. Los servicios de este módulo usan `exigir_acceso_orm` dentro de su `atomic()`.
+Todo va por el ORM de Django (conexión por hilo, `transaction.atomic()`). `exigir_acceso` exige un `atomic()`
+abierto: su `for share` vive en la misma transacción que la operación que protege.
 """
 from contextlib import contextmanager
 
@@ -13,45 +12,27 @@ from django.db.models.fields.json import KT
 
 from app.errores import ErrorDominio
 
-from app.agentes.facultades import enrutar
+from app.agentes.orquestador import crear_asignatura
 from app.silabo.menu import clases_cambiadas, construir_menu
 from app.silabo.modelo import SilaboUTI
 
 
-# TEMPORAL: la retira la 12e. Solo la llama `chat/ejecutor.procesar_chat` con el `conn` del puente del worker,
-# en la misma transacción que `cola.trabajos.terminar`/`renovar_lease` (regla T12-4 b).
-def exigir_acceso(conn, aid, correo, *, editar=False):
-    """Requiere transacción externa; retiene a la asignatura hasta terminar la operación.
+def exigir_acceso(aid, correo, *, editar=False):
+    """Requiere un `transaction.atomic()` abierto; devuelve la `Asignatura` y el rol.
 
-    Una asignatura cuya materia el SGA ya no lista (`activa_sga` falso) se trata como inexistente.
-    """
-    fila = conn.execute("select * from asignatura where id=%s for share", (aid,)).fetchone()
-    if fila is None or not fila["activa_sga"]:
-        raise ErrorDominio(404, "Proyecto Formativo inexistente")
-    # Nueva sentencia, nueva instantánea READ COMMITTED DESPUÉS de obtener el lock.
-    # Un JOIN en la sentencia anterior podía conservar un permiso ya revocado.
-    permiso = conn.execute("select rol from asignatura_acceso where asignatura_id=%s and correo=%s",
-                           (aid, correo)).fetchone()
-    rol = "dueno" if fila["dueno"] == correo else (permiso["rol"] if permiso else None)
-    if rol is None or (editar and rol == "lector"):
-        raise ErrorDominio(403, "Sin permiso sobre el Proyecto Formativo")
-    return fila, rol
-
-
-def exigir_acceso_orm(aid, correo, *, editar=False):
-    """`exigir_acceso` sobre la conexión del ORM: requiere un `transaction.atomic()` abierto.
-
-    Devuelve la `Asignatura` (retenida con `for share` hasta el fin del `atomic()`) y el rol.
+    La asignatura queda retenida (`for share`) hasta el fin del `atomic()`. Una cuya materia el SGA ya no lista
+    (`activa_sga` falso) se trata como inexistente.
     """
     from app.nucleo.models import Asignatura, AsignaturaAcceso
     if not connection.in_atomic_block:
-        raise RuntimeError("exigir_acceso_orm requiere transaction.atomic()")
+        raise RuntimeError("exigir_acceso requiere transaction.atomic()")
     # `select_for_update()` solo emite FOR UPDATE / FOR NO KEY UPDATE: el ORM no expresa FOR SHARE, que
     # deja leer y retener la fila a varios a la vez. Se usa `raw()` con el SQL literal.
     fila = next(iter(Asignatura.objects.raw("select * from asignatura where id=%s for share", [aid])), None)
     if fila is None or not fila.activa_sga:
         raise ErrorDominio(404, "Proyecto Formativo inexistente")
     # Nueva sentencia, nueva instantánea READ COMMITTED DESPUÉS de obtener el lock.
+    # Un JOIN en la sentencia anterior podía conservar un permiso ya revocado.
     permiso = AsignaturaAcceso.objects.filter(asignatura_id=aid, correo=correo).values_list("rol", flat=True)
     permiso = next(iter(permiso), None)
     rol = "dueno" if fila.dueno == correo else permiso
@@ -69,14 +50,14 @@ def como_fila(asignatura) -> dict:
 def acceso_orm(aid, correo, *, editar=False, lock_timeout=True):
     """`transaction.atomic()` con el permiso comprobado: entrega (fila de la asignatura, rol).
 
-    Reemplaza a `conn.transaction()` + `set local lock_timeout to '2s'` + `exigir_acceso(conn, …)`: el FOR
+    Lleva `set local lock_timeout to '2s'` (salvo `lock_timeout=False`) y `exigir_acceso`: el FOR
     SHARE y la relectura del permiso quedan en la misma transacción que la operación que protegen.
     """
     with transaction.atomic():
         if lock_timeout:
             _lock_timeout()
         try:
-            fila, rol = exigir_acceso_orm(aid, correo, editar=editar)
+            fila, rol = exigir_acceso(aid, correo, editar=editar)
         except OperationalError as error:
             # El ORM envuelve el error de psycopg. El `lock_timeout` del permiso se entrega como antes
             # (`psycopg.errors.LockNotAvailable`), que FastAPI y las vistas responden con 503. Solo el del permiso:
@@ -97,20 +78,6 @@ def _menu(silabo):
     return [s.model_dump(mode="json") for s in construir_menu(silabo)]
 
 
-# TEMPORAL: la retira la 12e. Copia del upsert de `agentes.orquestador.crear_asignatura(conn)`, que corre
-# sobre el puente y no puede entrar en el `atomic()` de `guardar`.
-def _crear_asignatura(*, dueno: str, silabo: SilaboUTI, catalogo, perfiles):
-    from app.nucleo.models import Asignatura
-    agente = enrutar(silabo.facultad, catalogo, perfiles)
-    pf = silabo.proyecto_formativo
-    # insert … on conflict (dueno,codigo_pf) do update set version_silabo, agente, silabo … returning id.
-    fila = Asignatura(dueno=dueno, codigo_pf=pf.codigo, version_silabo=pf.version, agente=agente,
-                      silabo=silabo.model_dump(mode="json"))
-    Asignatura.objects.bulk_create([fila], update_conflicts=True, unique_fields=["dueno", "codigo_pf"],
-                                   update_fields=["version_silabo", "agente", "silabo"])
-    return fila.pk
-
-
 class ServicioAsignaturas:
     def __init__(self, catalogo, perfiles):
         self.catalogo, self.perfiles = catalogo, perfiles
@@ -126,7 +93,7 @@ class ServicioAsignaturas:
             anterior = next(iter(Asignatura.objects.select_for_update()
                                  .filter(dueno=correo, codigo_pf=silabo.proyecto_formativo.codigo)
                                  .values_list("silabo", flat=True)), None)
-            aid = _crear_asignatura(dueno=correo, silabo=silabo, catalogo=self.catalogo, perfiles=self.perfiles)
+            aid = crear_asignatura(dueno=correo, silabo=silabo, catalogo=self.catalogo, perfiles=self.perfiles)
             cambios = (clases_cambiadas(SilaboUTI.model_validate(anterior), silabo)
                        if anterior is not None else {s.id for m in silabo.momentos for s in m.sesiones})
             agente = Asignatura.objects.filter(id=aid).values_list("agente", flat=True).get()
@@ -158,6 +125,6 @@ class ServicioAsignaturas:
     def menu(self, aid, correo):
         with transaction.atomic():
             _lock_timeout()
-            fila, rol = exigir_acceso_orm(aid, correo)
+            fila, rol = exigir_acceso(aid, correo)
             silabo = SilaboUTI.model_validate(fila.silabo)
             return {"id": str(aid), "rol": rol, "version_silabo": fila.version_silabo, "menu": _menu(silabo)}

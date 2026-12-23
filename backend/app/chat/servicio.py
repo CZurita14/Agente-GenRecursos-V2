@@ -12,10 +12,10 @@ from django.db.models import F
 from app.errores import ErrorDominio
 
 from app.asignaturas.servicio import acceso_orm, como_fila
-from app.cola.trabajos import Ambito
+from app.cola.trabajos import Ambito, encolar
 from app.herramientas.sin_ia import HERRAMIENTAS_SIN_IA
 from app.nucleo.expresiones import Ahora
-from app.recursos.servicio import _contexto, _encolar, _recurso_orm, _restriccion
+from app.recursos.servicio import _contexto, _recurso, _restriccion
 from app.silabo.modelo import SilaboUTI
 
 _ACTIVOS = ('en_cola', 'en_espera', 'generando', 'verificando', 'revisando')
@@ -84,7 +84,7 @@ class ServicioChat:
             if _recientes(usuario) >= 30:
                 raise ErrorDominio(429, 'Límite de ajustes alcanzado', reintentar=60)
             if recurso_id:
-                r = _recurso_orm(aid, recurso_id)
+                r = _recurso(aid, recurso_id)
                 if r['revision'] != revision:
                     raise ErrorDominio(409, 'El recurso cambió; recárgalo antes de ajustar')
                 if r['herramienta'] in HERRAMIENTAS_SIN_IA:
@@ -102,15 +102,15 @@ class ServicioChat:
                 asignatura_id=aid, usuario=usuario, peticion_id=peticion_id, mensaje=mensaje, recurso_id=recurso_id,
                 revision=revision, accion=accion if accion else None, entrada_accion=accion if accion else None,
                 silabo=a['silabo']))
-            tid = _encolar(asignatura_id=aid, agente=a['agente'], ambito=Ambito('asignatura','asignatura'),
-                           herramienta='chat', tipo='chat', parametros={'pedido_id': str(fila['id'])})
+            tid = encolar(asignatura_id=aid, agente=a['agente'], ambito=Ambito('asignatura','asignatura'),
+                          herramienta='chat', tipo='chat', parametros={'pedido_id': str(fila['id'])})
             ChatPedido.objects.filter(id=fila['id']).update(trabajo_id=tid)
             return publico(fila)
 
     def regenerar(self, aid, usuario, rid, item, peticion_id, revision, motivo):
         """Ajuste con IA de una pregunta: el ítem debe existir en el recurso (404) y se encola como pedido."""
         with acceso_orm(aid, usuario, editar=True):
-            r = _recurso_orm(aid, rid)
+            r = _recurso(aid, rid)
             if not isinstance(r['contenido'], list) or not any(i.get('item_id') == item for i in r['contenido']):
                 raise ErrorDominio(404, 'Pregunta inexistente')
         accion = {'accion':'ajustar_recurso','mensaje_al_docente':'Ajuste de la pregunta solicitado.',

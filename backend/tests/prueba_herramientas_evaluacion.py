@@ -227,14 +227,14 @@ def test_trabajo_completo_con_coordinador(herramienta, conn, silabo):
     aid = conn.execute("insert into asignatura (dueno,codigo_pf,version_silabo,agente,silabo) "
                        "values ('p@uti.edu.ec',%s,%s,'ingenierias',%s) returning id",
                        (ctx.codigo_pf, ctx.version_silabo, Jsonb(silabo.model_dump(mode="json")))).fetchone()["id"]
-    encolar(conn, asignatura_id=aid, agente="ingenierias", ambito=Ambito("clase", "M2-S1"),
+    encolar(asignatura_id=aid, agente="ingenierias", ambito=Ambito("clase", "M2-S1"),
             herramienta=herramienta, parametros={})
-    t = tomar_siguiente(conn, "w1", 360)
+    t = tomar_siguiente("w1", 360)
     e = Encargo(trabajo_id=t.id, asignatura_id=aid, codigo_pf=ctx.codigo_pf, version_silabo=ctx.version_silabo,
                 carrera=ctx.carrera, nivel=ctx.nivel, ambito=t.ambito, herramienta=herramienta,
                 perfil_dificultad="fundamentacion")
     perfil = cargar_perfiles(RAIZ / "agentes")["ingenierias"]
-    cierre = Coordinador(perfil, WORKERS, cliente).ejecutar(conn, t, e, ctx, lambda: True)
+    cierre = Coordinador(perfil, WORKERS, cliente).ejecutar(t, e, ctx, lambda: True)
     r = conn.execute("select * from recurso").fetchone()
     assert cierre.estado == r["estado"] == "listo", r["evidencia"]
     assert set(r["contenido"]) == set(DEFINICIONES[herramienta].secciones)
@@ -247,11 +247,11 @@ def test_simulacro_acumulativo_se_encola_y_genera_con_el_rango(conn, silabo):
     aid = conn.execute("insert into asignatura (dueno,codigo_pf,version_silabo,agente,silabo) "
                        "values ('p@uti.edu.ec','PF','1','ingenierias',%s) returning id",
                        (Jsonb(silabo.model_dump(mode="json")),)).fetchone()["id"]
-    [tid] = crear_trabajos(conn, SolicitudGeneracion(aid, Ambito("momento", "M2-M3"), ["simulacro"], cantidad=4))
+    [tid] = crear_trabajos(SolicitudGeneracion(aid, Ambito("momento", "M2-M3"), ["simulacro"], cantidad=4))
     fila = conn.execute("select ambito_tipo, ambito_id from trabajo where id=%s", (tid,)).fetchone()
     assert (fila["ambito_tipo"], fila["ambito_id"]) == ("momento", "M2-M3")
     with pytest.raises(KeyError):
-        crear_trabajos(conn, SolicitudGeneracion(aid, Ambito("momento", "M3-M2"), ["simulacro"], cantidad=4))
+        crear_trabajos(SolicitudGeneracion(aid, Ambito("momento", "M3-M2"), ["simulacro"], cantidad=4))
 
 
 @pytest.mark.parametrize("herramienta,seccion,cita,otro", [

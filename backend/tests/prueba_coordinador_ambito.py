@@ -42,9 +42,9 @@ def momento(conn, silabo, monkeypatch):
     aid = conn.execute("insert into asignatura (dueno,codigo_pf,version_silabo,agente,silabo) "
                        "values ('p@uti.edu.ec',%s,%s,'ingenierias',%s) returning id",
                        (ctx.codigo_pf, ctx.version_silabo, Jsonb(silabo.model_dump(mode="json")))).fetchone()["id"]
-    encolar(conn, asignatura_id=aid, agente="ingenierias", ambito=Ambito("momento", "M3"),
+    encolar(asignatura_id=aid, agente="ingenierias", ambito=Ambito("momento", "M3"),
             herramienta="prueba_momento", parametros={})
-    t = tomar_siguiente(conn, "w1", 360)
+    t = tomar_siguiente("w1", 360)
     e = Encargo(trabajo_id=t.id, asignatura_id=aid, codigo_pf=ctx.codigo_pf, version_silabo=ctx.version_silabo,
                 carrera=ctx.carrera, nivel=ctx.nivel, ambito=t.ambito, herramienta="prueba_momento",
                 perfil_dificultad="fundamentacion")
@@ -58,7 +58,7 @@ def _coordinador(worker):
 
 def test_trabajo_de_momento_simulado(conn, momento):
     t, e, ctx = momento
-    cierre = _coordinador(WorkerMomento()).ejecutar(conn, t, e, ctx, lambda: True)
+    cierre = _coordinador(WorkerMomento()).ejecutar(t, e, ctx, lambda: True)
     r = conn.execute("select * from recurso").fetchone()
     assert cierre.estado == r["estado"] == "listo"
     assert (r["ambito_id"], set(r["contenido"])) == ("M3", {"uno", "dos"})
@@ -68,9 +68,9 @@ def test_trabajo_de_momento_simulado(conn, momento):
 def test_retoma_trabajo_de_momento(conn, momento):
     t, e, ctx = momento
     with pytest.raises(RuntimeError):
-        _coordinador(WorkerMomento(falla_primero=True)).ejecutar(conn, t, e, ctx, lambda: True)
+        _coordinador(WorkerMomento(falla_primero=True)).ejecutar(t, e, ctx, lambda: True)
     worker = WorkerMomento()
-    assert _coordinador(worker).ejecutar(conn, t, e, ctx, lambda: True).estado == "listo"
+    assert _coordinador(worker).ejecutar(t, e, ctx, lambda: True).estado == "listo"
     assert [x.lote for x in worker.tareas] == [1, 2]
 
 
@@ -80,9 +80,9 @@ def test_herramienta_de_otro_ambito_no_se_encola(conn, silabo):
                        "values ('p@uti.edu.ec','X','1','ingenierias',%s) returning id",
                        (Jsonb(silabo.model_dump(mode="json")),)).fetchone()["id"]
     with pytest.raises(ValueError):
-        crear_trabajos(conn, SolicitudGeneracion(aid, Ambito("momento", "M3"), ["cuestionario"]))
+        crear_trabajos(SolicitudGeneracion(aid, Ambito("momento", "M3"), ["cuestionario"]))
     with pytest.raises(KeyError):  # Contrato existente: la API lo traduce a 422.
-        crear_trabajos(conn, SolicitudGeneracion(aid, Ambito("clase", "M9-S1"), ["cuestionario"]))
+        crear_trabajos(SolicitudGeneracion(aid, Ambito("clase", "M9-S1"), ["cuestionario"]))
 
 
 @pytest.mark.parametrize("herramienta, cambio", [
@@ -98,7 +98,7 @@ def test_requisitos_del_silabo_antes_de_encolar(conn, silabo, herramienta, cambi
                        "values ('p@uti.edu.ec','X','1','ingenierias',%s) returning id",
                        (Jsonb(SilaboUTI.model_validate(datos).model_dump(mode="json")),)).fetchone()["id"]
     with pytest.raises(ValueError):
-        crear_trabajos(conn, SolicitudGeneracion(aid, Ambito("momento", "M3"), [herramienta]))
+        crear_trabajos(SolicitudGeneracion(aid, Ambito("momento", "M3"), [herramienta]))
     assert conn.execute("select count(*) n from trabajo").fetchone()["n"] == 0
 
 
@@ -108,4 +108,4 @@ def test_guia_final_sin_rubrica_final_no_se_encola(conn, silabo):
                        "values ('p@uti.edu.ec','X','1','ingenierias',%s) returning id",
                        (Jsonb({**silabo.model_dump(mode="json"), "rubrica_producto_final": []}),)).fetchone()["id"]
     with pytest.raises(ValueError):
-        crear_trabajos(conn, SolicitudGeneracion(aid, Ambito("asignatura", "asignatura"), ["guia_producto_final"]))
+        crear_trabajos(SolicitudGeneracion(aid, Ambito("asignatura", "asignatura"), ["guia_producto_final"]))

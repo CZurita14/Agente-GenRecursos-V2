@@ -68,7 +68,7 @@ def test_flujo_completo_una_vez_por_version_del_silabo(conn, datos):
     assert conn.execute("select count(*) n from trabajo where tipo='clasificacion'").fetchone()["n"] == 1
 
     cliente = ClienteSimulado({"clasificador": _responder()})
-    assert procesar_uno(conn, cliente, {}, "w1", 360) is True
+    assert procesar_uno(cliente, {}, "w1", 360) is True
     estado = conn.execute("select estado from trabajo").fetchone()["estado"]
     assert estado == "listo"
 
@@ -86,7 +86,7 @@ def test_un_silabo_nuevo_se_clasifica_de_nuevo(conn, datos):
     silabo = _con_sin_rotulo(datos)
     aid = _asignatura(conn, silabo)
     solicitar_clasificacion(aid, "general", silabo)
-    procesar_uno(conn, ClienteSimulado({"clasificador": _responder()}), {}, "w1", 360)
+    procesar_uno(ClienteSimulado({"clasificador": _responder()}), {}, "w1", 360)
     antes = huella(silabo)
     silabo = _con_sin_rotulo(datos, "Bitácora reflexiva corregida.")
     assert huella(silabo) != antes
@@ -97,7 +97,7 @@ def test_un_error_de_la_ia_queda_registrado_y_se_puede_reintentar(conn, datos):
     silabo = _con_sin_rotulo(datos)
     aid = _asignatura(conn, silabo)
     solicitar_clasificacion(aid, "general", silabo)
-    procesar_uno(conn, ClienteSimulado({"clasificador": ["no es json"] * 3}), {}, "w1", 360)
+    procesar_uno(ClienteSimulado({"clasificador": ["no es json"] * 3}), {}, "w1", 360)
     assert conn.execute("select estado from trabajo").fetchone()["estado"] == "error"
     assert plan_actividades(aid, silabo)[1] == "error"
     assert solicitar_clasificacion(aid, "general", silabo) == "en_curso"
