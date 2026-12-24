@@ -14,7 +14,8 @@
   `Regeneracion`), los 202, la deduplicación por `peticion_id` (409), la cuota de pendientes (429 con
   `Retry-After`), la pregunta inexistente (404) y el lector y los ajenos (403), lado a lado con FastAPI.
 
-FastAPI ya se retiró: «lado a lado» es contra sus respuestas grabadas (`tests/referencia_fastapi.py`).
+FastAPI ya se retiró: «lado a lado» es contra sus respuestas HTTP grabadas (`tests/referencia_fastapi.py`). Lo que se
+escribe en la base no está grabado: se comprueba con literales.
 """
 import pytest
 from starlette.testclient import TestClient
@@ -359,16 +360,27 @@ def _trabajo(conn, tid):
                         "from trabajo where id=%s", (tid,)).fetchone()
 
 
+def _encolado(fila):
+    return tuple(fila[c] for c in ("agente", "ambito_tipo", "ambito_id", "herramienta", "tipo", "estado"))
+
+
 def test_generar_encola_igual_y_respeta_la_deduplicacion(par, conn):
-    """Mismo trabajo (parámetros e instantánea), 202 y la misma deduplicación que FastAPI."""
+    """202 y la misma deduplicación que FastAPI. La fila encolada se compara con literales: la grabación solo cubre
+    respuestas HTTP, no lo que se escribe en la base."""
     clientes = par()
     ruta = f"/asignaturas/{par.e.aid}/generar"
     # Con instrucciones no hay deduplicación: cada una encola su trabajo.
-    pedido = {**GENERAR, "instrucciones": "Casos de la región", "perfil_dificultad": "profesional"}
+    pedido = {**GENERAR, "cantidad": 7, "instrucciones": "Casos de la región", "perfil_dificultad": "profesional"}
     f, d = (clientes[i].post(ruta, json=pedido) for i in ("fastapi", "django"))
     assert (f.status_code, d.status_code) == (202, 202) and _cabeceras(d) == _cabeceras(f)
     [tf], [td] = f.json()["trabajos"], d.json()["trabajos"]
-    assert tf["id"] != td["id"] and _trabajo(conn, tf["id"]) == _trabajo(conn, td["id"])
+    assert tf["id"] != td["id"]
+    for t in (tf, td):
+        fila = _trabajo(conn, t["id"])
+        assert _encolado(fila) == ("ingenierias", "clase", "M2-S2", "cuestionario", "generacion", "en_cola")
+        assert str(fila["asignatura_id"]) == par.e.aid and fila["parametros"].pop("silabo")
+        assert fila["parametros"] == {"cantidad": 7, "instrucciones": "Casos de la región", "version_silabo": "1.0",
+                                      "perfil_dificultad": "profesional"}
     # Sin instrucciones, lo que ya está en curso no se vuelve a encolar.
     primero = clientes["fastapi"].post(ruta, json=GENERAR).json()
     assert clientes["django"].post(ruta, json=GENERAR).json() == primero
@@ -565,14 +577,23 @@ def test_preparar_parcial_valida_como_fastapi(par, cuerpo):
 
 
 def test_preparar_parcial_encola_igual_que_fastapi(par, conn):
-    """202 con el mismo lote: los mismos trabajos (agente, ámbito, herramienta y parámetros) y el mismo costo."""
+    """202 con el mismo costo que FastAPI. Los trabajos encolados se comparan con literales: la grabación solo cubre
+    respuestas HTTP, no lo que se escribe en la base."""
     clientes, ruta = par(), f"/asignaturas/{par.e.aid}/plan-evaluacion/lote"
     f = clientes["fastapi"].post(ruta, json={"bloque": 1})
     assert f.status_code == 202 and f.json()["trabajos"]
     filas_f = sorted((_trabajo(conn, t["id"]) for t in f.json()["trabajos"]), key=repr)
+    assert [_encolado(fila) for fila in filas_f] == [
+        ("ingenierias", "clase", "M2-S1", "tarjetas", "generacion", "en_cola"),
+        ("ingenierias", "clase", "M2-S2", "cuestionario", "generacion", "en_cola"),
+        ("ingenierias", "clase", "M2-S2", "tarjetas", "generacion", "en_cola")]
+    for fila in filas_f:
+        assert str(fila["asignatura_id"]) == par.e.aid and fila["parametros"]["silabo"]
+        assert {k: v for k, v in fila["parametros"].items() if k != "silabo"} == {
+            "cantidad": 12, "instrucciones": "", "version_silabo": "1.0"}
     # Con el lote en curso, el lote ya no lo vuelve a encolar: lo mismo en las dos.
     assert _iguales(clientes, "POST", ruta, json={"bloque": 1}).json()["trabajos"] == []
-    # Sin los trabajos de FastAPI, Django encola exactamente lo mismo.
+    # Sin esos trabajos, la otra instancia encola exactamente lo mismo.
     conn.execute("delete from trabajo where id = any(%s::uuid[])", ([t["id"] for t in f.json()["trabajos"]],))
     d = clientes["django"].post(ruta, json={"bloque": 1})
     assert d.status_code == 202 and _cabeceras(d) == _cabeceras(f)

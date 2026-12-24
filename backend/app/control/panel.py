@@ -1,8 +1,8 @@
 """Panel de consumo de tokens (`/consumo`) y su resumen global (`/admin/consumo`), sin framework.
 
-Lo usan las vistas de Django (`app/web/vistas/consumo.py`): los intervalos, las consultas, la cookie firmada del desbloqueo y el saldo de
-SearchAPI salen de aquí, con los mismos textos. Los errores son `ErrorDominio`. Las consultas van por la conexión
-del ORM del hilo, en una transacción con 3 s por consulta (`crudo.lectura`).
+Lo usan las vistas de Django (`app/web/vistas/consumo.py`): los intervalos, las consultas, la cookie firmada del
+desbloqueo y el saldo de SearchAPI salen de aquí, con los mismos textos. Los errores son `ErrorDominio`. Las consultas
+van por la conexión del ORM del hilo, en una transacción con 3 s por consulta (`crudo.lectura`).
 
 La clave del panel nunca llega a logs ni a la bitácora (que no guarda cuerpos). El desbloqueo deja una cookie
 HttpOnly firmada con AUTH_SECRETO, ligada al hash del token de sesión y válida 30 minutos.

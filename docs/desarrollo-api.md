@@ -53,7 +53,7 @@ El servidor invalida sesiones tras 8 horas sin actividad y siempre a los 7 días
 uv run python manage.py check
 ```
 
-El entorno se instala con `uv sync` desde `backend/` (el grupo `dev` del estándar entra por omisión; `ciencia` sigue opcional con `uv sync --extra ciencia`). `pyproject.toml` fija `DJANGO_SETTINGS_MODULE = "config.settings"`, así que pytest-django se activa en toda la suite. Las pruebas que usan psycopg directo no cambian; las marcadas `django_db` usan una base `test_<NAME>` que pytest-django crea y borra. Para eso el usuario de `DATABASE_URL` necesita el permiso `CREATEDB` (el de `genrecursos-db` ya lo tiene). Si falta, un superusuario lo otorga:
+El entorno se instala con `uv sync` desde `backend/` (el grupo `dev` del estándar entra por omisión; `ciencia` sigue opcional con `uv sync --extra ciencia`). `uv sync` a secas quita el extra `ciencia` si ya estaba instalado: para conservarlo, usar siempre `uv sync --extra ciencia`. `pyproject.toml` fija `DJANGO_SETTINGS_MODULE = "config.settings"`, así que pytest-django se activa en toda la suite. Las pruebas que usan psycopg directo no cambian; las marcadas `django_db` usan una base `test_<NAME>` que pytest-django crea y borra. Para eso el usuario de `DATABASE_URL` necesita el permiso `CREATEDB` (el de `genrecursos-db` ya lo tiene). Si falta, un superusuario lo otorga:
 
 ```powershell
 docker exec -it genrecursos-db psql -U <superusuario> -c 'ALTER ROLE "<usuario de DATABASE_URL>" CREATEDB;'

@@ -80,5 +80,3 @@ def test_origen_configurado_no_tiene_comodines():
     with pytest.raises(ValueError):
         Ajustes(_env_file=None, database_url="x", llm_base_url="http://modelo/v1",
                 llm_model="m", api_origen="*")
-
-

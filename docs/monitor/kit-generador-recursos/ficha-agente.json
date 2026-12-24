@@ -20,7 +20,7 @@
   "currentConfiguration": null,
   "jointWeightConstraints": [],
   "metrics": {
-    "scope": "Proceso de la API del Generador (servidor FastAPI).",
+    "scope": "Proceso de la API del Generador (servidor Django con uvicorn).",
     "measurementWindow": "cpuPercent: desde la consulta anterior. memoryMb: memoria residente en el instante. errorRate: llamadas a la IA fallidas de los últimos 15 minutos (se omite si no hubo llamadas).",
     "availableFields": [
       "cpuPercent",

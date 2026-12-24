@@ -19,6 +19,8 @@ import psycopg
 import pytest
 
 GOLDEN = Path(__file__).resolve().parent / "golden"
+
+
 def regenerar() -> bool:
     return os.environ.get("CONTRATO_REGENERAR") == "1"
 

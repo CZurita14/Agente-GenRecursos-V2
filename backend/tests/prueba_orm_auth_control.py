@@ -584,5 +584,3 @@ def test_limite_json_devuelve_la_conexion_del_registro_del_429(conn):
     envoltura, psycopg_conn = control.conexiones[0]
     assert envoltura is not connections["default"]  # Corrió en otro hilo.
     assert psycopg_conn is not None and envoltura.connection is None  # Devuelta al pool.
-
-

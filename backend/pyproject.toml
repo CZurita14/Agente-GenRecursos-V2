@@ -23,7 +23,6 @@ dependencies = [
     "whitenoise>=6.12.0",
     # Propias del sistema.
     "psycopg[pool]>=3.3.6",
-    "anyio>=4,<5",
     "pydantic>=2.12",
     "pydantic-settings>=2.11",
     "openai>=1.100",
@@ -52,8 +51,9 @@ package = false
 
 [dependency-groups]
 # pdfplumber: las pruebas de exportación leen el PDF generado (la API ya no lee PDF).
-# starlette: solo el TestClient de las pruebas; la aplicación no lo usa.
+# starlette y anyio: solo el TestClient y el cliente lento de las pruebas; la aplicación no los importa.
 dev = [
+    "anyio>=4,<5",
     "factory-boy>=3.3.3",
     "pytest>=9.1.1",
     "pytest-django>=4.14.0",
