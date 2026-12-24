@@ -86,6 +86,19 @@ Es el peor caso calculado, no una medición bajo carga. `validar` exige que `DB_
 
 Con la base caída o el pool lleno, la API responde 503 a los 5 s. Cuando la base vuelve, la API y el worker se reconectan solos, sin reiniciarlos: en el ensayo, con caídas de 10, 60 y 120 s, la API volvió a estar lista menos de 5 s después de la base.
 
+### Solicitudes simultáneas
+
+La API atiende 40 solicitudes a la vez (`SIMULTANEAS`, en `backend/app/web/tope.py`); las demás esperan su turno y las sondas no hacen fila. Django usa un hilo por solicitud y el contenedor admite 128 procesos e hilos (`pids_limit`): si se sube un valor, revisar el otro.
+
+Medido en el contenedor con un SGA simulado que tarda 8 s por ingreso:
+
+| Ingresos a la vez | Sin tope | Con tope |
+|---|---|---|
+| 150 | 53 respuestas 500; la sonda falló 14 de 18 veces; 129 hilos | Ningún 500; la sonda respondió siempre; 73 hilos; el último esperó 33 s |
+| 250 | No medido | Ningún 500; 85 hilos; el último esperó 60 s |
+
+El proxy corta a los 65 s: con un SGA así de lento, unos 250 ingresos a la vez es el límite práctico. Una solicitud que ya empezó termina aunque el cliente se vaya.
+
 ## Monitor de Agentes
 
 `infra/iniciar-monitor.ps1` publica solo `/v1` en la IP institucional, con `ENTORNO=produccion`. Usa el Python de `backend/.venv` (parámetro `-Python` para otro). Del `.env` toma la base, `ADMINISTRADORES` (obligatorio) y `MONITOR_TOKEN_HASH`. No recibe los secretos de la API: `/v1` no maneja sesiones, así que el guion genera otros, aleatorios, que viven solo en la memoria de ese proceso.

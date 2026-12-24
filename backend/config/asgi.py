@@ -1,6 +1,7 @@
 """Punto de entrada ASGI de Django (uvicorn config.asgi:application).
 
-Orden: `LimiteJSON` (cuota por IP y tope del cuerpo, antes de que Django lea nada) → Django (`Cors` →
+Orden: `LimiteJSON` (cuota por IP y tope del cuerpo, antes de que Django lea nada) →
+`TopeSimultaneas` (40 a la vez; las demás esperan) → Django (`Cors` →
 `ControlAcceso`) → vistas.
 
 Al importar se arma el contenedor de servicios (`obtener()`): un entorno roto (configuración incompleta,
@@ -18,10 +19,11 @@ _django = get_asgi_application()
 
 from app.web import contenedor  # noqa: E402  (después de django.setup())
 from app.web.cuerpo import LimiteJSON  # noqa: E402
+from app.web.tope import TopeSimultaneas  # noqa: E402
 
 contenedor.obtener()
 
-_api = LimiteJSON(_django)
+_api = LimiteJSON(TopeSimultaneas(_django))
 
 
 async def application(scope, receive, send):
