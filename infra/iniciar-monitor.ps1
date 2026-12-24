@@ -59,11 +59,12 @@ $env:ENTORNO = "produccion"
 $env:DEBUG = "false"
 $env:API_ORIGEN = "https://localhost"  # Sin uso en /v1: no hay CORS ni ingreso.
 $env:SGA_PROVEEDOR = "real"
-$env:SGA_SIMULADO_DIR = ""
+# Un espacio y no "": PowerShell 5.1 borra la variable vacía y entonces valdría la del .env.
+$env:SGA_SIMULADO_DIR = " "
 $env:ACCESO_PRUEBA = "false"
 $env:CUENTAS_LOCALES = "false"
 $env:LLM_TLS_ESTRICTO = "true"
-$env:RAZONADOR_RUTA = ""
+$env:RAZONADOR_RUTA = " "
 $env:MONITOR_AGENT_ID = $AgenteId
 
 if ($env:MONITOR_TOKEN) {

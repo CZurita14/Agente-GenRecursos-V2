@@ -49,13 +49,26 @@ Partir de `infra/.env.example`, guardar la copia fuera del repositorio y restrin
 - `LIMITE_*` y `AUDITORIA_RETENCION_DIAS` (opcionales): enteros entre 1 y 100000 (retención: 1 a 365), los mismos rangos que la API. Si faltan, se usan los valores por defecto de `app/config.py`. Con NAT institucional subir `LIMITE_IP_MINUTO`.
 - `DOMINIO`: hostname sin esquema, puerto ni ruta. `TLS_DIR`: directorio con `fullchain.pem` y `privkey.pem`.
 
-En producción, la API, el worker, `migrar` y el Monitor comprueban los tres secretos al arrancar. Si falta uno, es corto, se repite o es de desarrollo, el proceso termina con «Configuración de producción incompleta», sin mostrar valores. **Un despliegue que hoy use el mismo valor en dos secretos dejará de arrancar:** corregirlo antes de actualizar. Los marcadores de ejemplo («cambiar…») solo los detecta `validar`, así que hay que ejecutarlo siempre antes de arrancar. Cambiar `JWT_CLAVE` cierra las sesiones abiertas.
+En producción, la API, el worker, `migrar` y el Monitor comprueban los tres secretos al arrancar. Si falta uno, es corto, se repite o es de desarrollo, el proceso no arranca y no muestra valores. La API y el Monitor dejan la causa en su registro: «Configuración de producción incompleta»; «Configura DJANGO_SECRET_KEY» o «Configura JWT_CLAVE» si faltan; o un `ValidationError` que nombra `auth_secreto` si tiene menos de 32 caracteres. `migrar` solo responde `{"estado": "no-listo"}`. **Un despliegue que hoy use el mismo valor en dos secretos dejará de arrancar:** corregirlo antes de actualizar. Los marcadores de ejemplo («cambiar…») solo los detecta `validar`, así que hay que ejecutarlo siempre antes de arrancar. Cambiar `JWT_CLAVE` cierra las sesiones abiertas.
 
 `DOMINIO` también llega a la API: Django solo acepta ese `Host` (más `127.0.0.1` y `localhost` para la sonda interna).
 
 Sin `ENTORNO` rige `produccion`. Para trabajar en desarrollo hay que escribir `ENTORNO=desarrollo` en el `.env`; si no, la API, el worker y el Monitor no arrancan con una configuración local.
 
 La validación local no certifica fortaleza criptográfica, vigencia de certificados, conectividad con la IA ni con el SGA, DNS ni el ingreso de un docente real. Revisarlos durante la entrega a TI.
+
+## Variables que el Compose no pasa
+
+Escribir estas variables en el archivo de entorno **no tiene efecto**: `infra/compose.yaml` no las entrega a los contenedores y nada avisa.
+
+| Variable | Qué ocurre sin ella |
+|---|---|
+| `LLM_PROVEEDOR` | Rige `vllm`. No se puede usar DeepSeek |
+| `MONITOR_TOKEN_HASH` | `/v1` responde 503 en `api`. El Monitor que se lanza con `iniciar-monitor.ps1` sí la lee, del `.env` |
+| `CONSUMO_CLAVE_HASH` | El panel de consumo solo lo abren los `ADMINISTRADORES` |
+| `SEARCHAPI_KEY` | La guía de estudio usa solo la bibliografía del sílabo, sin fuentes web |
+
+Hay que decidir antes del despliegue si se añaden. `LLM_PROVEEDOR=deepseek` necesita la aprobación de la institución: envía contenido académico fuera de la red de la universidad.
 
 ## Conexiones a la base
 
@@ -97,7 +110,7 @@ docker compose --env-file /srv/genrecursos/operacion.env --project-name genrecur
 docker compose --env-file /srv/genrecursos/operacion.env --project-name genrecursos-app -f /repo/infra/compose.yaml up -d --wait api worker web proxy
 ```
 
-Para actualizar, acordar ventana de mantenimiento y bloquear nuevas escrituras en el borde. Construir las imágenes antes de la ventana cuando sea posible. Detener `proxy`, `api` y `worker`, dejando tiempo al worker para terminar su trabajo legítimo; el Compose concede hasta 600 segundos. Comprobar que no quedan consumidores antiguos. Crear y verificar un respaldo antes de ejecutar `migrar`. Antes del primer paso a Django, etiquetar la imagen en uso para la vuelta atrás (ver esa sección). Ejecutar el migrador una vez, sin workers activos; si falla, mantener el mantenimiento y diagnosticar. Arrancar API y worker con la misma imagen y luego web/proxy; las dependencias de Compose vuelven a exigir un migrador exitoso. La exclusión mutua de migraciones protege frente a ejecuciones concurrentes, pero no sustituye detener código antiguo.
+Para actualizar, acordar ventana de mantenimiento y bloquear nuevas escrituras en el borde. **En el primer paso a Django, antes de `build`, etiquetar la imagen en uso** (ver «Vuelta atrás a FastAPI»): `build` reemplaza `genrecursos-backend:local`. Construir las imágenes antes de la ventana cuando sea posible. Detener `proxy`, `api` y `worker`, dejando tiempo al worker para terminar su trabajo legítimo; el Compose concede hasta 600 segundos. Comprobar que no quedan consumidores antiguos. Crear y verificar un respaldo antes de ejecutar `migrar`. Ejecutar el migrador una vez, sin workers activos; si falla, mantener el mantenimiento y diagnosticar. Arrancar API y worker con la misma imagen y luego web/proxy; las dependencias de Compose vuelven a exigir un migrador exitoso. La exclusión mutua de migraciones protege frente a ejecuciones concurrentes, pero no sustituye detener código antiguo.
 
 `migrar` ejecuta `adoptar_esquema`:
 
@@ -105,25 +118,34 @@ Para actualizar, acordar ventana de mantenimiento y bloquear nuevas escrituras e
 - **Base de la versión FastAPI (23 SQL aplicados):** compara el esquema con uno de referencia; si coinciden, lo adopta sin cambiar columnas ni datos académicos. Solo vacía las sesiones: cada docente ingresa de nuevo.
 - **Base ya adoptada:** aplica las migraciones pendientes, si las hay.
 - **Cualquier diferencia:** termina con código 1 y la nombra; no cambia nada.
+- **Base creada desde `main`:** no se adopta directamente («estado intermedio»), porque `main` tiene 16 de los 23 SQL. Hacer un respaldo, ejecutar antes `migrar` con la versión FastAPI `6853b25`, que aplica los que faltan, y después el de Django.
 
 La comparación crea un esquema temporal dentro de una transacción que se revierte, así que `POSTGRES_USER` necesita el privilegio `CREATE` sobre la base. El rol que crea el Compose ya lo tiene. Con una base administrada por TI, el rol debe ser dueño de las tablas, tener `CREATE` sobre el esquema `public` y recibir `GRANT CREATE ON DATABASE <base> TO <rol>`. Sin este último privilegio, `migrar` termina con código 1 y solo muestra `{"estado": "no-listo"}`, sin nombrar la causa.
 
 Comprobar preparación interna de API (`/salud/listo`), latido de worker, disponibilidad web/HTTPS y una operación sintética autorizada. `/salud` diagnostica IA; una caída de Qwen debe dejar utilizable la consulta y los trabajos en espera. No publicar rutas internas de salud. Confirmar que API, web, worker y BD no publican puertos al host. Aumentar réplicas de workers multiplica solicitudes al modelo: la concurrencia configurada por proceso no es un límite global.
 
-Para volver a la versión anterior, ver «Vuelta atrás». Esta CLI no cambia el destino de producción ni elimina bases.
+Una imagen anterior no garantiza la vuelta atrás después de cambiar el esquema. La única vuelta probada es la de la sección siguiente, y vale mientras el esquema sea el de los 23 SQL: una migración posterior de Django puede romperla. Si hay incompatibilidad, mantener detenidas las escrituras y recuperar desde un respaldo probado en una base nueva, con el procedimiento institucional de cambio de destino. Esta CLI no cambia el destino de producción ni elimina bases.
 
 ## Vuelta atrás a FastAPI
 
 La última versión FastAPI (commit `6853b25`) funciona sobre el esquema ya adoptado por Django, sin restaurar la base: su migrador ve los 23 SQL aplicados y no hace nada. Las tablas propias de Django quedan sin uso.
 
-**Antes del corte**, conservar su imagen y su código:
+> **Pendiente antes del corte:** el commit `6853b25` todavía no está en `origin`, así que `git worktree add` falla en un clon nuevo. Hay que publicarlo, por ejemplo con una etiqueta de git, y eso requiere la aprobación del usuario.
+
+**Antes de `build`**, conservar la imagen y el código. Si se construye primero, `genrecursos-backend:local` ya es la imagen Django y se etiquetaría la equivocada:
 
 ```text
 docker tag genrecursos-backend:local genrecursos-backend:fastapi-previa
 git worktree add /opt/genrecursos-fastapi 6853b25
+docker image inspect --format '{{json .Config.Cmd}}' genrecursos-backend:fastapi-previa
 ```
 
-Comprobar que la imagen etiquetada se construyó desde ese commit: una más antigua puede no conocer los 23 SQL. **No desplegar una imagen FastAPI construida desde la rama de la migración:** ese código es intermedio.
+El último comando debe mostrar `app.api.aplicacion:crear_app`; si muestra `config.asgi:application`, es la imagen Django. La imagen debe haberse construido desde `6853b25`: una más antigua puede no conocer los 23 SQL. Si no es así, o si ya se ejecutó `build`, reconstruirla desde ese código:
+
+```text
+docker build -f /opt/genrecursos-fastapi/infra/Dockerfile.backend --target runtime -t genrecursos-backend:fastapi-previa /opt/genrecursos-fastapi
+```
+ **No desplegar una imagen FastAPI construida desde la rama de la migración:** ese código es intermedio.
 
 **Para volver:**
 

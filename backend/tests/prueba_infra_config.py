@@ -153,6 +153,8 @@ def test_el_monitor_de_la_red_corre_en_produccion():
     assert '$env:ENTORNO = "produccion"' in guion and '"desarrollo"' not in guion
     for campo in ('AUTH_SECRETO', 'DJANGO_SECRET_KEY', 'JWT_CLAVE'):
         assert f'$env:{campo} = New-Secreto' in guion
+    # PowerShell 5.1 borra una variable a la que se asigna "": valdría la del .env.
+    assert '= ""' not in guion and '$env:RAZONADOR_RUTA = " "' in guion
     assert not any('Secreto' in l for l in guion.splitlines() if 'Write-' in l)
 
 

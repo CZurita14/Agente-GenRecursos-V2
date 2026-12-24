@@ -1,10 +1,11 @@
 # API local: configuración y pruebas
 
-Desde `backend`, con el PostgreSQL configurado en `.env`:
+Desde `backend`, con el `.env` de la raíz completo (ver «Configuración del ingreso»). El entorno es `backend/.venv`, que crea `uv sync`; `uv run` lo usa solo:
 
 ```powershell
-../.venv/Scripts/python.exe -m app.operacion migrar
-../.venv/Scripts/python.exe -m app.servidor
+uv sync
+uv run python -m app.operacion migrar
+uv run python -m app.servidor
 ```
 
 La API no aplica migraciones al iniciar. `migrar` ejecuta `manage.py adoptar_esquema` y es idempotente. `/salud/listo` y el worker con `MIGRAR_AL_INICIO=0` exigen que Django no tenga migraciones pendientes: aplicar solo los 23 SQL con `app/db/migrar.py` ya no basta. Las pruebas usan un esquema temporal por prueba, sin modificar las tablas de la aplicación.
@@ -17,7 +18,7 @@ Definir `AUTH_SECRETO` con al menos 32 caracteres aleatorios en `.env` o en el a
 
 El ingreso es con el SGA. Variables: `SGA_PROVEEDOR` (`real` por omisión, o `simulado`), `SGA_SIMULADO_DIR` (carpeta de fixtures, solo con el simulado), `SGA_TIMEOUT_S` (15 s por llamada) y `SGA_SINCRONIZACION_MAX_S` (45 s por omisión, menor que los 65 s del proxy: al agotarse, las materias restantes quedan `no_disponible` con su versión anterior). Con `ENTORNO=produccion` solo vale `real` (la configuración rechaza `simulado` al arrancar) y se exige un origen HTTPS exacto, sin ruta ni barra final. El adaptador real depende de TI (B-SGA1): [sga/para-TI.md](sga/para-TI.md). No hay SMTP ni código por correo.
 
-Desarrollo con el SGA simulado: en el `.env` de la raíz, además de la base de datos y el servidor de IA, van estas cinco variables:
+Desarrollo con el SGA simulado: en el `.env` de la raíz, además de la base de datos y el servidor de IA, van estas siete variables:
 
 ```text
 ENTORNO=desarrollo
@@ -25,9 +26,11 @@ API_ORIGEN=http://localhost:5173
 SGA_PROVEEDOR=simulado
 SGA_SIMULADO_DIR=backend/tests/fixtures/sga
 AUTH_SECRETO=<al menos 32 caracteres aleatorios propios>
+DJANGO_SECRET_KEY=<al menos 50 caracteres aleatorios propios>
+JWT_CLAVE=<al menos 32 caracteres aleatorios propios>
 ```
 
-`SGA_SIMULADO_DIR` es relativa a la raíz del proyecto, no a la carpeta desde la que se arranca la API; si la carpeta no tiene `usuarios.json`, la API no arranca y lo dice. `AUTH_SECRETO` se genera una vez, por ejemplo con `python -c "import secrets; print(secrets.token_urlsafe(48))"`, y no se versiona ni se comparte. `API_ORIGEN` es el origen del servidor de Vite, que reenvía `/api/*` a la API.
+`SGA_SIMULADO_DIR` es relativa a la raíz del proyecto, no a la carpeta desde la que se arranca la API; si la carpeta no tiene `usuarios.json`, la API no arranca y lo dice. `AUTH_SECRETO`, `DJANGO_SECRET_KEY` y `JWT_CLAVE` son tres valores distintos: cada uno se genera una vez, por ejemplo con `python -c "import secrets; print(secrets.token_urlsafe(48))"`, y no se versionan ni se comparten. Sin `ENTORNO=desarrollo` rige `produccion` y la API no arranca con esta configuración. `API_ORIGEN` es el origen del servidor de Vite, que reenvía `/api/*` a la API.
 
 `ACCESO_PRUEBA=true` (solo desarrollo; la configuración lo prohíbe en producción) habilita `POST /auth/prueba`, que abre sesión sin autenticar contra el SGA.
 
@@ -59,8 +62,8 @@ docker exec -it genrecursos-db psql -U <superusuario> -c 'ALTER ROLE "<usuario d
 ## Verificación
 
 ```powershell
-../.venv/Scripts/python.exe -m pytest tests/prueba_auth.py tests/prueba_sga_proveedor.py tests/prueba_sga_sincronizar.py tests/prueba_materias_api.py tests/prueba_api.py -q
-../.venv/Scripts/python.exe -m pytest -m "not servidor and not modelo" -q
+uv run python -m pytest tests/prueba_auth.py tests/prueba_sga_proveedor.py tests/prueba_sga_sincronizar.py tests/prueba_materias_api.py tests/prueba_api.py -q
+uv run python -m pytest -m "not servidor and not modelo" -q
 ```
 
 Incluye bloqueo, vencimiento de sesión, revocación, TLS y que la clave no aparezca en trazas ni en columnas de texto. Las pruebas concurrentes retienen una fila y comprueban en `pg_stat_activity` que los competidores esperan un lock antes de liberarla. No activan el humo GPU salvo que se configure `LLM_REAL=1`.
@@ -75,7 +78,7 @@ Aplicar también las migraciones `005_asignatura_acceso.sql`, `009_sga.sql` (`ma
 Cada sílabo pasa por el traductor de lista blanca y por la validación de esquema y de las 7 reglas de integridad ([api-silabo/README.md](api-silabo/README.md)). Si su `version` no cambió respecto de la guardada, la materia queda `sin_cambios`; si cambió, se reemplaza la versión conservando el UUID y se informan las clases cuyo contexto cambió (cambiar solo el número de versión no marca clases). Los trabajos existentes conservan su instantánea del sílabo y los recursos previos mantienen su versión. Cada materia se procesa en su propia transacción: una falla no deshace las demás. Los mensajes de fallo nombran rutas de campo, nunca valores del sílabo.
 
 ```powershell
-../.venv/Scripts/python.exe -m pytest tests/prueba_asignaturas_api.py tests/prueba_asignaturas_concurrencia.py tests/prueba_sga_sincronizar.py tests/prueba_equivalencia_v1.py -q
+uv run python -m pytest tests/prueba_asignaturas_api.py tests/prueba_asignaturas_concurrencia.py tests/prueba_sga_sincronizar.py tests/prueba_equivalencia_v1.py -q
 ```
 
 ## Generación y recursos (A4)
@@ -104,7 +107,7 @@ El trabajo conserva su estado de cierre original; los campos `recurso_estado` y 
 El cuerpo JSON tiene máximo 1 MiB y recepción de 30 s, antes de su decodificación. Las preguntas editadas tienen 25–1000 caracteres para acotar la comparación de duplicados; la validación no compara textos gigantes. El historial operativo tiene `uso_mejora=false`: no alimenta automáticamente reglas ni entrenamiento.
 
 ```powershell
-../.venv/Scripts/python.exe -m pytest tests/prueba_generacion_api.py tests/prueba_edicion_validacion.py tests/prueba_cuerpo_json.py -q
+uv run python -m pytest tests/prueba_generacion_api.py tests/prueba_edicion_validacion.py tests/prueba_cuerpo_json.py -q
 ```
 
 ## Cuotas, acceso administrativo y privacidad (A5)
@@ -143,7 +146,7 @@ La IP procede del transporte. X-Forwarded-For solo se procesa si el salto direct
 La retención técnica de accesos es de 30 días (`AUDITORIA_RETENCION_DIAS`), propuesta configurable pendiente de revisión institucional. Este comando elimina accesos antiguos, cuotas vencidas, sesiones inválidas y retos caducados; no elimina asignaturas, recursos ni historial de ediciones:
 
 ```powershell
-../.venv/Scripts/python.exe -m app.control.mantenimiento
+uv run python -m app.control.mantenimiento
 ```
 
 No se ejecuta automáticamente al iniciar. TI debe programarlo y supervisarlo en P7; sin ejecutarlo no se garantiza el borrado físico al vencer la retención. La caducidad de sesiones sigue aplicándose al acceso aunque todavía no se hayan purgado sus filas.
@@ -151,7 +154,7 @@ No se ejecuta automáticamente al iniciar. TI debe programarlo y supervisarlo en
 `GET /privacidad`, con sesión, devuelve únicamente una vista del [borrador técnico](privacidad-borrador.md), con `estado=borrador`. La institución debe completar responsable, base aplicable, canales y conservación del material académico antes de aprobarlo. P6 deberá presentar el texto institucional aprobado antes del ingreso; esta ruta no representa aceptación ni amplía las rutas API públicas.
 
 ```powershell
-../.venv/Scripts/python.exe -m pytest tests/prueba_control_api.py tests/prueba_control_identidad.py tests/prueba_limites.py tests/prueba_mantenimiento_control.py -q
+uv run python -m pytest tests/prueba_control_api.py tests/prueba_control_identidad.py tests/prueba_limites.py tests/prueba_mantenimiento_control.py -q
 ```
 
 P4 queda implementado; siguen pendientes el SGA real (B-SGA1), administradores institucionales, aprobación del aviso, y despliegue P7 con HTTPS, proxy y mantenimiento. Las migraciones de desarrollo se prueban en esquemas temporales: aplicar explícitamente a la BD de aplicación al preparar el entorno.

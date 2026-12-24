@@ -277,18 +277,37 @@ def test_el_proceso_no_arranca_con_secretos_repetidos_o_de_desarrollo(modulo, ca
                 "JWT_CLAVE": "jw7-aleatoria-qrs-" * 2}
     if caso != "distintos":
         secretos["JWT_CLAVE"] = secretos["AUTH_SECRETO"] if caso == "repetidos" else _JWT_DESARROLLO
+    r = _importar_en_produccion(modulo, secretos)
+    assert (r.returncode == 0) is arranca, r.stderr
+    if not arranca:
+        assert "Configuración de producción incompleta" in r.stderr
+    assert not any(valor in r.stdout + r.stderr for valor in secretos.values())
+
+
+@pytest.mark.parametrize("modulo", ["config.asgi", "config.asgi_monitor"])
+@pytest.mark.parametrize("cambio,campo", [({"AUTH_SECRETO": "c0rto-zq"}, "auth_secreto"),
+                                          ({"API_ORIGEN": "http://materiales.example"}, "API_ORIGEN requiere HTTPS")])
+def test_un_error_de_pydantic_al_arrancar_no_muestra_valores(modulo, cambio, campo):
+    """La traza va al log del contenedor. Sin `hide_input_in_errors`, un AUTH_SECRETO corto saldría entero, y un fallo
+    de `model_validator` llevaría el comienzo de toda la configuración."""
+    r = _importar_en_produccion(modulo, {"AUTH_SECRETO": "s3guro-aleatorio-" * 4,
+                                         "DJANGO_SECRET_KEY": "dj4ngo-aleatorio-xyz-" * 3,
+                                         "JWT_CLAVE": "jw7-aleatoria-qrs-" * 2, **cambio})
+    salida = r.stdout + r.stderr
+    assert r.returncode != 0 and "ValidationError" in salida and campo in salida
+    for rastro in ("input_value", "c0rto-zq", "s3guro", "dj4ngo", "jw7-", "postgresql://"):
+        assert rastro not in salida, rastro
+
+
+def _importar_en_produccion(modulo, cambios):
     raiz = Path(__file__).resolve().parents[1]
     entorno = {**os.environ, "PYTHONPATH": str(raiz), "ENTORNO": "produccion", "DEBUG": "false",
                "DATABASE_URL": "postgresql://nadie@127.0.0.1:1/x", "LLM_BASE_URL": "http://127.0.0.1:1/v1",
                "LLM_MODEL": "m", "API_ORIGEN": "https://materiales.example", "SGA_PROVEEDOR": "real",
                "ADMINISTRADORES": '["admin@uti.edu.ec"]', "ACCESO_PRUEBA": "false", "CUENTAS_LOCALES": "false",
-               "LLM_TLS_ESTRICTO": "true", "RAZONADOR_RUTA": "", "SGA_SIMULADO_DIR": "", **secretos}
-    r = subprocess.run([sys.executable, "-c", f"import {modulo}"], cwd=raiz, capture_output=True, text=True,
-                       timeout=120, env=entorno)
-    assert (r.returncode == 0) is arranca, r.stderr
-    if not arranca:
-        assert "Configuración de producción incompleta" in r.stderr
-    assert not any(valor in r.stdout + r.stderr for valor in secretos.values())
+               "LLM_TLS_ESTRICTO": "true", "RAZONADOR_RUTA": "", "SGA_SIMULADO_DIR": "", **cambios}
+    return subprocess.run([sys.executable, "-c", f"import {modulo}"], cwd=raiz, capture_output=True, text=True,
+                          timeout=120, env=entorno)
 
 
 def test_ready_propaga_cualquier_otro_error(contenedor_override, monkeypatch):

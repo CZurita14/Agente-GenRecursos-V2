@@ -11,7 +11,8 @@ RAIZ = Path(__file__).resolve().parents[2]
 
 
 class Ajustes(BaseSettings):
-    model_config = SettingsConfigDict(env_file=RAIZ / ".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=RAIZ / ".env", extra="ignore",
+                                      hide_input_in_errors=True)  # El error va al log: sin secretos.
 
     database_url: str
     # La URL y el modelo del servidor de IA solo viven en la configuración.
