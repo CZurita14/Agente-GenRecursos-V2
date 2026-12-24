@@ -11,7 +11,7 @@ llama). `procesar_clasificacion` corre en el worker, sobre la conexión del ORM 
 import hashlib
 import logging
 
-from django.db import transaction
+from django.db import connection, transaction
 
 from app.cola.trabajos import Ambito, encolar, renovar_lease, terminar
 from app.db.crudo import conexion_perdida
@@ -86,6 +86,10 @@ def solicitar_clasificacion(asignatura_id, agente: str, silabo: SilaboUTI) -> st
         return "no_necesaria"
     h = huella(silabo)
     with transaction.atomic():  # Antes `conn.transaction()`: el FOR UPDATE, el encolado y el upsert juntos.
+        # FOR UPDATE no puede bloquear una fila que aún no existe: sin este candado, dos solicitudes a la vez
+        # encolaban dos clasificaciones. La que espera lee después la fila ya confirmada.
+        with connection.cursor() as cur:
+            cur.execute("select pg_advisory_xact_lock(hashtextextended(%s, 4243))", (f"{asignatura_id}:{h}",))
         fila = _clasificacion(asignatura_id, h, bloquear=True)
         if fila is not None and (fila["estado"] == "en_curso" or (
                 fila["estado"] == "lista" and not _lectura_incompleta(silabo, faltan, fila["tipos"]))):

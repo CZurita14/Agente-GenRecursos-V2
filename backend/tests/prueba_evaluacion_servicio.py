@@ -1,8 +1,11 @@
 """Plan de evaluación implícito: reglas + IA una vez por versión del sílabo (V3-3, parte 2)."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
+import threading
 
 import pytest
+from django.db import connection, transaction
 from psycopg.types.json import Jsonb
 
 from app.agentes.orquestador import procesar_uno
@@ -11,6 +14,7 @@ from app.evaluacion.norma import norma_de
 from app.evaluacion.servicio import huella, plan_actividades, sin_rotulo, solicitar_clasificacion
 from app.llm.cliente import ClienteSimulado
 from app.silabo.modelo import SilaboUTI
+from tests.prueba_asignaturas_concurrencia import esperar_locks
 
 DOCENTE = "docente@uti.edu.ec"
 
@@ -54,6 +58,33 @@ def test_sin_columnas_sin_rotulo_no_se_llama_a_la_ia(conn, datos):
     assert plan_actividades(aid, silabo)[1] == "no_necesaria"
     assert solicitar_clasificacion(aid, "general", silabo) == "no_necesaria"
     assert conn.execute("select count(*) n from trabajo").fetchone()["n"] == 0
+
+
+def test_dos_solicitudes_a_la_vez_encolan_una_sola_clasificacion(conn, datos):
+    """Dos pestañas abren el plan a la vez: la segunda espera a la primera y no gasta otra llamada a la IA."""
+    silabo = _con_sin_rotulo(datos)
+    aid = _asignatura(conn, silabo)
+    pids, lista = [], threading.Event()
+
+    def segunda():
+        try:
+            connection.ensure_connection()
+            pids.append(connection.connection.info.backend_pid)
+            lista.set()
+            return solicitar_clasificacion(aid, "general", silabo)
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with transaction.atomic():  # La primera ya encoló, pero aún no confirma.
+            assert solicitar_clasificacion(aid, "general", silabo) == "en_curso"
+            futuro = pool.submit(segunda)
+            assert lista.wait(timeout=5)
+            esperar_locks(conn, pids, 1)
+        assert futuro.result(timeout=5) == "en_curso"
+    trabajos = conn.execute("select id from trabajo where tipo='clasificacion'").fetchall()
+    fila = conn.execute("select trabajo_id from clasificacion_silabo where asignatura_id=%s", (aid,)).fetchone()
+    assert [t["id"] for t in trabajos] == [fila["trabajo_id"]]
 
 
 def test_flujo_completo_una_vez_por_version_del_silabo(conn, datos):
