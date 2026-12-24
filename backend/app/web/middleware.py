@@ -65,7 +65,9 @@ class ControlAcceso:
 
     def __call__(self, request):
         if request.method in {"GET", "HEAD"} and request.path in SONDAS:
-            return self.get_response(request)
+            respuesta = self.get_response(request)
+            _formato_fastapi(respuesta)  # Sin `Allow` en los 200, como FastAPI (el 405 lo conserva).
+            return respuesta
         inicio = time.monotonic()
         servicios = contenedor.obtener()
         config, control = servicios.config, servicios.control

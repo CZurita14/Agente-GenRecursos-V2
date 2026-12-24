@@ -85,6 +85,12 @@ def test_metodo_no_declarado_405_con_allow(abrir, metodo, ruta, permitidos):
         assert r.json() == {"detail": "Method Not Allowed"}
 
 
+@pytest.mark.parametrize("ruta", ["/salud/vivo", "/salud/listo"])
+def test_sondas_200_sin_allow_como_fastapi(abrir, ruta):
+    r = abrir(config_sga(), "docente.uno@uti.edu.ec").get(ruta)
+    assert r.status_code == 200 and "allow" not in r.headers
+
+
 def test_acceso_de_prueba_sin_correo_entra_como_invitado(abrir):
     cliente = abrir(config_cuentas_locales(acceso_prueba=True))
     assert cliente.post("/auth/prueba", json={"correo": None}).status_code == 200
