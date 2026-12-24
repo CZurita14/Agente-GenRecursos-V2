@@ -107,7 +107,7 @@ El trabajo conserva su estado de cierre original; los campos `recurso_estado` y 
 El cuerpo JSON tiene máximo 1 MiB y recepción de 30 s, antes de su decodificación. Las preguntas editadas tienen 25–1000 caracteres para acotar la comparación de duplicados; la validación no compara textos gigantes. El historial operativo tiene `uso_mejora=false`: no alimenta automáticamente reglas ni entrenamiento.
 
 ```powershell
-uv run python -m pytest tests/prueba_generacion_api.py tests/prueba_edicion_validacion.py tests/prueba_cuerpo_json.py -q
+uv run python -m pytest tests/prueba_generacion_api.py tests/prueba_edicion_validacion.py tests/prueba_middleware_django.py -q
 ```
 
 ## Cuotas, acceso administrativo y privacidad (A5)
