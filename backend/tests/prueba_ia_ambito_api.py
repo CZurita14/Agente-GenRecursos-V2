@@ -17,7 +17,7 @@ def _restringir_m3(app, silabo):
     datos = silabo.model_dump()
     datos["proyecto_formativo"]["version"] = "2.0"
     datos["momentos"][1]["politica_ia"] = RESTRICTIVA
-    app.state.asignaturas.guardar("dueno@uti.edu.ec", SilaboUTI.model_validate(datos))
+    app.contenedor.asignaturas.guardar("dueno@uti.edu.ec", SilaboUTI.model_validate(datos))
 
 
 def _momento(c, aid, herramientas, id_="M3"):
@@ -31,7 +31,7 @@ def test_generar_simulacro_encola(entorno, conn, monkeypatch):
     r = _momento(d, aid, ["simulacro"])
     assert r.status_code == 202 and r.json()["trabajos"][0]["estado"] == "en_cola"
     from tests.prueba_coordinador import cliente_revisor
-    assert procesar_uno(cliente_revisor(), app.state.perfiles, "w", 360)
+    assert procesar_uno(cliente_revisor(), app.contenedor.perfiles, "w", 360)
     recurso = d.get(f"/asignaturas/{aid}/recursos").json()[0]
     assert (recurso["herramienta"], recurso["ambito_id"], recurso["estado"]) == ("simulacro", "M3", "listo")
 
@@ -67,7 +67,7 @@ def guia(entorno, conn, silabo):
     datos = _respuestas(contexto_momento(silabo, "M3"))["guia_evidencia"]
     assert _momento(d, aid, ["guia_evidencia"]).status_code == 202
     cliente = ClienteSimulado({"worker": lambda m: json.dumps(datos), "revisor": _revisor()})
-    assert procesar_uno(cliente, app.state.perfiles, "w", 360)
+    assert procesar_uno(cliente, app.contenedor.perfiles, "w", 360)
     rid = d.get(f"/asignaturas/{aid}/recursos").json()[0]["id"]
     return d, aid, d.get(f"/asignaturas/{aid}/recursos/{rid}").json()
 
@@ -103,7 +103,7 @@ def test_catalogo_oculta_lo_que_el_silabo_no_permite(entorno, silabo):
     datos = silabo.model_dump()
     datos["proyecto_formativo"]["version"] = "2.0"
     datos["momentos"][1]["rubrica"] = []
-    app.state.asignaturas.guardar("dueno@uti.edu.ec", SilaboUTI.model_validate(datos))
+    app.contenedor.asignaturas.guardar("dueno@uti.edu.ec", SilaboUTI.model_validate(datos))
     ids = {h["id"] for h in d.get(f"/asignaturas/{aid}/herramientas?ambito=momento&id=M3").json()["herramientas"]}
     assert "guia_evidencia" not in ids and "simulacro" in ids
     assert _momento(d, aid, ["guia_evidencia"]).status_code == 422

@@ -6,15 +6,11 @@ gemelo en la conexión del puente, y compara lo que devuelven y cómo quedan las
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-import django.db
 import pytest
 from django.db import connection, connections, transaction
 from django.test.utils import CaptureQueriesContext
-from fastapi import FastAPI
 from psycopg.types.json import Jsonb
-from starlette.testclient import TestClient
 
-from app.api.errores import registrar_errores
 from app.auth import jwt as sesion_jwt
 from app.auth.cuentas import ServicioCuentas
 from app.auth.servicio import AuthError, ServicioAuth, _hash_jti
@@ -495,21 +491,6 @@ def test_cerrar_sincronizacion_en_una_transaccion_con_lock_timeout(conn):
     assert sql[2].startswith("update asignatura set activa_sga")
 
 
-# --- 503 por `django.db.Error` en FastAPI -----------------------------------------------------------------
-
-def test_fastapi_responde_503_ante_un_error_del_orm():
-    app = FastAPI()
-    registrar_errores(app)
-
-    @app.get("/caida")
-    def caida():
-        raise django.db.OperationalError("conexión rechazada")
-
-    with TestClient(app) as c:
-        r = c.get("/caida")
-    assert (r.status_code, r.json()) == (503, {"detail": "Servicio temporalmente no disponible"})
-
-
 # --- Un cupo de `default` a la vez en Django -------------------------------------------------------------
 
 class _ControlOrm:
@@ -605,19 +586,3 @@ def test_limite_json_devuelve_la_conexion_del_registro_del_429(conn):
     assert psycopg_conn is not None and envoltura.connection is None  # Devuelta al pool.
 
 
-def test_fastapi_devuelve_la_conexion_del_registro_del_429(nueva_conexion):
-    """FastAPI: el middleware registra el 429 en un hilo del threadpool; `con_orm` devuelve la conexión."""
-    from app.api.aplicacion import crear_app
-    from app.config import Ajustes
-
-    config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
-                     llm_model="m", api_origen="https://materiales.example", auth_secreto=SECRETO)
-    app = crear_app(config, conexion=nueva_conexion)
-    control = _ControlAgotado()
-    with TestClient(app, base_url="https://materiales.example") as c:
-        app.state.control = control
-        r = c.get("/auth/yo")
-    assert (r.status_code, r.headers["retry-after"], control.estados) == (429, "7", [429])
-    envoltura, psycopg_conn = control.conexiones[0]
-    assert envoltura is not connections["default"]
-    assert psycopg_conn is not None and envoltura.connection is None

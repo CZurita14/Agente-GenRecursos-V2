@@ -197,7 +197,7 @@ def _url(caso, e):
 
 
 def test_inventario_rutas(cliente_api):
-    rutas = rutas_de(cliente_api.api)
+    rutas = rutas_de()
     assert len(rutas) == 46
     assert rutas == RUTAS
 

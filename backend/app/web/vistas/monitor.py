@@ -1,8 +1,8 @@
-"""API UTI v1 del Monitor de Agentes (`/v1/*`): el puerto de `app/api/monitor_uti.py` sobre `app.control.monitor`.
+"""API UTI v1 del Monitor de Agentes (`/v1/*`), sobre `app.control.monitor`.
 
 La sirven la API (`config.urls`, pública para `ControlAcceso`) y el servidor aparte del Monitor
 (`config.urls_monitor`). Se autentica con su propio token Bearer (503 sin token configurado, 401 si no
-coincide); la sesión de los docentes no sirve aquí. Como en FastAPI, `limit` (1..100, omisión 100) y `cursor`
+coincide); la sesión de los docentes no sirve aquí. `limit` (1..100, omisión 100) y `cursor`
 se validan antes del token.
 """
 from __future__ import annotations

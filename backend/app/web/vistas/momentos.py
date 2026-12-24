@@ -1,14 +1,14 @@
-"""Momentos, plan de evaluación y descargas (`/asignaturas/{asig}/…`): el puerto de `app/api/momentos.py`.
+"""Momentos, plan de evaluación y descargas (`/asignaturas/{asig}/…`).
 
-`ControlAcceso` ya exigió la sesión; `request.usuario` es el correo, como `request.state.usuario` en FastAPI.
+`ControlAcceso` ya exigió la sesión; `request.usuario` es el correo, que fija `ControlAcceso`.
 Pertenencia y permisos (404/403, lectura o edición), la norma de evaluación del RRA, el candado del lote
-(alias `candados`, 409 si está ocupado) y el ZIP los decide `ServicioMomentos`, con las mismas llamadas que
-FastAPI: estas vistas solo validan la entrada y dan forma a la respuesta.
+(alias `candados`, 409 si está ocupado) y el ZIP los decide `ServicioMomentos`;
+estas vistas solo validan la entrada y dan forma a la respuesta.
 
-- Los parámetros de ruta y de query se validan con los tipos y límites de FastAPI (`parametro`, `consulta`);
+- Los parámetros de ruta y de query se validan con los tipos y límites de cada vista (`parametro`, `consulta`);
   los cuerpos, con los modelos de `app.web.esquemas`. Lo inválido es 422 «Solicitud no válida», sin eco.
 - El JSON sale con `Response` de DRF (renderer de la Tarea 9). El ZIP es un `HttpResponse` con las cabeceras
-  exactas de FastAPI.
+  exactas del contrato.
 """
 from __future__ import annotations
 
@@ -24,11 +24,11 @@ from app.web import contenedor
 from app.web.esquemas import ContextoMomento, Parcial, PesosDocente
 from app.web.vistas.comun import consulta, cuerpo, descarga, parametro
 
-# Los tipos y límites de los parámetros de `app/api/momentos.py` (`Path`/`Query` con `ge`/`le`).
-NUMERO = Annotated[int, Field(ge=1, le=20)]  # numero: int = Path(ge=1, le=20)
-BLOQUE = Annotated[int, Field(ge=1, le=10)]  # bloque: int = Query(1, ge=1, le=10)
-MOMENTO_LOTE = Annotated[int | None, Field(ge=1, le=99)]  # momento: int | None = Query(None, ge=1, le=99)
-MOMENTO_DESCARGA = Annotated[int | None, Field(ge=1, le=20)]  # Annotated[int | None, Query(ge=1, le=20)] = None
+# Los tipos y límites de los parámetros de ruta y de query.
+NUMERO = Annotated[int, Field(ge=1, le=20)]
+BLOQUE = Annotated[int, Field(ge=1, le=10)]
+MOMENTO_LOTE = Annotated[int | None, Field(ge=1, le=99)]
+MOMENTO_DESCARGA = Annotated[int | None, Field(ge=1, le=20)]
 
 
 def _servicio():

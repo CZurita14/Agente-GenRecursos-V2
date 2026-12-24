@@ -1,16 +1,14 @@
 """El panel de consumo, el Monitor y las sondas sobre el ORM (Tarea 12f) frente al SQL de `7fc20dd`.
 
 La referencia es `tests/datos/sql_7fc20dd/`: los módulos de antes, literales, sobre el puente. Las dos versiones leen
-las mismas filas (ninguna escribe) y se comparan los datos y el JSON que saldría por DRF y por FastAPI. Además:
+las mismas filas (ninguna escribe) y se comparan los datos y el JSON que saldría por DRF y por la API. Además:
 - el tope de 3 s por consulta corta en las dos y no sigue en la conexión;
-- una solicitud ocupa un solo cupo de `default` y lo devuelve, en Django y en FastAPI;
+- una solicitud ocupa un solo cupo de `default` y lo devuelve;
 - `ERRORES_BASE`, `conexion_perdida` y el cierre del puente (`test_sin_psycopg_directo`).
 """
 import ast
 from datetime import date, datetime, timedelta, timezone
-import json
 from pathlib import Path
-import re
 import signal
 import subprocess
 import sys
@@ -21,17 +19,17 @@ from uuid import UUID, uuid4
 import django.db
 from django.db import connection, connections, transaction
 from django.test.utils import CaptureQueriesContext
-from fastapi.encoders import jsonable_encoder
-from fastapi.testclient import TestClient
 import psycopg
 from psycopg.types.json import Jsonb
 import pytest
 from rest_framework.renderers import JSONRenderer
+from starlette.testclient import TestClient
 
 from app.config import Ajustes
 from app.control import monitor, panel
-from app.db.crudo import ERRORES_BASE, conexion_perdida, filas, independiente, lectura
+from app.db.crudo import ERRORES_BASE, conexion_perdida, filas, independiente
 from app.errores import ErrorDominio
+from app.web.codificacion import RenderizadorJSON
 from tests.acceso import dar_acceso
 from tests.datos.sql_7fc20dd import monitor as monitor_sql, panel as panel_sql
 from tests.prueba_worker_django import _en_uso
@@ -54,7 +52,7 @@ def _resultado(funcion, *args):
 
 
 def _iguales(orm, sql):
-    """Los mismos datos, con los mismos tipos y el mismo JSON en DRF y en FastAPI."""
+    """Los mismos datos, con los mismos tipos y el mismo JSON en DRF y en la API."""
     def tipos(x):
         if isinstance(x, dict):
             return {k: tipos(v) for k, v in x.items()}
@@ -62,7 +60,7 @@ def _iguales(orm, sql):
     assert orm == sql
     assert tipos(orm) == tipos(sql)
     assert JSONRenderer().render(orm) == JSONRenderer().render(sql)
-    assert json.dumps(jsonable_encoder(orm)) == json.dumps(jsonable_encoder(sql))
+    assert RenderizadorJSON().render(orm) == RenderizadorJSON().render(sql)
     return orm
 
 
@@ -291,10 +289,8 @@ def test_una_consulta_bloqueada_se_corta_a_los_3_s_como_antes(conn, nueva_conexi
 RUTAS = [("/admin/consumo", {}), ("/consumo", {}), ("/v1/health", None), ("/v1/events", None)]
 
 
-@pytest.mark.parametrize("impl", ["fastapi", "django"])
-def test_una_solicitud_ocupa_un_cupo_y_lo_devuelve(conn, nueva_conexion, monkeypatch, impl):
+def test_una_solicitud_ocupa_un_cupo_y_lo_devuelve(conn, nueva_conexion, monkeypatch):
     """Cuotas, sesión y vista comparten la conexión del ORM; ninguna pide el puente ni la deja prestada."""
-    from app.api.aplicacion import crear_app
     from app.auth.servicio import ServicioAuth
     from tests.contrato.apoyo import app_django
     from tests.contrato.escenario import ADMIN, BASE_URL, SECRETO, TOKEN_MONITOR, config_sga
@@ -302,8 +298,7 @@ def test_una_solicitud_ocupa_un_cupo_y_lo_devuelve(conn, nueva_conexion, monkeyp
     aparte, durante = nueva_conexion(), []
     aparte.close()
     config = config_sga()
-    construir = crear_app if impl == "fastapi" else app_django
-    app = construir(config, conexion=nueva_conexion, transporte=None)
+    app = app_django(config, conexion=nueva_conexion, transporte=None)
     sesion = ServicioAuth(SECRETO, None).sesion_directa(ADMIN)
     connection.close()
     original = filas
@@ -317,7 +312,7 @@ def test_una_solicitud_ocupa_un_cupo_y_lo_devuelve(conn, nueva_conexion, monkeyp
         monkeypatch.setattr(modulo, medir)
     with TestClient(app, base_url=BASE_URL, headers={"Origin": config.api_origen}) as c:
         c.cookies.set("sesion", sesion)
-        # El pool propio de la prueba (bitácoras inyectadas) guarda una conexión: se abre antes de medir.
+        # La primera solicitud abre las conexiones de las bitácoras: antes de medir.
         assert c.get("/auth/yo").status_code == 200
         base = _en_uso()
         for ruta, cabeceras in RUTAS:
@@ -328,26 +323,6 @@ def test_una_solicitud_ocupa_un_cupo_y_lo_devuelve(conn, nueva_conexion, monkeyp
             assert r.status_code == 200, (ruta, r.text)
             assert durante and set(durante) == {base + 1}, ruta
             assert _en_uso() == base, ruta
-
-
-def _ruta_fastapi(modulo, funcion):
-    import importlib
-    return getattr(importlib.import_module(f"app.api.{modulo}"), funcion)
-
-
-@pytest.mark.parametrize("modulo,funcion,params", [("admin", "consumo", {}), ("consumo", "consumo", {}),
-                                                   ("monitor_uti", "salud", {}), ("monitor_uti", "eventos", {"limit": 5})])
-def test_las_rutas_de_fastapi_devuelven_la_conexion_del_hilo(conn, modulo, funcion, params):
-    """`con_orm` en cada ruta. Con la API completa no se ve: el middleware suelta después la del mismo hilo."""
-    from types import SimpleNamespace
-    from tests.contrato.escenario import ADMIN, TOKEN_MONITOR, config_sga
-    solicitud = SimpleNamespace(state=SimpleNamespace(usuario=ADMIN), cookies={},
-                                headers={"authorization": f"Bearer {TOKEN_MONITOR}"},
-                                app=SimpleNamespace(state=SimpleNamespace(config=config_sga())))
-    connection.ensure_connection()
-    base = _en_uso()
-    assert _ruta_fastapi(modulo, funcion)(solicitud, **params)
-    assert connection.connection is None and _en_uso() == base - 1
 
 
 # --- Sondas --------------------------------------------------------------------------------------------------------
@@ -465,10 +440,6 @@ _PSYCOPG_PERMITIDO = {
     # Formato de fila del catálogo de PostgreSQL: comparan el esquema, no son acceso a datos del dominio.
     "app/db/esquema.py": {"psycopg.rows.tuple_row"},
     "app/nucleo/management/commands/adoptar_esquema.py": {"psycopg.rows.tuple_row"},
-    # Se retiran con FastAPI (Tarea 13d): entonces estas entradas sobran y la igualdad de abajo lo exige.
-    "app/db/migrar.py": {"psycopg.errors.Error"},
-    "app/db/pool.py": {"psycopg.errors.Error", "psycopg.errors.InterfaceError", "psycopg.pq.TransactionStatus"},
-    "app/web/contenedor.py": {"conectar"},
 }
 
 
@@ -490,6 +461,33 @@ def test_sin_psycopg_directo():
 def test_la_guarda_ve_cada_forma_de_usar_psycopg(fuente, uso):
     assert uso in _usos_psycopg(fuente)
     assert not _usos_psycopg('"""psycopg y conectar() en un docstring"""\nx = 1  # import psycopg')
+
+
+def _menciones_fastapi(raiz: Path) -> list[str]:
+    """`archivo:línea` de cada mención de FastAPI (código, comentarios o dependencias) en lo que se despliega."""
+    archivos = [*(f for d in ("app", "config") for f in sorted((raiz / d).rglob("*")) if "__pycache__" not in f.parts),
+                raiz / "worker.py", raiz / "manage.py", raiz / "pyproject.toml", raiz / "uv.lock", raiz / "requirements.lock"]
+    return [f"{f.relative_to(raiz).as_posix()}:{n}" for f in archivos if f.is_file()
+            for n, linea in enumerate(f.read_text(encoding="utf-8", errors="ignore").splitlines(), 1)
+            if "fastapi" in linea.lower()]
+
+
+def test_sin_fastapi():
+    """FastAPI se retiró en la Tarea 13d: ni código, ni comentarios, ni dependencias. Sin excepciones. La vuelta atrás
+    usa la imagen de `6853b25` (docs/operacion.md), no este código."""
+    assert _menciones_fastapi(BACKEND) == []
+    assert not (BACKEND / "app" / "api").exists()
+
+
+def test_la_guarda_ve_fastapi(tmp_path):
+    for d in ("app/web", "config"):
+        (tmp_path / d).mkdir(parents=True)
+    for f in ("worker.py", "manage.py", "uv.lock", "requirements.lock"):
+        (tmp_path / f).write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "app/web/a.py").write_text("import os\nfrom fastapi import FastAPI\n", encoding="utf-8")
+    (tmp_path / "config/b.py").write_text("# como FastAPI\n", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text('d = ["fastapi>=0.115"]\n', encoding="utf-8")
+    assert _menciones_fastapi(tmp_path) == ["app/web/a.py:2", "config/b.py:1", "pyproject.toml:1"]
 
 
 def test_no_quedan_interfaces_temporales():

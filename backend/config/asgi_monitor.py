@@ -1,11 +1,11 @@
 """Punto de entrada ASGI del servidor aparte del Monitor de Agentes (uvicorn config.asgi_monitor:application).
 
-Solo la API UTI v1 (`config.urls_monitor`), como `crear_app_monitor` de FastAPI: una sola capa
+Solo la API UTI v1 (`config.urls_monitor`): una sola capa
 (`app.web.middleware.SoloMonitor`) en lugar de `MIDDLEWARE`, así que no hay CORS, control de acceso, cuotas,
 bitácora ni `LimiteJSON`. Puede escuchar en la IP institucional sin exponer el resto de la API, que sigue en
 `config.asgi`.
 
-Cuerpos: las rutas son GET y FastAPI nunca leía el cuerpo. Django, en cambio, lo lee entero (a un archivo
+Cuerpos: las rutas son GET y no usan el cuerpo. Django lo lee entero (a un archivo
 temporal) antes de cualquier middleware; por eso aquí Django recibe siempre una solicitud sin cuerpo y los
 bytes que mande el cliente no se leen (sin tope que vigilar ni disco que llenar).
 

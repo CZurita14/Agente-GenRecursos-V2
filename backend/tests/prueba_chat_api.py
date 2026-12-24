@@ -72,7 +72,7 @@ def test_aclaracion_sin_mutacion_y_dedup_despues_de_procesar(entorno, conn, monk
     _interpretar(monkeypatch, {'accion':'aclarar','mensaje_al_docente':'¿Qué pregunta deseas ajustar?'})
     clave = str(uuid4())
     p = enviar(d,aid,r,peticion_id=clave).json()
-    assert procesar_uno(cliente_revisor(),app.state.perfiles,'chat-test',360)
+    assert procesar_uno(cliente_revisor(),app.contenedor.perfiles,'chat-test',360)
     actual = d.get(f"/asignaturas/{aid}/chat/{p['id']}").json()
     assert actual['estado'] == 'completado'
     assert d.get(f"/asignaturas/{aid}/recursos/{r['id']}").json()['revision']==0
@@ -89,7 +89,7 @@ def test_ajuste_atomico_revalida_y_no_toca_otros_items(entorno, conn, monkeypatc
     monkeypatch.setattr('app.chat.ajustes.regenerar', lambda *args, **kw: (nuevo,{}, {'alcance':[nuevo[0]['item_id']], 'veredictos':[{'item_id':nuevo[0]['item_id'],'revisor':'ok','motivo':''}]}))
     d.post(f"/asignaturas/{aid}/recursos/{r['id']}/validar",json={'revision':0},headers=HEADERS)
     p = enviar(d,aid,r).json()
-    assert procesar_uno(cliente_revisor(),app.state.perfiles,'chat-test',360)
+    assert procesar_uno(cliente_revisor(),app.contenedor.perfiles,'chat-test',360)
     actual = d.get(f"/asignaturas/{aid}/recursos/{r['id']}").json()
     assert actual['revision']==1 and actual['validado'] is False
     assert actual['contenido'][1:] == r['contenido'][1:]
@@ -106,7 +106,7 @@ def test_conflicto_antes_de_procesar_no_pisa_edicion(entorno,conn,monkeypatch):
     nuevo[0]['pregunta'] = '¿Qué procedimiento corresponde para analizar los datos de esta situación?'
     assert d.put(f"/asignaturas/{aid}/recursos/{r['id']}",json={'revision':0,'contenido':nuevo},headers=HEADERS).status_code==200
     monkeypatch.setattr('app.chat.interprete.interpretar', lambda *a, **k: pytest.fail('No debe llamar al modelo'))
-    procesar_uno(cliente_revisor(),app.state.perfiles,'chat-test',360)
+    procesar_uno(cliente_revisor(),app.contenedor.perfiles,'chat-test',360)
     assert d.get(f"/asignaturas/{aid}/chat/{p['id']}").json()['estado']=='conflicto'
     assert d.get(f"/asignaturas/{aid}/recursos/{r['id']}").json()['contenido']==nuevo
 
@@ -139,7 +139,7 @@ def test_recorrido_interprete_worker_y_revisor(entorno,conn,monkeypatch):
             return entrega
     monkeypatch.setitem(WORKERS,'cuestionario',Worker())
     p = enviar(d,aid,r,mensaje='Haz más difícil la pregunta 3').json()
-    procesar_uno(Cliente(),app.state.perfiles,'chat-test',360)
+    procesar_uno(Cliente(),app.contenedor.perfiles,'chat-test',360)
     resultado = d.get(f"/asignaturas/{aid}/chat/{p['id']}").json()
     assert resultado['estado']=='completado', resultado
     actual = d.get(f"/asignaturas/{aid}/recursos/{r['id']}").json()
@@ -168,7 +168,7 @@ def test_concurrencia_durante_modelo_no_publica(entorno,conn,monkeypatch,revocar
         return nuevo,{}, {'veredictos':[]}
     monkeypatch.setattr('app.chat.ajustes.regenerar',durante)
     p = enviar(editor,aid,r).json()
-    procesar_uno(cliente_revisor(),app.state.perfiles,'chat-test',360)
+    procesar_uno(cliente_revisor(),app.contenedor.perfiles,'chat-test',360)
     fila = conn.execute('select estado from chat_pedido where id=%s',(p['id'],)).fetchone()
     assert fila['estado']==('error' if revocar else 'conflicto')
     actual = d.get(f"/asignaturas/{aid}/recursos/{r['id']}").json()
@@ -181,7 +181,7 @@ def test_generar_usa_cola_normal_y_no_duplica(entorno,conn,monkeypatch):
     _interpretar(monkeypatch, {'accion':'generar','mensaje_al_docente':'Generaré un cuestionario.',
         'ambito':{'tipo':'clase','id':'M2-S1'},'herramientas':['cuestionario'],'cantidad':4,'instrucciones':''})
     p = enviar(d,aid).json()
-    procesar_uno(cliente_revisor(),app.state.perfiles,'chat-test',360)
+    procesar_uno(cliente_revisor(),app.contenedor.perfiles,'chat-test',360)
     resultado = d.get(f"/asignaturas/{aid}/chat/{p['id']}").json()
     assert resultado['estado']=='completado' and len(resultado['trabajos'])==1
     assert conn.execute("select count(*) n from trabajo where tipo='generacion'").fetchone()['n']==1
@@ -198,7 +198,7 @@ def test_regeneracion_directa_comparte_ejecutor(entorno,conn,monkeypatch):
     assert d.post(url,json=cuerpo,headers=HEADERS).json()['id']==p.json()['id']
     monkeypatch.setattr('app.chat.interprete.interpretar',lambda *a,**k: pytest.fail('La acción ya está definida'))
     monkeypatch.setattr('app.chat.ajustes.regenerar',lambda *a,**k: (r['contenido'],{},{'veredictos':[]}))
-    procesar_uno(cliente_revisor(),app.state.perfiles,'chat-test',360)
+    procesar_uno(cliente_revisor(),app.contenedor.perfiles,'chat-test',360)
     assert d.get(f"/asignaturas/{aid}/chat/{p.json()['id']}").json()['estado']=='completado'
 
 
@@ -218,9 +218,9 @@ def test_lease_perdido_no_publica_y_recuperacion_no_duplica(entorno,conn,monkeyp
         return nuevo,{}, {'veredictos':[]}
     monkeypatch.setattr('app.chat.ajustes.regenerar',durante)
     p = enviar(d,aid,r).json()
-    procesar_uno(cliente_revisor(),app.state.perfiles,'chat-viejo',360)
+    procesar_uno(cliente_revisor(),app.contenedor.perfiles,'chat-viejo',360)
     assert d.get(f"/asignaturas/{aid}/recursos/{r['id']}").json()['revision']==0
-    procesar_uno(cliente_revisor(),app.state.perfiles,'chat-nuevo',360)
+    procesar_uno(cliente_revisor(),app.contenedor.perfiles,'chat-nuevo',360)
     assert d.get(f"/asignaturas/{aid}/recursos/{r['id']}").json()['revision']==1
     assert conn.execute('select count(*) n from recurso_edicion').fetchone()['n']==1
 
@@ -233,7 +233,7 @@ def test_modelo_invalido_estado_seguro_sin_mutacion(entorno,conn,monkeypatch):
         raise JsonInvalido('CONTENIDO PRIVADO QUE NO DEBE MOSTRARSE')
     monkeypatch.setattr('app.chat.interprete.interpretar',fallar)
     p = enviar(d,aid,r).json()
-    procesar_uno(cliente_revisor(),app.state.perfiles,'chat-test',360)
+    procesar_uno(cliente_revisor(),app.contenedor.perfiles,'chat-test',360)
     resultado = d.get(f"/asignaturas/{aid}/chat/{p['id']}").json()
     assert resultado['estado']=='error' and 'PRIVADO' not in str(resultado)
     assert d.get(f"/asignaturas/{aid}/recursos/{r['id']}").json()['revision']==0
@@ -250,7 +250,7 @@ def test_chat_permite_herramientas_sin_ia_en_momento_restringido(entorno,conn,mo
     _interpretar(monkeypatch, {'accion':'generar','mensaje_al_docente':'Crearé una lista de verificación.',
         'ambito':{'tipo':'momento','id':'M2'},'herramientas':['lista_evidencia'],'cantidad':4,'instrucciones':''})
     p = enviar(d,aid).json()
-    procesar_uno(cliente_revisor(),app.state.perfiles,'chat-test',360)
+    procesar_uno(cliente_revisor(),app.contenedor.perfiles,'chat-test',360)
     resultado = d.get(f"/asignaturas/{aid}/chat/{p['id']}").json()
     assert resultado['estado']=='completado', resultado
     assert conn.execute("select count(*) n from recurso where herramienta='lista_evidencia'").fetchone()['n']==1
@@ -286,5 +286,5 @@ def test_el_chat_no_consulta_el_razonador(entorno, conn, monkeypatch):
 
     monkeypatch.setattr('app.chat.ajustes.regenerar', regenerar)
     enviar(d,aid,r)
-    assert procesar_uno(cliente_revisor(),app.state.perfiles,'chat-test',360,razonador=Vetado())
+    assert procesar_uno(cliente_revisor(),app.contenedor.perfiles,'chat-test',360,razonador=Vetado())
     assert len(recibidos) == 1 and 'razonador' not in recibidos[0]

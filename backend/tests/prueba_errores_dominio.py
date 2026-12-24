@@ -1,9 +1,8 @@
-"""El dominio no debe depender de FastAPI ni de Starlette."""
+"""La aplicación no depende de FastAPI ni de Starlette (que queda solo para el TestClient de las pruebas)."""
 import ast
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1] / "app"
-EXCLUIDOS = {RAIZ / "monitor_servidor.py", RAIZ / "servidor.py"}
 PROHIBIDOS = ("fastapi", "starlette")
 
 
@@ -19,10 +18,8 @@ def _importados(arbol):
 def test_dominio_no_importa_fastapi_ni_starlette():
     infractores = []
     for ruta in sorted(RAIZ.rglob("*.py")):
-        if ruta in EXCLUIDOS or RAIZ / "api" in ruta.parents:
-            continue
         arbol = ast.parse(ruta.read_text(encoding="utf-8"), filename=str(ruta))
         for linea, modulo in _importados(arbol):
             if modulo.split(".")[0] in PROHIBIDOS:
                 infractores.append(f"{ruta.relative_to(RAIZ.parent)}:{linea} importa {modulo}")
-    assert not infractores, "El dominio importa el framework web:\n" + "\n".join(infractores)
+    assert not infractores, "Hay importaciones del framework retirado:\n" + "\n".join(infractores)

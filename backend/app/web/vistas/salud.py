@@ -1,6 +1,6 @@
 """`GET /salud`: estado público del servicio y del modelo; `/salud/vivo` y `/salud/listo` (GET y HEAD): sondas.
 
-Mismo criterio que FastAPI: el modelo configurado debe aparecer en `/models` del servidor de IA y, salvo con
+El modelo configurado debe aparecer en `/models` del servidor de IA y, salvo con
 DeepSeek, servir el contexto de 8192 de los prompts. Sin el modelo responde 503 «degradado». La respuesta
 nunca lleva la URL ni el nombre del modelo.
 """
@@ -32,7 +32,7 @@ def _modelo_disponible(servicios) -> bool:
 
 
 class Salud(APIView):
-    http_method_names = ["get"]  # Como FastAPI: solo GET (HEAD y OPTIONS dan 405).
+    http_method_names = ["get"]  # Solo GET (HEAD y OPTIONS dan 405).
 
     def get(self, request):
         servicios = contenedor.obtener()

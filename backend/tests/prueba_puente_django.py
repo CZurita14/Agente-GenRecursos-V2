@@ -10,6 +10,7 @@ from pydantic import SecretStr
 from app.config import Ajustes
 from app.control.servicio import ControlAcceso
 from app.db.conexion import conectar
+from tests.contrato.apoyo import app_django
 
 
 class _Compartida:
@@ -125,7 +126,7 @@ def test_errores_de_base_conservan_psycopg(bd_django, conn, monkeypatch):
     from psycopg_pool import PoolTimeout
     from starlette.testclient import TestClient
 
-    from app.api.aplicacion import crear_app
+    from tests.contrato.escenario import BASE_URL
 
     def sin_conexion(*_, **__):
         raise PoolTimeout("pool agotado (prueba)")
@@ -136,7 +137,7 @@ def test_errores_de_base_conservan_psycopg(bd_django, conn, monkeypatch):
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1", llm_model="m",
                      auth_secreto=SecretStr("s" * 32))
     try:
-        with TestClient(crear_app(config)) as cliente:
+        with TestClient(app_django(config), base_url=BASE_URL) as cliente:
             monkeypatch.setattr(connections["default"].pool, "getconn", sin_conexion)
             with pytest.raises(PoolTimeout):
                 conectar()
@@ -275,13 +276,12 @@ def test_bitacora_sigue_con_dos_lotes_en_curso(bd_django, monkeypatch):
     from starlette.testclient import TestClient
 
     import worker
-    from app.api.aplicacion import crear_app
     from app.db.crudo import independiente
 
     marca = f"prueba-{uuid.uuid4().hex[:8]}"
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1", llm_model="m",
                      auth_secreto=SecretStr("s" * 32))
-    app = crear_app(config)  # Sin fábrica inyectada: el cableado de producción.
+    app = app_django(config)  # Sin fábrica inyectada: el cableado de producción.
     dentro, soltar = threading.Barrier(3, timeout=20), threading.Event()
     errores = []
 
@@ -292,13 +292,13 @@ def test_bitacora_sigue_con_dos_lotes_en_curso(bd_django, monkeypatch):
 
     def preparar(aid):
         try:
-            app.state.momentos.preparar_parcial(aid, "docente@uti.edu.ec", 1)
+            app.contenedor.momentos.preparar_parcial(aid, "docente@uti.edu.ec", 1)
         except Exception as error:  # pragma: no cover - solo para reportar
             errores.append(error)
 
     monkeypatch.setattr(_PERMISO, _sin_permiso)
-    with TestClient(app):  # La vida de la app crea los servicios.
-        monkeypatch.setattr(app.state.momentos, "lote_parcial", lote_retenido)
+    with TestClient(app):
+        monkeypatch.setattr(app.contenedor.momentos, "lote_parcial", lote_retenido)
         hilos = [threading.Thread(target=preparar, args=(str(uuid.uuid4()),)) for _ in range(2)]
         try:
             for h in hilos:
@@ -309,7 +309,7 @@ def test_bitacora_sigue_con_dos_lotes_en_curso(bd_django, monkeypatch):
                 worker.registrar_llamada_aparte(dict(trabajo_id=None, asignatura_id=None, rol="worker",
                                                      tokens_entrada=1, tokens_salida=1, segundos=0, ok=True,
                                                      modelo=marca))
-                app.state.control.registrar("10.0.0.2", None, marca, "GET", 200, 1)
+                app.contenedor.control.registrar("10.0.0.2", None, marca, "GET", 200, 1)
             with independiente() as c:
                 llamadas = c.execute("select count(*) n from llamada_llm where modelo=%s", (marca,)).fetchone()["n"]
                 accesos = c.execute("select count(*) n from acceso_api where operacion=%s", (marca,)).fetchone()["n"]
@@ -333,18 +333,17 @@ def test_muchos_preparar_a_la_vez_no_se_bloquean(bd_django, monkeypatch):
 
     from starlette.testclient import TestClient
 
-    from app.api.aplicacion import crear_app
     from app.errores import ErrorDominio
 
     n = connections["default"].settings_dict["OPTIONS"]["pool"]["max_size"] + 2
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1", llm_model="m",
                      auth_secreto=SecretStr("s" * 32))
-    app = crear_app(config)  # Cableado de producción: candado por el alias `candados`.
+    app = app_django(config)  # Cableado de producción: candado por el alias `candados`.
     salida = threading.Barrier(n, timeout=10)
 
     def lote_que_usa_la_base(*_):
         # Como el lote real: pide conexiones de `default` mientras el candado sigue tomado.
-        with closing(app.state.conexion()) as c:
+        with closing(conectar()) as c:
             c.autocommit = True
             c.execute("select pg_sleep(0.3)")
         return {"herramientas": [], "costo_usd": 0}
@@ -355,13 +354,13 @@ def test_muchos_preparar_a_la_vez_no_se_bloquean(bd_django, monkeypatch):
         except threading.BrokenBarrierError:
             pass
         try:
-            return app.state.momentos.preparar_parcial(aid, "docente@uti.edu.ec", 1)
+            return app.contenedor.momentos.preparar_parcial(aid, "docente@uti.edu.ec", 1)
         except ErrorDominio as error:
             return error.codigo
 
     monkeypatch.setattr(_PERMISO, _sin_permiso)
     with TestClient(app):
-        monkeypatch.setattr(app.state.momentos, "lote_parcial", lote_que_usa_la_base)
+        monkeypatch.setattr(app.contenedor.momentos, "lote_parcial", lote_que_usa_la_base)
         inicio = time.monotonic()
         with ThreadPoolExecutor(max_workers=n) as hilos:
             futuros = [hilos.submit(preparar, str(uuid.uuid4())) for _ in range(n)]

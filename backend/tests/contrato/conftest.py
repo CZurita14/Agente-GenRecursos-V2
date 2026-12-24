@@ -1,12 +1,11 @@
-"""Fixtures del contrato HTTP: cliente de caja negra sobre la app que elige API_IMPL."""
+"""Fixtures del contrato HTTP: cliente de caja negra sobre la app de Django."""
 from contextlib import ExitStack
 
 import pytest
 from starlette.testclient import TestClient
 
 from app.config import ajustes
-from tests.contrato.apoyo import (ImplementacionAusente, construir_app, fijar_inicio_servicio,
-                                  restituir_base, variables_de_ajustes)
+from tests.contrato.apoyo import app_django, fijar_inicio_servicio, restituir_base, variables_de_ajustes
 from tests.contrato.escenario import (BASE_URL, FabricaConexiones, TransporteIA, config_cuentas_locales,
                                       config_sga, escenario_completo)
 
@@ -52,12 +51,7 @@ def abrir_cliente(conn):
     def abrir(config, sesion: str | None = None, envolver=None) -> TestClient:
         fabrica, ia = FabricaConexiones(conn._esquema), TransporteIA()
         fabricas.append(fabrica)
-        try:
-            app, ausente = construir_app(config, conexion=fabrica, transporte=ia), None
-        except ImplementacionAusente as exc:
-            app, ausente = None, str(exc)
-        if ausente:
-            pytest.fail(ausente, pytrace=False)
+        app = app_django(config, conexion=fabrica, transporte=ia)
         # `envolver` simula el transporte (p. ej. un cliente que envía el cuerpo despacio), no toca la app.
         asgi = envolver(app) if envolver else app
         cliente = pila.enter_context(TestClient(asgi, base_url=BASE_URL, headers={"Origin": config.api_origen}))

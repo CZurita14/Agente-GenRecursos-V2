@@ -1,23 +1,17 @@
-"""Aplicador de migraciones .sql en orden de nombre."""
+"""El migrador SQL de la versión anterior (`app/db/migrar.py` de `6853b25`), solo para las pruebas.
+
+Arma el esquema de cada prueba (fixture `conn`) y hace de base heredada en las de `adoptar_esquema`. En producción
+el esquema lo crea o lo adopta Django (`manage.py adoptar_esquema`).
+"""
 from pathlib import Path
 
 from psycopg.errors import Error as ErrorPsycopg
 
 from app.db.conexion import ConexionDjango
+from app.db.esquema import CANDADO_MIGRACIONES
 
 # Los 23 SQL viven en la app de Django: la migración 0001 de `nucleo` los ejecuta tal cual.
-DIR = Path(__file__).resolve().parents[1] / "nucleo" / "sql"
-# Clave estable compartida por todos los procesos/versiones del migrador.
-CANDADO_MIGRACIONES = 0x47454E524543
-
-
-def migraciones_preparadas(conn: ConexionDjango) -> bool:
-    """Solo lectura; una BD vacía o inaccesible no está preparada."""
-    esperadas = {p.name for p in DIR.glob("*.sql")}
-    if not esperadas:
-        return False
-    hechas = {f["nombre"] for f in conn.execute("select nombre from migracion").fetchall()}
-    return esperadas <= hechas
+DIR = Path(__file__).resolve().parents[1] / "app" / "nucleo" / "sql"
 
 
 def aplicar_migraciones(conn: ConexionDjango) -> list[str]:

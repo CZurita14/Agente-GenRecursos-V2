@@ -2,7 +2,7 @@
 
 - El cuerpo se lee como en FastAPI: sin cuerpo, sin `Content-Type` JSON o con JSON que no es un objeto → 422.
 - Cada vista responde 405 con `Allow` (sin OPTIONS) a los métodos que no declara, también a OPTIONS sin preflight.
-- `rutas_de` lee el URLconf de Django en el formato de FastAPI, solo con los métodos implementados.
+- `rutas_de` lee el URLconf, solo con los métodos implementados.
 - El `{asig}` del menú se valida como el `UUID` de FastAPI (mismas grafías aceptadas, 422 sin eco), y el
   permiso sobre el Proyecto Formativo sigue en el servicio: se compara lado a lado con FastAPI.
 - Recursos, imágenes y exportar: parámetros de query con los límites de FastAPI, cuerpos, permisos, encolado
@@ -13,6 +13,8 @@
 - Chat y regenerar: `limite`, `antes` y `{pedido}` con los límites de FastAPI, los cuerpos (`Pedido`,
   `Regeneracion`), los 202, la deduplicación por `peticion_id` (409), la cuota de pendientes (429 con
   `Retry-After`), la pregunta inexistente (404) y el lector y los ajenos (403), lado a lado con FastAPI.
+
+FastAPI ya se retiró: «lado a lado» es contra sus respuestas grabadas (`tests/referencia_fastapi.py`).
 """
 import pytest
 from starlette.testclient import TestClient
@@ -20,6 +22,7 @@ from starlette.testclient import TestClient
 from tests.contrato.apoyo import app_django
 from tests.contrato.escenario import (BASE_URL, CLAVE_SGA, HASH_IMAGEN, USUARIO_SGA, FabricaConexiones, TransporteIA,
                                       config_cuentas_locales, config_sga)
+from tests.referencia_fastapi import ClienteReferencia
 
 NO_VALIDA = (422, {"detail": "Solicitud no válida"})
 NO_ENCONTRADO = (404, {"detail": "No encontrado"})
@@ -97,10 +100,9 @@ def test_acceso_de_prueba_sin_correo_entra_como_invitado(abrir):
     assert cliente.get("/auth/yo").json()["correo"] == "invitado@uti.edu.ec"
 
 
-def test_rutas_de_lee_el_urlconf(monkeypatch):
+def test_rutas_de_lee_el_urlconf():
     from tests.contrato.apoyo import rutas_de
-    monkeypatch.setenv("API_IMPL", "django")
-    rutas = rutas_de(None)
+    rutas = rutas_de()
     assert ("GET,HEAD", "/salud/vivo") in rutas and ("GET", "/salud") in rutas and ("POST", "/auth/salir") in rutas
     assert {("GET", "/materias"), ("GET", "/asignaturas"), ("GET", "/asignaturas/{asig}/menu")} <= set(rutas)
     assert {("GET", "/asignaturas/{asig}/herramientas"), ("POST", "/asignaturas/{asig}/generar"),
@@ -150,25 +152,15 @@ def test_rutas_de_cuenta_solo_metodos_implementados(monkeypatch):
 # --- asignaturas, menú y materias (10b) --------------------------------------------------------------
 
 def _impl(impl, conn, config, sesion=None, clave=None):
-    """Cliente de la implementación pedida sobre el mismo esquema; lo cierra quien lo pide."""
-    import os
-    from app.api.aplicacion import crear_app
-    from tests.referencia_fastapi import ClienteReferencia
+    """Cliente sobre el esquema de la prueba; lo cierra quien lo pide. El de «fastapi» es otra instancia de Django
+    que coteja cada respuesta con la que FastAPI dio a la misma solicitud (`tests/referencia_fastapi.py`)."""
     fabrica = FabricaConexiones(conn._esquema)
-    if impl == "fastapi" and not os.environ.get("GRABAR_REFERENCIA"):
-        app = app_django(config, conexion=fabrica, transporte=TransporteIA())
-        cliente = ClienteReferencia(app, clave=clave, base_url=BASE_URL, headers={"Origin": config.api_origen}).__enter__()
-        if sesion:
-            cliente.cookies.set("sesion", app.contenedor.auth.sesion_directa(sesion))
-        return cliente, fabrica
-    app = (crear_app(config, transporte=TransporteIA(), conexion=fabrica) if impl == "fastapi"
-           else app_django(config, conexion=fabrica, transporte=TransporteIA()))
-    cliente = (ClienteReferencia(app, clave=clave, base_url=BASE_URL, headers={"Origin": config.api_origen})
-               if impl == "fastapi" else
-               TestClient(app, base_url=BASE_URL, headers={"Origin": config.api_origen})).__enter__()
-    auth = app.state.auth if impl == "fastapi" else app.contenedor.auth
+    app = app_django(config, conexion=fabrica, transporte=TransporteIA())
+    opciones = {"base_url": BASE_URL, "headers": {"Origin": config.api_origen}}
+    cliente = (ClienteReferencia(app, clave=clave, **opciones) if impl == "fastapi" else TestClient(app, **opciones))
+    cliente.__enter__()
     if sesion:
-        cliente.cookies.set("sesion", auth.sesion_directa(sesion))
+        cliente.cookies.set("sesion", app.contenedor.auth.sesion_directa(sesion))
     return cliente, fabrica
 
 
@@ -261,7 +253,7 @@ def test_contexto_tls_se_arma_una_vez(monkeypatch):
     from app.web import contenedor as modulo
     armados = []
     monkeypatch.setattr(modulo, "contexto_tls", lambda estricto: armados.append(estricto) or object())
-    servicios = modulo.Contenedor(config_sga(), None, transporte=None, del_lote=None, control=None, auth=None,
+    servicios = modulo.Contenedor(config_sga(), transporte=None, del_lote=None, control=None, auth=None,
                                   cuentas=None)
     assert servicios._opciones_ia()["verify"] is servicios._opciones_ia()["verify"]
     assert len(armados) == 1
@@ -474,13 +466,13 @@ def test_recursos_405_con_allow_como_fastapi(par, metodo, ruta):
 
 @pytest.mark.parametrize("metodo", ["DELETE", "POST", "HEAD"])
 def test_recurso_405_lista_get_y_put(par, metodo):
-    """`/recursos/{rid}` atiende GET y PUT en una sola vista: `Allow: GET, PUT`. Starlette responde con el
-    `Allow` de la primera ruta que coincide (`GET`); es la única diferencia de `Allow`, y el contrato no la fija."""
+    """`/recursos/{rid}` atiende GET y PUT en una sola vista: `Allow: GET, PUT` (cambio aceptado: FastAPI daba `GET`,
+    la primera ruta que coincidía; el contrato no lo fija)."""
     e, clientes = par.e, par()
     ruta = f"/asignaturas/{e.aid}/recursos/{e.rid}"
     f, d = (clientes[i].request(metodo, ruta) for i in ("fastapi", "django"))
     assert (d.status_code, d.content) == (f.status_code, f.content) and f.status_code == 405
-    assert (f.headers["allow"], d.headers["allow"]) == ("GET", "GET, PUT")
+    assert f.headers["allow"] == d.headers["allow"] == "GET, PUT"
 
 
 @pytest.mark.parametrize("contenido,tipo", [
@@ -488,13 +480,13 @@ def test_recurso_405_lista_get_y_put(par, metodo):
     (b"datos", "application/pdf"), (b"", "text/plain"), (b"sin tipo", None),
 ])
 def test_descarga_arma_las_cabeceras_de_starlette(contenido, tipo):
-    """`descarga` da el mismo `Content-Type`, cuerpo y cabeceras que `fastapi.responses.Response`."""
+    """`descarga` da el mismo `Content-Type`, cuerpo y cabeceras que `starlette.responses.Response`."""
     from django.middleware.common import CommonMiddleware
-    from fastapi.responses import Response as RespuestaFastAPI
+    from starlette.responses import Response as RespuestaStarlette
 
     from app.web.vistas.comun import descarga
     extra = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
-    f = RespuestaFastAPI(contenido, media_type=tipo, headers=extra)
+    f = RespuestaStarlette(contenido, media_type=tipo, headers=extra)
     d = CommonMiddleware(lambda r: descarga(contenido, tipo, extra)).process_response(None, descarga(contenido, tipo, extra))
     assert sorted((k.lower(), v) for k, v in d.items()) == sorted((k, v) for k, v in f.headers.items())
     assert d.content == f.body
@@ -507,9 +499,8 @@ CONTEXTO = ("En este momento los estudiantes trabajan con datos de una cooperati
 
 
 def _servicio_momentos(cliente):
-    """El `ServicioMomentos` de la app detrás del cliente (FastAPI: `app.state`; Django: el contenedor)."""
-    app = cliente.app
-    return app.contenedor.momentos if hasattr(app, "contenedor") else app.state.momentos
+    """El `ServicioMomentos` de la app detrás del cliente."""
+    return cliente.app.contenedor.momentos
 
 
 def _entradas_zip(datos):
@@ -603,13 +594,12 @@ def test_preparar_parcial_con_el_candado_ocupado_409_como_fastapi(par, conn):
     assert conn.execute("select count(*) n from trabajo").fetchone()["n"] == antes
 
 
-@pytest.mark.parametrize("primero", ["fastapi", "django"])
-def test_preparar_parcial_concurrente_entre_implementaciones(par, primero):
-    """Mientras una implementación prepara el lote (candado tomado), la otra recibe 409; al terminar, 202."""
+def test_preparar_parcial_concurrente_entre_instancias(par):
+    """Mientras una instancia de la API prepara el lote (candado tomado), la otra recibe 409; al terminar, 202."""
     import threading
     e, clientes = par.e, par()
     ruta = f"/asignaturas/{e.aid}/plan-evaluacion/lote"
-    segundo = "django" if primero == "fastapi" else "fastapi"
+    primero, segundo = "fastapi", "django"
     servicio = _servicio_momentos(clientes[primero])
     original, dentro, soltar = servicio.lote_parcial, threading.Event(), threading.Event()
 
@@ -814,7 +804,7 @@ def test_momentos_405_con_allow_como_fastapi(par, metodo, ruta):
     assert f.status_code == 405
 
 
-@pytest.mark.parametrize("metodo,ruta,fastapi,django", [
+@pytest.mark.parametrize("metodo,ruta,fastapi,django", [  # `fastapi`: el `Allow` que daba (queda en la grabación).
     ("GET", "plan-evaluacion/pesos", "PUT", "PUT, DELETE"), ("POST", "plan-evaluacion/pesos", "PUT", "PUT, DELETE"),
     ("PUT", "plan-evaluacion/lote", "GET", "GET, POST"), ("DELETE", "plan-evaluacion/lote", "GET", "GET, POST"),
     ("HEAD", "plan-evaluacion/lote", "GET", "GET, POST"),
@@ -826,7 +816,7 @@ def test_pesos_y_lote_405_listan_los_metodos_de_la_vista(par, metodo, ruta, fast
     ruta = f"/asignaturas/{e.aid}/{ruta}"
     f, d = (clientes[i].request(metodo, ruta) for i in ("fastapi", "django"))
     assert (d.status_code, d.content) == (f.status_code, f.content) and f.status_code == 405
-    assert (f.headers["allow"], d.headers["allow"]) == (fastapi, django)
+    assert f.headers["allow"] == d.headers["allow"] == django and fastapi in django
 
 # --- chat y regenerar (10e) ---------------------------------------------------------------------------
 
@@ -1018,7 +1008,7 @@ def test_chat_405_con_allow(par):
     for metodo, ruta, fastapi, django in casos:
         f, d = (clientes[i].request(metodo, f"/asignaturas/{e.aid}/{ruta}") for i in ("fastapi", "django"))
         assert (d.status_code, d.content) == (f.status_code, f.content) and f.status_code == 405, (metodo, ruta)
-        assert (f.headers["allow"], d.headers["allow"]) == (fastapi, django), (metodo, ruta)
+        assert f.headers["allow"] == d.headers["allow"] == django and fastapi in django, (metodo, ruta)
 
 
 def test_chat_y_regenerar_comparten_el_cupo_por_hora(par, conn):
@@ -1071,11 +1061,10 @@ def test_sin_vistas_async(urlconf):
     assert async_ == []
 
 
-def test_inventario_de_django_igual_a_fastapi(monkeypatch):
+def test_inventario_de_django_igual_a_fastapi():
     from tests.contrato.apoyo import rutas_de
     from tests.contrato.prueba_contrato_rutas import RUTAS
-    monkeypatch.setenv("API_IMPL", "django")
-    assert rutas_de(None) == RUTAS and len(RUTAS) == 46
+    assert rutas_de() == RUTAS and len(RUTAS) == 46
 
 
 def test_urls_del_monitor_solo_v1():

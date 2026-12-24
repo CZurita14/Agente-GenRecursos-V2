@@ -1,7 +1,7 @@
 """Contrato de seguridad: origen, sesión, cuotas, límites de cuerpo, errores, CORS y cookies.
 
-Aserciones exactas (código, cuerpo y cabeceras). Lo que el plan acepta cambiar con Django lleva
-el comentario `# Django: cambio aceptado — …`; aquí se fija lo que hace FastAPI hoy.
+Aserciones exactas (código, cuerpo y cabeceras). Las dos diferencias aceptadas al pasar de FastAPI a Django
+llevan el comentario `# Cambio aceptado — …`.
 """
 import re
 from uuid import uuid4
@@ -11,7 +11,7 @@ import pytest
 
 from app.llm.cliente import ServidorNoDisponible
 from app.recursos.servicio import ServicioRecursos
-from tests.contrato.apoyo import api_impl, esperar_minuto_holgado, tumbar_base
+from tests.contrato.apoyo import esperar_minuto_holgado, tumbar_base
 from tests.contrato.escenario import (CLAVE_SGA, CUENTA_LOCAL, HASH_IMAGEN, MODELO, TOKEN_MONITOR, USUARIO_SGA,
                                       config_cuentas_locales, config_sga)
 
@@ -255,13 +255,9 @@ def test_post_anonimo_grande_413(abrir_cliente):
 def test_post_anonimo_grande_a_ruta_protegida(escenario, abrir_cliente):
     c = abrir_cliente(config_sga(api_json_max_bytes=1024))
     r = c.post(_generar(escenario), content=b"x" * 1025, headers={"Content-Type": "application/json"})
-    # Django: cambio aceptado — LimiteJSON corre antes de autenticar, así que esto pasa a 413
-    # «Solicitud demasiado grande» (con CORS). En FastAPI la sesión se comprueba primero.
-    if api_impl() == "django":
-        assert (r.status_code, r.json()) == (413, {"detail": "Solicitud demasiado grande"})
-        assert r.headers["access-control-allow-origin"] == ORIGEN
-    else:
-        assert (r.status_code, r.json()) == (401, SESION_REQUERIDA)
+    # Cambio aceptado — LimiteJSON corre antes de autenticar: 413 (con CORS) y no 401.
+    assert (r.status_code, r.json()) == (413, {"detail": "Solicitud demasiado grande"})
+    assert r.headers["access-control-allow-origin"] == ORIGEN
 
 
 def test_content_length_invalido_400(escenario, abrir_cliente):
@@ -424,12 +420,9 @@ def test_ruta_desconocida_404_json(escenario, abrir_cliente):
 def test_ruta_con_barra_final(escenario, abrir_cliente):
     c = abrir_cliente(config_sga(), escenario.sesion_docente)
     r = c.get("/auth/yo/", follow_redirects=False)
-    # Django: cambio aceptado — una ruta con barra final da 404 JSON en lugar de esta redirección 307.
-    if api_impl() == "django":
-        assert (r.status_code, r.json()) == (404, {"detail": "Not Found"})
-        assert r.headers["content-type"] == "application/json" and "location" not in r.headers
-    else:
-        assert r.status_code == 307 and r.headers["location"] == "https://api.test/auth/yo"
+    # Cambio aceptado — una ruta con barra final da 404 JSON y no una redirección 307.
+    assert (r.status_code, r.json()) == (404, {"detail": "Not Found"})
+    assert r.headers["content-type"] == "application/json" and "location" not in r.headers
 
 
 def test_metodo_no_permitido_405_json(escenario, abrir_cliente):

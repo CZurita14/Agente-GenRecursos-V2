@@ -4,13 +4,14 @@ from uuid import uuid4
 
 import pytest
 from django.db import transaction
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 from app.errores import ErrorDominio
 
-from app.api.aplicacion import crear_app
 from app.auth.servicio import ServicioAuth
 from app.config import Ajustes
 from app.asignaturas.servicio import exigir_acceso
+from tests.contrato.apoyo import app_django
+from tests.contrato.escenario import BASE_URL
 from tests.acceso import dar_acceso, quitar_acceso
 from tests.silabos import subir
 
@@ -22,10 +23,10 @@ def entorno(nueva_conexion):
     auth = ServicioAuth("s" * 48, bitacora=lambda: closing(nueva_conexion()))
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                      llm_model="m", api_origen=ORIGEN, auth_secreto="s" * 48)
-    app = crear_app(config, auth=auth, conexion=nueva_conexion)
+    app = app_django(config, auth=auth, conexion=nueva_conexion)
 
     def cliente(correo):
-        c = TestClient(app, base_url=ORIGEN)
+        c = TestClient(app, base_url=BASE_URL)
         c.cookies.set("sesion", auth.sesion_directa(correo))
         return c
 

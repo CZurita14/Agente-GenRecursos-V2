@@ -1,9 +1,9 @@
-"""Piezas del contrato que dependen de la implementación (API_IMPL) y comparación con el golden.
+"""Piezas del contrato: la app, el inventario de rutas, la base caída y la comparación con el golden.
 
-- `API_IMPL=fastapi` (por omisión) construye la app con `crear_app`.
-- `API_IMPL=django` usa `config.asgi.application` con un contenedor propio por cliente (`app_django`). Con la
-  10f están las 46 rutas: el inventario de `rutas_de` (que lee el URLconf) es el mismo que el de FastAPI.
-- `CONTRATO_REGENERAR=1` reescribe los golden (solo con FastAPI). Cualquier otro valor compara.
+- `app_django` usa `config.asgi.application` con un contenedor propio por cliente.
+- `rutas_de` lee las 46 rutas del URLconf.
+- `CONTRATO_REGENERAR=1` reescribe los golden. Se grabaron con la API anterior (FastAPI): regenerarlos es cambiar el
+  contrato, y solo se hace si el cambio es deseado. Cualquier otro valor compara.
 """
 from __future__ import annotations
 
@@ -19,25 +19,11 @@ import psycopg
 import pytest
 
 GOLDEN = Path(__file__).resolve().parent / "golden"
-IMPLEMENTACIONES = ("fastapi", "django")
-
-
-class ImplementacionAusente(RuntimeError):
-    """La implementación pedida en API_IMPL aún no existe."""
-
-
-def api_impl() -> str:
-    impl = os.environ.get("API_IMPL", "fastapi").strip().lower() or "fastapi"
-    if impl not in IMPLEMENTACIONES:
-        raise ImplementacionAusente(f"API_IMPL={impl!r} no es válida; use una de {IMPLEMENTACIONES}")
-    return impl
-
-
 def regenerar() -> bool:
     return os.environ.get("CONTRATO_REGENERAR") == "1"
 
 
-# --- App por implementación ---------------------------------------------------------------------
+# --- La app -------------------------------------------------------------------------------------
 
 class AppDjango:
     """La app ASGI de Django (`config.asgi.application`) con su propio contenedor de servicios.
@@ -60,44 +46,24 @@ class AppDjango:
             modulo.fijar(anterior)
 
 
-def app_django(config, *, conexion, transporte) -> AppDjango:
+def app_django(config, *, conexion=None, transporte=None, auth=None) -> AppDjango:
+    """La app con sus servicios. Sin `conexion`, el cableado de producción; con ella, las bitácoras van por ahí."""
     from app.web.contenedor import construir
-    servicios = construir(config, transporte=transporte, conexion=conexion)
+    servicios = construir(config, transporte=transporte, auth=auth, conexion=conexion)
     servicios.iniciar()
     return AppDjango(servicios)
 
 
-def construir_app(config, *, conexion, transporte):
-    """App ASGI de la implementación elegida, sobre la base de la prueba y la IA simulada."""
-    impl = api_impl()
-    if impl == "fastapi":
-        from app.api.aplicacion import crear_app
-        return crear_app(config, transporte=transporte, conexion=conexion)
-    return app_django(config, conexion=conexion, transporte=transporte)
-
-
-def rutas_de(app) -> list[tuple[str, str]]:
-    """(métodos separados por coma, ruta) de cada ruta declarada, en el formato de FastAPI."""
-    impl = api_impl()
-    if impl == "fastapi":
-        from fastapi.routing import APIRoute
-
-        def recorrer(rutas, prefijo=""):
-            for r in rutas:
-                if isinstance(r, APIRoute):
-                    yield ",".join(sorted(r.methods)), prefijo + r.path
-                elif hasattr(r, "original_router"):  # FastAPI 0.165: include_router deja un _IncludedRouter
-                    yield from recorrer(r.original_router.routes, prefijo + r.include_context.prefix)
-        return sorted(recorrer(app.routes))
+def rutas_de() -> list[tuple[str, str]]:
+    """(métodos separados por coma, ruta) de cada ruta declarada en el URLconf."""
     return sorted(_rutas_django())
 
 
 def _rutas_django():
-    """Lo mismo desde el URLconf de Django: `<str:asig>` se escribe `{asig}` y cada método va en su tupla.
+    """`<str:asig>` se escribe `{asig}` y cada método va en su tupla.
 
-    FastAPI declara una ruta por método (salvo las sondas, que declaran GET y HEAD juntos); una vista de DRF
-    atiende varios métodos. Por eso cada método sale por separado y HEAD solo aparece unido a GET cuando la
-    vista lo declara (las sondas). OPTIONS no cuenta: ninguna ruta de FastAPI lo declara.
+    Una vista de DRF atiende varios métodos: cada uno sale por separado y HEAD solo aparece unido a GET cuando la
+    vista lo declara (las sondas). OPTIONS no cuenta: ninguna ruta lo declara.
 
     Solo cuentan los métodos de `http_method_names` que la vista implementa (`hasattr`). HEAD declarado cuenta
     si hay `get`: Django lo atiende con `get`. Sin declararlo en `http_method_names`, HEAD no cuenta (405).
@@ -129,12 +95,11 @@ _PARCHES_BASE: list = []
 def tumbar_base(cliente) -> None:
     """Punto de extensión «base caída»: cierra lo abierto y hace fallar las conexiones nuevas.
 
-    - El puente y las bitácoras: la fábrica inyectada levanta `psycopg.OperationalError` y el pool suelta sus
-      conexiones (FastAPI: `app.state.conexion`; Django: la de su contenedor).
+    - Las bitácoras: la fábrica inyectada levanta `psycopg.OperationalError`.
     - El ORM (cuotas, sesión, auth, cuentas y lo convertido en la 12a–c): `get_new_connection` del backend de
       PostgreSQL levanta `psycopg.OperationalError` (Django lo entrega como `django.db.OperationalError`) y se
-      cierran las conexiones del ORM de este hilo. Las de los hilos de las rutas ya se cerraron al terminar su
-      solicitud (`request_finished` en Django, `con_orm` en FastAPI). El parche lo deshace `_base_restituida`
+      cierran las conexiones del ORM de este hilo. Las de los hilos de las vistas ya se cerraron al terminar su
+      solicitud (`request_finished`). El parche lo deshace `_base_restituida`
       (conftest del contrato) al terminar la prueba.
     """
     from django.db import connections
@@ -144,10 +109,6 @@ def tumbar_base(cliente) -> None:
         raise psycopg.OperationalError("conexión rechazada (base caída en la prueba)")
 
     cliente.fabrica.caida = True
-    if api_impl() == "fastapi":
-        cliente.api.state.conexion.cerrar()
-    else:
-        cliente.api.contenedor.conexion.cerrar()
     parche = pytest.MonkeyPatch()
     parche.setattr(DatabaseWrapper, "get_new_connection", caida)
     _PARCHES_BASE.append(parche)
@@ -166,7 +127,7 @@ INICIO_FIJO = datetime(2026, 1, 1, tzinfo=UTC)
 def fijar_inicio_servicio(monkeypatch) -> None:
     """Fija el instante de `servicio.iniciado` de /v1/events antes de sembrar el escenario.
 
-    Se toma al importar `app.control.monitor` (`INICIO_SERVICIO`), que comparten FastAPI y Django. Según qué
+    Se toma al importar `app.control.monitor` (`INICIO_SERVICIO`). Según qué
     prueba importe primero el módulo, el evento quedaba antes o después de lo sembrado y cambiaba de lugar en
     el golden.
     """
@@ -177,7 +138,7 @@ def fijar_inicio_servicio(monkeypatch) -> None:
 def esperar_minuto_holgado(margen_s: float = 3.0) -> None:
     """Las cuotas cuentan en ventanas fijas alineadas al minuto (control/limites.py). Si faltan menos de
     `margen_s` segundos para el siguiente minuto, espera a que cambie: así dos solicitudes seguidas caen
-    en la misma ventana. Sirve para cualquier implementación."""
+    en la misma ventana."""
     resto = 60 - time.time() % 60
     if resto < margen_s:
         time.sleep(resto + 0.2)
@@ -268,12 +229,10 @@ def _canonico(valor) -> str:
 def comparar_golden(nombre: str, observado: dict) -> None:
     ruta = GOLDEN / f"{nombre}.json"
     if regenerar():
-        if api_impl() != "fastapi":
-            raise ImplementacionAusente("El golden solo se regenera con API_IMPL=fastapi")
         GOLDEN.mkdir(exist_ok=True)
         ruta.write_text(_canonico(observado) + "\n", encoding="utf-8", newline="\n")
         return
-    assert ruta.exists(), f"Falta {ruta.name}; se genera con CONTRATO_REGENERAR=1 y API_IMPL=fastapi"
+    assert ruta.exists(), f"Falta {ruta.name}; se genera con CONTRATO_REGENERAR=1"
     esperado, actual = _canonico(json.loads(ruta.read_text(encoding="utf-8"))), _canonico(observado)
     if actual != esperado:
         diferencias = "\n".join(difflib.unified_diff(esperado.splitlines(), actual.splitlines(), "golden", "respuesta",

@@ -1,13 +1,13 @@
-"""Chat de ajustes y regenerar una pregunta (`/asignaturas/{aid}/…`): el puerto de `app/api/chat.py`.
+"""Chat de ajustes y regenerar una pregunta (`/asignaturas/{aid}/…`).
 
-`ControlAcceso` ya exigió la sesión; `request.usuario` es el correo, como `request.state.usuario` en FastAPI.
+`ControlAcceso` ya exigió la sesión; `request.usuario` es el correo, que fija `ControlAcceso`.
 Pertenencia y permisos (404/403, siempre con `editar=True`), la deduplicación por `peticion_id` (409), las
-cuotas (429 con `Retry-After`) y el encolado los decide `ServicioChat`, con las mismas llamadas que FastAPI.
+cuotas (429 con `Retry-After`) y el encolado los decide `ServicioChat`.
 Ninguna llamada al modelo ocurre en HTTP: el pedido queda en la cola y lo atiende el worker.
 
-- Los parámetros de ruta y de query se validan con los tipos y límites de FastAPI (`parametro`, `consulta`);
+- Los parámetros de ruta y de query se validan con los tipos y límites de cada vista (`parametro`, `consulta`);
   los cuerpos, con `Pedido` y `Regeneracion` de `app.web.esquemas`. Lo inválido es 422 «Solicitud no válida».
-- Enviar y regenerar responden 202, como en FastAPI.
+- Enviar y regenerar responden 202.
 """
 from __future__ import annotations
 
@@ -23,13 +23,13 @@ from app.web import contenedor
 from app.web.esquemas import Pedido, Regeneracion
 from app.web.vistas.comun import consulta, cuerpo, parametro
 
-# Los límites de `historial` en `app/api/chat.py` (`Query` con `ge`/`le`).
-LIMITE = Annotated[int, Field(ge=1, le=50)]  # limite: int = Query(20, ge=1, le=50)
-ANTES = Annotated[int | None, Field(ge=1, le=9223372036854775807)]  # antes: int | None = Query(None, ge=1, le=…)
+# Los límites de los parámetros de `historial`.
+LIMITE = Annotated[int, Field(ge=1, le=50)]
+ANTES = Annotated[int | None, Field(ge=1, le=9223372036854775807)]
 
 
 def _servicio() -> ServicioChat:
-    # Como FastAPI (`ServicioChat(request.app.state.recursos)`): un servicio por solicitud sobre los recursos.
+    # Un servicio por solicitud sobre los recursos.
     return ServicioChat(contenedor.obtener().recursos)
 
 

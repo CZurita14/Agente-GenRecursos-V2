@@ -9,7 +9,7 @@ deja de valer al instante. No se usa la lista negra de simplejwt.
 - `jti_de` no levanta ante una entrada mala: lo que no sea un token propio y vigente da `None`. Un fallo de
   configuración o de importación sí se propaga.
 
-simplejwt se importa al primer uso: necesita Django listo, y la API FastAPI importa este módulo antes de
+simplejwt se importa al primer uso: necesita Django listo, y este módulo puede importarse antes de
 `django.setup()`.
 """
 from __future__ import annotations

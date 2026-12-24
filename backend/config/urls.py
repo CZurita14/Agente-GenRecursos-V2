@@ -1,9 +1,9 @@
-"""Rutas de Django. FastAPI sigue sirviendo la API hasta el corte; la Tarea 10 agrega el resto de las vistas.
+"""Rutas de la API.
 
 `/v1/*` son las mismas rutas del servidor del Monitor (`config.urls_monitor`). `/esquema` solo con `DEBUG`.
 
 Sin barra final (`APPEND_SLASH = False`). Lo que no existe responde 404 JSON y un fallo no previsto 500 JSON,
-con los textos de FastAPI.
+con los textos del contrato.
 """
 from django.conf import settings
 from django.urls import path

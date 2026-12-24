@@ -8,15 +8,16 @@ from pathlib import Path
 import time
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from app.agentes.facultades import cargar_catalogo, cargar_perfiles
-from app.api.aplicacion import crear_app
 from app.asignaturas.servicio import ServicioAsignaturas
 from app.auth.servicio import AuthError, ServicioAuth, normalizar_correo
 from app.config import RAIZ, Ajustes
 from app.sga import SGAError, SGANoDisponible
 from app.sga.simulado import ProveedorSimulado
+from tests.contrato.apoyo import app_django
+from tests.contrato.escenario import BASE_URL
 
 CORREO = "docente@uti.edu.ec"
 ORIGEN = {"Origin": "https://materiales.example"}
@@ -306,7 +307,7 @@ def test_sesion_se_renueva_por_actividad_y_logout_revoca(auth, reloj):
 def web(auth, nueva_conexion):
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                      llm_model="m", api_origen="https://materiales.example", auth_secreto="s" * 48)
-    with TestClient(crear_app(config, auth=auth, conexion=nueva_conexion), base_url="https://materiales.example") as c:
+    with TestClient(app_django(config, auth=auth, conexion=nueva_conexion), base_url=BASE_URL) as c:
         yield c
 
 
@@ -351,8 +352,8 @@ def test_http_sga_caido_503_sin_cookie(nueva_conexion, asignaturas):
     servicio = ServicioAuth("s" * 48, SGACaido(SGA), asignaturas, bitacora=lambda: closing(nueva_conexion()))
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                      llm_model="m", api_origen="https://materiales.example", auth_secreto="s" * 48)
-    with TestClient(crear_app(config, auth=servicio, conexion=nueva_conexion),
-                    base_url="https://materiales.example") as c:
+    with TestClient(app_django(config, auth=servicio, conexion=nueva_conexion),
+                    base_url=BASE_URL) as c:
         r = c.post("/auth/ingresar", json={"usuario": USUARIO, "clave": CLAVE}, headers=ORIGEN)
         assert r.status_code == 503 and "set-cookie" not in r.headers
 
@@ -380,7 +381,7 @@ def _app_prueba(nueva_conexion, auth, **extra):
     config = Ajustes(_env_file=None, database_url="postgresql://no-usar", llm_base_url="http://m/v1", llm_model="m",
                      api_origen="http://localhost:5173", entorno="desarrollo",
                      auth_secreto="s" * 16 + "x" * 16, **extra)
-    return TestClient(crear_app(config, auth=auth, conexion=nueva_conexion), base_url="https://testserver")
+    return TestClient(app_django(config, auth=auth, conexion=nueva_conexion), base_url=BASE_URL)
 
 
 ORIGEN_PRUEBA = {"Origin": "http://localhost:5173"}
@@ -479,8 +480,8 @@ def test_http_el_usuario_llega_al_sga_sin_cambiar_mayusculas(nueva_conexion, asi
     servicio = ServicioAuth("s" * 48, sga, asignaturas, bitacora=lambda: closing(nueva_conexion()))
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                      llm_model="m", api_origen="https://materiales.example", auth_secreto="s" * 48)
-    with TestClient(crear_app(config, auth=servicio, conexion=nueva_conexion),
-                    base_url="https://materiales.example") as c:
+    with TestClient(app_django(config, auth=servicio, conexion=nueva_conexion),
+                    base_url=BASE_URL) as c:
         r = c.post("/auth/ingresar", json={"usuario": " Docente.UNO ", "clave": "mala"}, headers=ORIGEN)
     assert r.status_code == 401 and sga.usuarios == ["Docente.UNO"]
 
@@ -495,8 +496,8 @@ def test_ingreso_y_get_materias_dan_el_mismo_orden(web, auth):
 def test_el_presupuesto_de_sincronizacion_sale_de_la_configuracion(nueva_conexion):
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1", llm_model="m",
                      api_origen="https://materiales.example", auth_secreto="s" * 48, sga_sincronizacion_max_s=30)
-    app = crear_app(config, conexion=nueva_conexion)
-    assert app.state.auth.sincronizacion_max_s == 30
+    app = app_django(config, conexion=nueva_conexion)
+    assert app.contenedor.auth.sincronizacion_max_s == 30
 
 
 # --- Registro de ingresos ---

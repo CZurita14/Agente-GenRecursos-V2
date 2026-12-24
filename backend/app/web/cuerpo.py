@@ -1,7 +1,7 @@
 """`LimiteJSON` en ASGI puro: la primera capa de la app Django, antes de que Django lea el cuerpo.
 
 Django lee el cuerpo completo antes de pasar por sus middlewares, así que el tope del cuerpo no puede vivir
-en `ControlAcceso`. Por eso, a diferencia de FastAPI (donde corría después de autenticar), aquí corre antes:
+en `ControlAcceso`. Por eso corre antes de autenticar:
 un POST anónimo demasiado grande recibe 413 en lugar de 401 (cambio aceptado y fijado por el contrato).
 
 Para POST, PUT y PATCH, en este orden:
@@ -15,9 +15,9 @@ Para POST, PUT y PATCH, en este orden:
 Cualquier otro método (GET, HEAD, DELETE, OPTIONS…) que declare `Content-Length > 0` o `Transfer-Encoding`
 pasa por los pasos 2 y 3 con el mismo tope y el mismo plazo, sin cobrar cuota (las sondas siguen libres; la
 cuota de estos métodos la cobra `ControlAcceso`). Los bytes se leen y se descartan sin guardarlos, y Django
-recibe un cuerpo vacío, como FastAPI, que nunca los leía. Sin esto, Django volcaría cualquier cuerpo a un
+recibe un cuerpo vacío. Sin esto, Django volcaría cualquier cuerpo a un
 archivo temporal antes de sus middlewares: un cliente anónimo podría llenar el disco u ocupar la conexión
-goteando bytes. Solo el 413 y el 408 difieren de FastAPI.
+goteando bytes.
 
 `control.ip` y `control.registrar` corren en el ejecutor por omisión (`thread_sensitive=False`): fuera del
 ciclo de una solicitud de Django no hay `ThreadSensitiveContext`, y con el valor por omisión todas las
@@ -75,7 +75,7 @@ def _soltando_orm(funcion):
     """Para lo que corre en un hilo del ejecutor fuera del ciclo de una solicitud (sin `request_finished`).
 
     `close_old_connections()` al entrar descarta una conexión del ORM rota y al salir la devuelve al pool
-    (`CONN_MAX_AGE = 0`), como `con_orm` en las rutas de FastAPI.
+    (`CONN_MAX_AGE = 0`).
     """
     def envoltura(*args, **kwargs):
         close_old_connections()

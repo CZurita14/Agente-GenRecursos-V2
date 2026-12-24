@@ -4,15 +4,16 @@ import json
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from app.agentes.facultades import cargar_catalogo, cargar_perfiles
-from app.api.aplicacion import crear_app
 from app.asignaturas import pdf
 from app.asignaturas.servicio import ServicioAsignaturas
 from app.auth.servicio import ServicioAuth
 from app.config import RAIZ, Ajustes
 from app.sga.simulado import ProveedorSimulado
+from tests.contrato.apoyo import app_django
+from tests.contrato.escenario import BASE_URL
 
 SGA = Path(__file__).parent / "fixtures" / "sga"
 ADMIN = "admin@uti.edu.ec"
@@ -37,13 +38,13 @@ def cliente(nueva_conexion):
                                           cargar_perfiles(RAIZ / "agentes"))
         auth = ServicioAuth("s" * 48, ProveedorSimulado(SGA), asignaturas,
                             cuentas_locales=config.cuentas_locales, bitacora=lambda: closing(nueva_conexion()))
-        return TestClient(crear_app(config, auth=auth, conexion=nueva_conexion), base_url="https://testserver")
+        return TestClient(app_django(config, auth=auth, conexion=nueva_conexion), base_url=BASE_URL)
     return _crear
 
 
 def _como(c, correo):
     c.cookies.clear()
-    c.cookies.set("sesion", c.app.state.auth.sesion_directa(correo))
+    c.cookies.set("sesion", c.app.contenedor.auth.sesion_directa(correo))
 
 
 def _ingresar(c, usuario, clave):
@@ -115,16 +116,16 @@ def test_restablecer_y_desactivar_cierran_sesiones(cliente):
     with cliente(cuentas_locales=True) as c:
         _como(c, ADMIN)
         c.post("/admin/cuentas", json={"correo": DOCENTE, "clave": CLAVE}, headers=ORIGEN)
-        docente = c.app.state.auth.ingresar(DOCENTE, CLAVE)
+        docente = c.app.contenedor.auth.ingresar(DOCENTE, CLAVE)
         assert c.post(f"/admin/cuentas/{DOCENTE}/clave", json={"clave": NUEVA}, headers=ORIGEN).status_code == 204
-        assert c.app.state.auth.identificar(docente) is None
+        assert c.app.contenedor.auth.identificar(docente) is None
         assert _ingresar(c, DOCENTE, NUEVA).status_code == 200
         assert c.get("/auth/yo").json()["cambiar_clave"] is True
 
         _como(c, ADMIN)
-        docente = c.app.state.auth.ingresar(DOCENTE, NUEVA)
+        docente = c.app.contenedor.auth.ingresar(DOCENTE, NUEVA)
         assert c.post(f"/admin/cuentas/{DOCENTE}/estado", json={"activa": False}, headers=ORIGEN).status_code == 204
-        assert c.app.state.auth.identificar(docente) is None
+        assert c.app.contenedor.auth.identificar(docente) is None
         assert _ingresar(c, DOCENTE, NUEVA).status_code == 401  # Igual que una clave errada.
         _como(c, ADMIN)
         assert c.post("/admin/cuentas/nadie@uti.edu.ec/estado", json={"activa": True}, headers=ORIGEN).status_code == 404

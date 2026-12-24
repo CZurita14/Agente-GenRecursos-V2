@@ -1,4 +1,4 @@
-"""Settings de Django: el stack institucional conviviendo con la API FastAPI.
+"""Settings de Django: el stack institucional de la API, el worker y el Monitor.
 
 Lee con django-environ las mismas variables que `app/config.py` (el entorno del proceso y el `.env` de la
 raíz, con prioridad del entorno) y dos nuevas: `DJANGO_SECRET_KEY` y `JWT_CLAVE`. Sin ellas solo arranca
@@ -116,7 +116,7 @@ def construir(entorno: Mapping[str, str], *, pruebas: bool) -> dict:
             "django.middleware.common.CommonMiddleware",
             "app.web.middleware.ControlAcceso",
         ],
-        # El contrato congela las cabeceras de FastAPI: SecurityMiddleware no agrega `X-Content-Type-Options`,
+        # El contrato congela las cabeceras de la API: SecurityMiddleware no agrega `X-Content-Type-Options`,
         # `Referrer-Policy` ni `Cross-Origin-Opener-Policy` (las descargas ponen `nosniff` ellas mismas).
         "SECURE_CONTENT_TYPE_NOSNIFF": False,
         "SECURE_REFERRER_POLICY": None,

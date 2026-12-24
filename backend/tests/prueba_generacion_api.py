@@ -6,11 +6,12 @@ from concurrent.futures import ThreadPoolExecutor
 import threading
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 from app.errores import ErrorDominio
 
+from tests.contrato.apoyo import app_django
+from tests.contrato.escenario import BASE_URL
 from tests.acceso import dar_acceso, quitar_acceso
-from app.api.aplicacion import crear_app
 from app.auth.servicio import ServicioAuth
 from app.config import Ajustes
 from app.agentes.orquestador import procesar_uno
@@ -28,24 +29,24 @@ def entorno(nueva_conexion, silabo, conn, monkeypatch):
     auth = ServicioAuth("s" * 48, bitacora=lambda: closing(nueva_conexion()))
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                      llm_model="m", api_origen=ORIGEN, auth_secreto="s" * 48)
-    app = crear_app(config, auth=auth, conexion=nueva_conexion)
+    app = app_django(config, auth=auth, conexion=nueva_conexion)
     monkeypatch.setitem(WORKERS, "cuestionario", WorkerPrueba())
     monkeypatch.setitem(WORKERS, "ficha_clase", WorkerPrueba("ficha_clase"))
     with ExitStack() as pila:
         def cliente(correo):
             if correo not in clientes:
-                c = pila.enter_context(TestClient(app, base_url=ORIGEN))
+                c = pila.enter_context(TestClient(app, base_url=BASE_URL))
                 c.cookies.set("sesion", auth.sesion_directa(correo))
                 clientes[correo] = c
             return clientes[correo]
 
         dueno = cliente("dueno@uti.edu.ec")
-        aid = app.state.asignaturas.guardar("dueno@uti.edu.ec", silabo)["id"]
+        aid = app.contenedor.asignaturas.guardar("dueno@uti.edu.ec", silabo)["id"]
 
         def producir(herramienta="cuestionario", **kw):
             r = generar(dueno, aid, herramientas=[herramienta], **kw)
             assert r.status_code == 202, r.text
-            assert procesar_uno(cliente_revisor(), app.state.perfiles, "api-prueba", 360)
+            assert procesar_uno(cliente_revisor(), app.contenedor.perfiles, "api-prueba", 360)
             filas = dueno.get(f"/asignaturas/{aid}/recursos").json()
             rid = next(f["id"] for f in filas if f["trabajo_id"] == r.json()["trabajos"][0]["id"])
             return dueno.get(f"/asignaturas/{aid}/recursos/{rid}").json()
@@ -172,7 +173,7 @@ def test_uuid_recurso_ajeno_no_elude_asignatura(entorno, silabo):
     app, cliente, _, aid, producir = entorno
     recurso = producir()
     otro = cliente("otro@uti.edu.ec")
-    bid = app.state.asignaturas.guardar("otro@uti.edu.ec", silabo)["id"]
+    bid = app.contenedor.asignaturas.guardar("otro@uti.edu.ec", silabo)["id"]
     assert otro.get(f"/asignaturas/{aid}/recursos/{recurso['id']}").status_code == 403
     assert otro.get(f"/asignaturas/{bid}/recursos/{recurso['id']}").status_code == 404
     assert guardar(otro, bid, recurso).status_code == 404
@@ -184,9 +185,9 @@ def test_dos_asignaturas_con_recursos_no_mezclan_listados(entorno, silabo, conn)
     app, cliente, d, aid, producir = entorno
     primero = producir()
     otro = cliente("otro@uti.edu.ec")
-    bid = app.state.asignaturas.guardar("otro@uti.edu.ec", silabo)["id"]
+    bid = app.contenedor.asignaturas.guardar("otro@uti.edu.ec", silabo)["id"]
     assert generar(otro, bid).status_code == 202
-    assert procesar_uno(cliente_revisor(), app.state.perfiles, "api-prueba", 360)
+    assert procesar_uno(cliente_revisor(), app.contenedor.perfiles, "api-prueba", 360)
     propios = d.get(f"/asignaturas/{aid}/recursos").json()
     ajenos = otro.get(f"/asignaturas/{bid}/recursos").json()
     assert [r["id"] for r in propios] == [primero["id"]]
@@ -217,7 +218,7 @@ def test_editar_usa_snapshot_aunque_silabo_actual_cambie(entorno, silabo):
     m = silabo.momentos[0]
     s = m.sesiones[0].model_copy(update={"contenidos": ["Contenido completamente nuevo"]})
     nuevo = silabo.model_copy(update={"momentos": [m.model_copy(update={"sesiones": [s, *m.sesiones[1:]]}), *silabo.momentos[1:]]})
-    app.state.asignaturas.guardar("dueno@uti.edu.ec", nuevo)
+    app.contenedor.asignaturas.guardar("dueno@uti.edu.ec", nuevo)
     r = d.get(f"/asignaturas/{aid}/recursos/{recurso['id']}")
     assert r.json()["silabo_actualizado"] is True
     assert guardar(d, aid, recurso).status_code == 200
@@ -236,7 +237,7 @@ def test_retirada_de_editor_impide_generar_y_editar(entorno, conn):
 def test_ediciones_concurrentes_no_se_sobrescriben(entorno, nueva_conexion, conn):
     app, _, _, aid, producir = entorno
     recurso = producir()
-    servicio = app.state.recursos
+    servicio = app.contenedor.recursos
     pids, listos = [], threading.Event()
 
     def editar(n):
@@ -293,7 +294,7 @@ def test_clase_sin_contenidos_genera_y_permite_edicion(entorno, silabo, monkeypa
     m = silabo.momentos[0]
     sesion = m.sesiones[0].model_copy(update={"contenidos": []})
     vacio = silabo.model_copy(update={"momentos": [m.model_copy(update={"sesiones": [sesion, *m.sesiones[1:]]}), *silabo.momentos[1:]]})
-    app.state.asignaturas.guardar("dueno@uti.edu.ec", vacio)
+    app.contenedor.asignaturas.guardar("dueno@uti.edu.ec", vacio)
 
     class ConAlternativa(WorkerPrueba):
         def generar(self, tarea, cliente):
@@ -332,8 +333,8 @@ def test_ejecucion_posterior_a_cambio_respeta_snapshot_y_perfil(entorno, silabo,
     m = silabo.momentos[0]
     sesion = m.sesiones[0].model_copy(update={"contenidos": ["Contenido de otra versión"]})
     nuevo = silabo.model_copy(update={"momentos": [m.model_copy(update={"sesiones": [sesion, *m.sesiones[1:]]}), *silabo.momentos[1:]]})
-    app.state.asignaturas.guardar("dueno@uti.edu.ec", nuevo)
-    assert procesar_uno(cliente_revisor(), app.state.perfiles, "api-prueba", 360)
+    app.contenedor.asignaturas.guardar("dueno@uti.edu.ec", nuevo)
+    assert procesar_uno(cliente_revisor(), app.contenedor.perfiles, "api-prueba", 360)
     rid = d.get(f"/asignaturas/{aid}/recursos").json()[0]["id"]
     recurso = d.get(f"/asignaturas/{aid}/recursos/{rid}").json()
     assert recurso["evidencia"]["perfil_dificultad"] == "avanzado"

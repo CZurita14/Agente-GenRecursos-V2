@@ -77,7 +77,7 @@ def sin_migraciones_pendientes(database: str = ALIAS_DEFAULT) -> bool:
 
     Usa la conexión por hilo de `database` (el `MigrationRecorder` consulta `django_migrations` con el ORM,
     que siempre va por el registro por hilo, aunque se le pase otra conexión). Con `statement_timeout` de 5 s,
-    que se restablece, y al terminar la devuelve al pool: ni la sonda de FastAPI (hilos del threadpool) ni el
+    que se restablece, y al terminar la devuelve al pool: ni la sonda `/salud/listo` ni el
     worker retienen un cupo. Dentro de un `atomic()` ajeno no toca la sesión ni la cierra. Los errores se
     propagan.
     """

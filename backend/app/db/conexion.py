@@ -5,8 +5,8 @@ autocommit hasta que el llamador lo fija, con `dict_row` y `jsonb` como listas y
 la misma base, los mismos settings y el mismo pool que usa el ORM.
 
 Desde la Tarea 12f ningún servicio de producción pide `conectar()`: el dominio va por el ORM (`app.db.crudo.filas` para
-el SQL literal) y de aquí salen solo los préstamos de `crudo.independiente` y `crudo.candado`. Queda para las pruebas
-(el fixture `conn`) y para `Contenedor.conexion`, que retira la Tarea 13.
+el SQL literal) y de aquí salen solo los préstamos de `crudo.independiente` y `crudo.candado`. `conectar()` queda para
+las pruebas (el fixture `conn`).
 
 Cómo funciona y por qué es seguro en hilos
 ------------------------------------------
@@ -14,16 +14,15 @@ Cómo funciona y por qué es seguro en hilos
   registro por hilo de `django.db.connections`, y le pide una conexión al pool de psycopg de Django
   (`ensure_connection` → `pool.getconn()`). El pool es seguro en hilos y nunca entrega la misma conexión
   dos veces: dos llamadas, del mismo hilo o de hilos distintos, reciben siempre conexiones distintas.
-  Así FastAPI (que mueve una solicitud entre hilos del threadpool) y
-  las pruebas de concurrencia (`nueva_conexion`) se comportan igual que con `psycopg.connect`.
+  Así las pruebas de concurrencia (`nueva_conexion`) se comportan igual que con `psycopg.connect`.
 - No se presta la conexión por hilo del ORM (`connections["default"]`): el código existente fija
   `autocommit = True` y abre `conn.transaction()` por su cuenta, algo incompatible con un `atomic()` de
   Django abierto en esa misma conexión. Por eso `conectar()` se niega a correr dentro de un `atomic()`
   del hilo: la conexión del puente sería otra y sus escrituras quedarían fuera de esa transacción (y
   podría esperar un candado que el propio `atomic()` retiene).
 - El préstamo es una `ConexionDjango`: delega todo en la conexión psycopg y solo cambia `close()`, que
-  la devuelve al pool de Django en vez de cerrarla, después del mismo `reset` que hacía
-  `PoolConexiones` y algo más, porque ahora la conexión vuelve a un pool compartido con el ORM:
+  la devuelve al pool de Django en vez de cerrarla, después de un `reset`, porque vuelve a un
+  pool compartido con el ORM:
   `rollback` de cualquier transacción abierta, `autocommit = True` y `reset` de `statement_timeout`,
   `lock_timeout` y `search_path`, y la liberación de los candados de sesión (`pg_advisory_unlock_all`).
   Si el `reset` falla, la conexión se cierra y el pool la descarta. Entre dos préstamos no queda ninguna
@@ -68,7 +67,7 @@ _candado_django = threading.Lock()
 
 
 def asegurar_django() -> None:
-    """`django.setup()` una sola vez, también en el worker y en la API FastAPI (que no pasan por manage.py)."""
+    """`django.setup()` una sola vez, también en el worker (que no pasa por manage.py)."""
     from django.apps import apps
     if apps.ready:
         return

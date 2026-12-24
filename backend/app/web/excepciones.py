@@ -1,4 +1,4 @@
-"""Mapa de excepciones a respuestas JSON: los mismos códigos y textos que hoy da FastAPI.
+"""Mapa de excepciones a respuestas JSON: los códigos y textos que fija el contrato HTTP.
 
 `traducir(exc)` es la única tabla. La usan:
 - `manejador_drf` (el `EXCEPTION_HANDLER` de DRF, para las vistas de DRF);
@@ -49,14 +49,14 @@ def traducir(exc: BaseException) -> tuple[int, str, dict[str, str]]:
     if isinstance(exc, LimiteExcedido):
         return 429, "Demasiadas solicitudes", {"Retry-After": str(exc.reintentar)}
     if isinstance(exc, AuthError):
-        # Como el manejador de FastAPI: un `reintentar` de 0 no manda Retry-After.
+        # Un `reintentar` de 0 no manda Retry-After.
         return exc.codigo, exc.mensaje, ({"Retry-After": str(exc.reintentar)} if exc.reintentar else {})
     if isinstance(exc, ErrorDominio):
         return exc.codigo, exc.mensaje, ({"Retry-After": str(exc.reintentar)} if exc.reintentar is not None else {})
     if isinstance(exc, ServidorNoDisponible):
         return 503, "Servidor de IA no disponible", {}
     if isinstance(exc, ERRORES_BASE):
-        # Incluye `LockNotAvailable` (el candado ocupado de «Preparar el parcial»), igual que en FastAPI.
+        # Incluye `LockNotAvailable` (el candado ocupado de «Preparar el parcial»).
         return 503, SERVICIO_NO_DISPONIBLE, {}
     if isinstance(exc, (pydantic.ValidationError, drf.ValidationError, drf.ParseError, drf.UnsupportedMediaType)):
         return 422, NO_VALIDA, {}

@@ -1,4 +1,4 @@
-"""CORS con las mismas cabeceras que el `CORSMiddleware` de Starlette que usa hoy FastAPI.
+"""CORS con las mismas cabeceras que el `CORSMiddleware` de Starlette, que son las que fija el contrato HTTP.
 
 Por qué no basta `corsheaders` tal cual: el contrato congela las respuestas de Starlette y `corsheaders`
 difiere en varias (el preflight vacío en lugar de `OK`, sin 400 para un origen ajeno, `Vary: origin` en

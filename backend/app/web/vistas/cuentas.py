@@ -1,6 +1,6 @@
-"""Cuentas locales de la etapa de pruebas (`CUENTAS_LOCALES=true`): el puerto de `app/api/cuentas.py`.
+"""Cuentas locales de la etapa de pruebas (`CUENTAS_LOCALES=true`).
 
-Sin el modo encendido, las rutas responden 404 «No encontrado» (después de validar el cuerpo, como FastAPI).
+Sin el modo encendido, las rutas responden 404 «No encontrado» (después de validar el cuerpo).
 `ControlAcceso` ya exigió la sesión y el `Origin`; `request.usuario` es el correo.
 
 - Administración (`/admin/cuentas…`): listar, crear (201), restablecer la clave y activar o desactivar (204).
@@ -8,7 +8,7 @@ Sin el modo encendido, las rutas responden 404 «No encontrado» (después de va
 - Docente con cuenta local: cambiar su clave (`/auth/clave`, 204; cada intento consume la cuota
   `consumo_clave_usuario_15min`, también sin el modo) y subir el PDF de su sílabo (`/silabos/pdf`).
 
-Orden de FastAPI: ruta y cuerpo (422) → modo (404) → rol (403) → correo institucional (422) → servicio.
+Orden: ruta y cuerpo (422) → modo (404) → rol (403) → correo institucional (422) → servicio.
 El PDF no tiene modelo: modo (404) → `Content-Type` (415) → cuenta local (403) → cuerpo crudo. Su tope
 (`silabo_pdf_max_bytes`) lo aplica `LimiteJSON` antes de que Django lea nada.
 """

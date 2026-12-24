@@ -4,13 +4,14 @@ import json
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
-from app.api.aplicacion import crear_app
 from app.auth.servicio import ServicioAuth
 from app.config import Ajustes
 from app.sga.simulado import ProveedorSimulado
 from app.sga.sincronizar import sincronizar
+from tests.contrato.apoyo import app_django
+from tests.contrato.escenario import BASE_URL
 from tests.prueba_sga_sincronizar import CLAVE, Envoltorio
 
 ORIGEN = "https://materiales.example"
@@ -24,10 +25,10 @@ def entorno(nueva_conexion):
     auth = ServicioAuth("s" * 48, bitacora=lambda: closing(nueva_conexion()))
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                      llm_model="m", api_origen=ORIGEN, auth_secreto="s" * 48)
-    app = crear_app(config, auth=auth, conexion=nueva_conexion)
+    app = app_django(config, auth=auth, conexion=nueva_conexion)
 
     def cliente(correo):
-        c = TestClient(app, base_url=ORIGEN)
+        c = TestClient(app, base_url=BASE_URL)
         c.cookies.set("sesion", auth.sesion_directa(correo))
         return c
 
@@ -43,7 +44,7 @@ def _materia(conn, correo, id_sga, codigo, paralelo, nombre, estado="importada",
 
 def _sincronizar(conn, app, proveedor):
     identidad, permiso = proveedor.autenticar("docente.uno", CLAVE)
-    return sincronizar(proveedor, identidad, permiso, app.state.asignaturas)
+    return sincronizar(proveedor, identidad, permiso, app.contenedor.asignaturas)
 
 
 def test_materias_devuelve_las_del_sga_del_docente_ordenadas(entorno, conn):
@@ -65,7 +66,7 @@ def test_materias_devuelve_las_del_sga_del_docente_ordenadas(entorno, conn):
 
 def test_materias_sin_sesion_es_401(entorno):
     app, _ = entorno
-    with TestClient(app, base_url=ORIGEN) as web:
+    with TestClient(app, base_url=BASE_URL) as web:
         assert web.get("/materias").status_code == 401
 
 

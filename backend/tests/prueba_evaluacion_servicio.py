@@ -237,7 +237,7 @@ def test_si_cambia_el_silabo_los_pesos_vuelven_a_sugeridos_y_se_avisa(entorno, c
     pesos, _ = _ajuste(plan, "C3_formativa", 7.5)
     assert d.put(f"/asignaturas/{aid}/plan-evaluacion/pesos", json={"pesos": pesos}, headers=HEADERS).status_code == 200
     datos["momentos"][0]["evidencia"] += " Versión revisada."
-    app.state.asignaturas.guardar("dueno@uti.edu.ec", SilaboUTI.model_validate(datos))
+    app.contenedor.asignaturas.guardar("dueno@uti.edu.ec", SilaboUTI.model_validate(datos))
     plan = d.get(f"/asignaturas/{aid}/plan-evaluacion").json()
     assert plan["pesos"]["origen"] == "sugeridos" and plan["pesos"]["desactualizados"] is True
 
@@ -300,7 +300,7 @@ def test_la_guia_de_estudio_tiene_su_propio_costo_estimado():
 def test_el_lote_tiene_tope(entorno, conn, monkeypatch):
     app, _, d, aid, _ = entorno
     _sin_ia_pendiente(conn, d, aid)
-    monkeypatch.setattr(type(app.state.momentos), "MAX_LOTE", 1)
+    monkeypatch.setattr(type(app.contenedor.momentos), "MAX_LOTE", 1)
     lote = d.get(f"/asignaturas/{aid}/plan-evaluacion/lote?bloque=1").json()
     assert len(lote["herramientas"]) == 1 and lote["fuera_del_tope"] >= 1
 

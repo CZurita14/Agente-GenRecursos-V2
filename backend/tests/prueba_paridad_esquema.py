@@ -16,11 +16,11 @@ from django.core.management.base import CommandError
 from django.db import DEFAULT_DB_ALIAS, connections
 from django.db.models import NOT_PROVIDED, AutoField, BigAutoField
 
-from app.db import migrar
 from app.db.conexion import conectar
-from app.db.esquema import TABLAS_AUTH_DJANGO, diferencias, firma, ignorada
+from app.db.esquema import CANDADO_MIGRACIONES, TABLAS_AUTH_DJANGO, diferencias, firma, ignorada
+from tests import migrador_sql as migrar
 
-DIR_SQL = Path(migrar.__file__).resolve().parents[1] / "nucleo" / "sql"
+DIR_SQL = Path(__file__).resolve().parents[1] / "app" / "nucleo" / "sql"
 
 
 # --- Apoyo --------------------------------------------------------------------------------------
@@ -94,7 +94,7 @@ def _sql_incrustados():
 # --- La 0001 y los modelos -----------------------------------------------------------------------
 
 def test_sql_incrustados_iguales_a_los_archivos():
-    """La 0001 lleva los 23 SQL incrustados: deben ser idénticos (y en el mismo orden) a los que aplica migrar.py."""
+    """La 0001 lleva los 23 SQL incrustados: deben ser idénticos (y en el mismo orden) a los de `app/nucleo/sql`."""
     archivos = sorted(migrar.DIR.glob("*.sql"))
     assert migrar.DIR.resolve() == DIR_SQL.resolve()
     assert len(archivos) == 23
@@ -113,7 +113,6 @@ def test_migrate_igual_a_sql(conn, esquema_vacio, django_en):
         # La 0001 también deja la tabla `migracion` del migrador viejo, con los 23 SQL registrados.
         nombres = {f["nombre"] for f in otra.execute("select nombre from migracion").fetchall()}
         assert nombres == {r.name for r in migrar.DIR.glob("*.sql")}
-        assert migrar.migraciones_preparadas(otra)
         assert migrar.aplicar_migraciones(otra) == []
         # Django creó sus propias tablas, que la firma ignora.
         assert {"django_migrations", "django_content_type", *TABLAS_AUTH_DJANGO} <= {
@@ -252,3 +251,31 @@ def test_adoptar_rechaza_tablas_sin_registro_del_migrador(conn, django_en):
 def test_firma_no_ignora_las_tablas_auth_del_sistema():
     assert not {t for t in ("auth_sesion", "auth_bloqueo", "auth_registro", "auth_reto") if ignorada(t)}
     assert all(ignorada(t) for t in TABLAS_AUTH_DJANGO | {"migracion", "django_migrations", "django_content_type"})
+
+
+@pytest.mark.parametrize("falla", [False, True])
+def test_adoptar_retiene_el_candado_y_lo_suelta(conn, django_en, monkeypatch, falla):
+    """Dos `migrar` a la vez, o el de la versión anterior, no se pisan: mismo candado, también si la adopción falla."""
+    from app.nucleo.management.commands.adoptar_esquema import Command
+
+    def libre():
+        tomado = conn.execute("select pg_try_advisory_lock(%s) ok", (CANDADO_MIGRACIONES,)).fetchone()["ok"]
+        if tomado:
+            conn.execute("select pg_advisory_unlock(%s)", (CANDADO_MIGRACIONES,))
+        return tomado
+
+    durante = []
+
+    def adoptar(self, *args):
+        durante.append(libre())
+        if falla:
+            raise ValueError("privado")
+
+    monkeypatch.setattr(Command, "_adoptar", adoptar)
+    alias = django_en(conn._esquema)
+    if falla:
+        with pytest.raises(ValueError):
+            call_command("adoptar_esquema", database=alias, verbosity=0)
+    else:
+        call_command("adoptar_esquema", database=alias, verbosity=0)
+    assert durante == [False] and libre()

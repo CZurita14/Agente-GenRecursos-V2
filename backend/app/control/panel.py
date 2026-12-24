@@ -1,7 +1,6 @@
 """Panel de consumo de tokens (`/consumo`) y su resumen global (`/admin/consumo`), sin framework.
 
-Lo comparten los routers de FastAPI (`app/api/consumo.py`, `app/api/admin.py`) y las vistas de Django
-(`app/web/vistas/consumo.py`): los intervalos, las consultas, la cookie firmada del desbloqueo y el saldo de
+Lo usan las vistas de Django (`app/web/vistas/consumo.py`): los intervalos, las consultas, la cookie firmada del desbloqueo y el saldo de
 SearchAPI salen de aquí, con los mismos textos. Los errores son `ErrorDominio`. Las consultas van por la conexión
 del ORM del hilo, en una transacción con 3 s por consulta (`crudo.lectura`).
 

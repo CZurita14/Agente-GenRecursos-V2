@@ -1,7 +1,7 @@
 """Rutas del servidor aparte del Monitor de Agentes (`config.asgi_monitor`): solo la API UTI v1 (`/v1/*`).
 
-`URLS_MONITOR` también entra en `config.urls` (la API las sirve igual, como FastAPI). Todo lo demás es 404 JSON
-con los textos de FastAPI; los manejadores son los de la API.
+`URLS_MONITOR` también entra en `config.urls` (la API las sirve igual). Todo lo demás es 404 JSON
+con los textos del contrato; los manejadores son los de la API.
 """
 from django.urls import path
 

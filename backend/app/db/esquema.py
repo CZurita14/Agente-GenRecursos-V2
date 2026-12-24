@@ -23,6 +23,8 @@ TABLAS_AUTH_DJANGO = frozenset({
     "auth_group_permissions", "auth_user_groups", "auth_user_user_permissions",
 })
 TABLA_MIGRADOR = "migracion"
+# Candado de sesión que comparten `adoptar_esquema` y el migrador SQL de la versión anterior (`6853b25`): no cambiarlo.
+CANDADO_MIGRACIONES = 0x47454E524543
 
 
 def ignorada(tabla: str) -> bool:

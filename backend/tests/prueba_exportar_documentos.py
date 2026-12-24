@@ -112,7 +112,7 @@ def test_lector_descarga_solo_validado_y_pertenencia(entorno, silabo, formato, c
     from app.silabo.modelo import SilaboUTI
     datos = silabo.model_dump()
     datos['proyecto_formativo']['codigo'] += '-OTRO'
-    otro = app.state.asignaturas.guardar('dueno@uti.edu.ec', SilaboUTI.model_validate(datos))['id']
+    otro = app.contenedor.asignaturas.guardar('dueno@uti.edu.ec', SilaboUTI.model_validate(datos))['id']
     assert otro != aid
     assert d.get(f"/asignaturas/{otro}/recursos/{recurso['id']}/exportar?formato={formato}").status_code == 404
     lector.cookies.clear()

@@ -128,7 +128,7 @@ def test_despliegue_no_expone_acceso_de_prueba():
 
 
 def test_la_imagen_arranca_django_y_no_fastapi():
-    """El módulo ASGI valida la configuración al importarse; `crear_app` no lo hace."""
+    """El módulo ASGI valida la configuración al importarse."""
     runtime = (RAIZ/'infra/Dockerfile.backend').read_text(encoding='utf-8').split(' AS pruebas', 1)[0]
     assert ('CMD ["uvicorn", "config.asgi:application", "--host", "0.0.0.0", "--port", "8001", '
             '"--no-proxy-headers", "--no-access-log"]') in runtime

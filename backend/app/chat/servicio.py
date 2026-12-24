@@ -61,7 +61,7 @@ def _recientes(usuario) -> int:
 
 
 class ServicioChat:
-    # `recursos` se conserva por la firma que usan FastAPI y las vistas; el chat ya no pide su `_acceso`.
+    # `recursos` se conserva por la firma que usan las vistas; el chat ya no pide su `_acceso`.
     def __init__(self, recursos):
         self.recursos = recursos
 

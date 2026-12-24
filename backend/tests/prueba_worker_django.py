@@ -16,7 +16,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from app.agentes.facultades import cargar_perfiles
 from app.agentes.orquestador import crear_trabajos
@@ -175,25 +175,18 @@ def sin_ultima_migracion(bd_django):
 
 
 @contextmanager
-def _cliente(impl, monkeypatch):
-    """Cliente de la API elegida sobre la base de pruebas (su pool real del puente), con la IA prohibida."""
-    from tests.contrato.apoyo import construir_app
+def _cliente():
+    """Cliente de la API sobre la base de pruebas (con el cableado de producción) y la IA prohibida."""
+    from tests.contrato.apoyo import app_django
     from tests.contrato.escenario import config_sga
-    monkeypatch.setenv("API_IMPL", impl)
     ia = httpx.MockTransport(lambda _: pytest.fail("las sondas no consultan la IA"))
-    app = construir_app(config_sga(), conexion=None, transporte=ia)
-    try:
-        with TestClient(app, base_url="https://api.test") as c:
-            yield c
-    finally:
-        if impl == "django":
-            app.contenedor.cerrar()  # FastAPI cierra su pool al apagarse; el contenedor de Django, aquí.
+    with TestClient(app_django(config_sga(), transporte=ia), base_url="https://api.test") as c:
+        yield c
 
 
-@pytest.mark.parametrize("impl", ["fastapi", "django"])
-def test_salud_listo_503_con_migraciones_pendientes(impl, sin_ultima_migracion, monkeypatch):
+def test_salud_listo_503_con_migraciones_pendientes(sin_ultima_migracion):
     """La tabla `migracion` heredada está completa, pero a Django le falta una migración: no está listo."""
-    with _cliente(impl, monkeypatch) as c:
+    with _cliente() as c:
         r = c.get("/salud/listo")
         assert (r.status_code, r.json()) == (503, {"estado": "no-listo"})
         assert r.headers["cache-control"] == "no-store"
@@ -201,10 +194,9 @@ def test_salud_listo_503_con_migraciones_pendientes(impl, sin_ultima_migracion, 
         assert c.get("/salud/vivo").status_code == 200
 
 
-@pytest.mark.parametrize("impl", ["fastapi", "django"])
-def test_salud_listo_200_sin_migraciones_pendientes(impl, bd_django, monkeypatch):
+def test_salud_listo_200_sin_migraciones_pendientes(bd_django):
     en_uso = _en_uso()
-    with _cliente(impl, monkeypatch) as c:
+    with _cliente() as c:
         for _ in range(3):
             r = c.get("/salud/listo")
             assert (r.status_code, r.json()) == (200, {"estado": "ok"})

@@ -49,7 +49,7 @@ def test_ambito_incorrecto_no_crea_nada(entorno):
 
 def test_generar_final_sin_rubrica_422(entorno, silabo):
     app, _, d, aid, _ = entorno
-    app.state.asignaturas.guardar("dueno@uti.edu.ec",
+    app.contenedor.asignaturas.guardar("dueno@uti.edu.ec",
                                   SilaboUTI.model_validate({**silabo.model_dump(), "rubrica_producto_final": []}))
     assert _sin_ia(d, aid, ["autoevaluacion_final"], "asignatura", "asignatura").status_code == 422
     assert d.get(f"/asignaturas/{aid}/trabajos").json() == []
@@ -68,7 +68,7 @@ def test_silabo_actualizado_en_recurso_sin_ia(entorno, silabo):
     datos = silabo.model_dump()
     datos["proyecto_formativo"]["version"] = "2.0"
     datos["momentos"][0]["rubrica"][0]["indicador"] = "Indicador cambiado"
-    app.state.asignaturas.guardar("dueno@uti.edu.ec", SilaboUTI.model_validate(datos))
+    app.contenedor.asignaturas.guardar("dueno@uti.edu.ec", SilaboUTI.model_validate(datos))
     assert d.get(f"/asignaturas/{aid}/recursos/{m2['id']}").json()["silabo_actualizado"] is True
     assert d.get(f"/asignaturas/{aid}/recursos/{m3['id']}").json()["silabo_actualizado"] is False
 
@@ -84,7 +84,7 @@ def test_lector_no_genera_sin_ia(entorno, conn):
 
 def test_aislamiento(entorno, silabo):
     app, _, d, aid, _ = entorno
-    otro = app.state.asignaturas.guardar("otro@uti.edu.ec",
+    otro = app.contenedor.asignaturas.guardar("otro@uti.edu.ec",
                                          SilaboUTI.model_validate({**silabo.model_dump()}))["id"]
     r = _sin_ia(d, aid, ["hoja_ruta"], "asignatura", "asignatura")
     rid = r.json()["trabajos"][0]["recurso_id"]

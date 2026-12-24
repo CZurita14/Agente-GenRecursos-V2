@@ -96,7 +96,7 @@ Se parte de [`infra/.env.example`](../infra/.env.example). El archivo real se gu
 | `LIMITE_IP_MINUTO` | Peticiones por minuto por IP (600). **Subir si los docentes salen por una sola IP (NAT)**: todos comparten esta cuota. | TI |
 | Otros `LIMITE_*` | Cuotas por usuario y por correo (ingresar, generar, editar). Valores por defecto en `infra/.env.example`; normalmente no se tocan. | Opcional |
 | `AUDITORIA_RETENCION_DIAS` | Días que se guardan los registros de acceso (30, máximo 365) | Institución |
-| `RAZONADOR_RUTA` | **Vacía** (apagado). Solo si el usuario decide encender el razonador entrenado: `/modelos/<versión>` de un modelo aprobado ([guía](ciencia-datos.md)). Solo la recibe el `worker`. | Institución, con TI |
+| `RAZONADOR_RUTA` | **Vacía** (apagado). Solo si el responsable del proyecto decide encender el razonador entrenado: `/modelos/<versión>` de un modelo aprobado ([guía](ciencia-datos.md)). Solo la recibe el `worker`. | Institución, con TI |
 
 **El Compose no pasa `LLM_PROVEEDOR`, `MONITOR_TOKEN_HASH`, `CONSUMO_CLAVE_HASH` ni `SEARCHAPI_KEY`:** escribirlas en el archivo no tiene efecto. Sin ellas la IA es solo el vLLM, `/v1` responde 503 en `api`, el panel de consumo queda para los administradores y la guía de estudio va sin fuentes web. Añadirlas es una decisión pendiente de la institución; usar DeepSeek enviaría contenido académico fuera de la red ([detalle](operacion.md#variables-que-el-compose-no-pasa)).
 
@@ -124,7 +124,7 @@ La aplicación habla con el servidor de IA por su API compatible con OpenAI. Deb
 
 Rutas de ejemplo en Linux: el repositorio en `/opt/genrecursos`, la configuración en `/srv/genrecursos/operacion.env`. Usar siempre el mismo archivo, proyecto y Compose.
 
-Estos pasos son para una instalación nueva. Si ya hay una versión FastAPI en uso, etiquetar su imagen **antes de `build`** ([vuelta atrás](operacion.md#vuelta-atrás-a-fastapi)).
+Estos pasos son para una instalación nueva. Si ya hay una versión anterior (FastAPI) en uso, etiquetar su imagen **antes de `build`** ([vuelta atrás](operacion.md#vuelta-atrás-a-fastapi)).
 
 ```bash
 cd /opt/genrecursos
@@ -172,7 +172,7 @@ No ejecutar `docker compose config` sin filtrar: imprime los secretos.
 - La restauración nunca escribe sobre la base en uso ni sobre una base existente (lo rechaza).
 - La purga no borra sílabos, recursos ni historial académico.
 - Actualizaciones: ventana de mantenimiento → detener `proxy`, `api` y `worker` (el worker tiene hasta 600 s para terminar) → respaldo → `migrar` → arrancar. Detalle en el [manual](operacion.md).
-- Vuelta atrás: la imagen FastAPI anterior funciona sobre la misma base sin restaurarla. Hay que etiquetarla **antes de `build`**, que la reemplaza, y el commit `6853b25` debe estar publicado (hoy no lo está; requiere aprobación); cada docente ingresa de nuevo. Pasos en el [manual](operacion.md#vuelta-atrás-a-fastapi).
+- Vuelta atrás: la imagen FastAPI anterior funciona sobre la misma base sin restaurarla. Hay que etiquetarla **antes de `build`**, que la reemplaza, y el commit `6853b25` debe estar publicado (hoy no lo está; requiere la aprobación del responsable del proyecto); cada docente ingresa de nuevo. Pasos en el [manual](operacion.md#vuelta-atrás-a-fastapi).
 
 ---
 
@@ -186,5 +186,7 @@ No ejecutar `docker compose config` sin filtrar: imprime los secretos.
 ## 9. Lo que no se ha probado
 
 La versión Django se ensayó el 2026-12-23 en un proyecto aislado de Docker con datos sintéticos: respaldo de una base FastAPI, restauración, adopción del esquema, API, worker, Monitor y vuelta atrás. La IA fue un servidor simulado. Con Django **no** se recorrió la interfaz a través de `proxy` y TLS (descargas, cookies, ingreso) ni se usó un respaldo real.
+
+De la vuelta atrás se probó la imagen de `6853b25`, no los comandos del manual para etiquetar la imagen en uso o reconstruirla. Tampoco se ensayó el paso de una base creada desde `main` por `6853b25`. Probarlos antes del corte, fuera de producción.
 
 La instalación completa, con interfaz, `proxy` y TLS, se probó con la versión **FastAPI**, no con Django, en un equipo de desarrollo con un proyecto aislado, datos sintéticos, certificado autofirmado y la IA caída a propósito. **No** se ha probado: certificado institucional, SGA real, Qwen real dentro de este Compose ni el servidor de TI. La imagen con las dependencias del razonador se construyó una vez durante esta rama con `pip check` limpio, pero no se ha corrido con un modelo aprobado en un `worker` real: solo existe una prueba de humo con 2 sílabos, que no mide calidad. Esa verificación es la del §6 en el servidor de TI.

@@ -1,10 +1,10 @@
-"""Piezas que comparten las vistas DRF: el cuerpo y los parámetros leídos como FastAPI, las descargas con sus
+"""Piezas que comparten las vistas DRF: el cuerpo y los parámetros leídos como pide el contrato, las descargas con sus
 cabeceras y la cookie de sesión. `consulta` lee un parámetro de query y `descarga` arma la respuesta binaria.
 
-`parametro(valor, tipo)` valida un parámetro de ruta (`<str:…>`) como FastAPI valida el suyo: con Pydantic en
+`parametro(valor, tipo)` valida un parámetro de ruta (`<str:…>`) con Pydantic en
 modo laxo sobre el texto recibido (`UUID` acepta las mismas grafías). Lo inválido es 422 «Solicitud no válida».
 
-`cuerpo(request, Modelo)` valida con el modelo Pydantic de `app.web.esquemas` lo que FastAPI le pasaría:
+`cuerpo(request, Modelo)` valida con el modelo Pydantic de `app.web.esquemas` lo recibido:
 - sin cuerpo → `None` (el modelo es obligatorio: 422, aunque todos sus campos sean opcionales);
 - con `application/json` o `application/*+json` → el JSON decodificado (ilegible: 422);
 - sin `Content-Type` o con otro tipo → los bytes crudos, que ningún modelo acepta (422).
@@ -21,7 +21,7 @@ from rest_framework.exceptions import ParseError
 
 from app.web.codificacion import es_json
 
-# Los atributos de la cookie de FastAPI (`app/api/auth.py`).
+# Vigencia de la cookie de sesión: 7 días.
 SESION_MAX_AGE = 7 * 24 * 3600
 
 
@@ -36,12 +36,12 @@ def parametro(valor: str, tipo):
 
 
 def consulta(request, nombre: str, tipo, omision=None, *, lista: bool = False):
-    """Un parámetro de query leído como FastAPI 0.165 (`_get_multidict_value`) y validado con `tipo`.
+    """Un parámetro de query leído y validado con `tipo`.
 
     - Ausente → `omision`, sin validarla. Si es una lista (`lista=True`), una lista vacía también.
-    - Repetido sin ser lista → el último valor (lo mismo dan Starlette y `QueryDict.get`).
+    - Repetido sin ser lista → el último valor (lo da `QueryDict.get`).
     - Presente, aunque sea vacío (`?limite=`) → se valida: lo inválido es 422 sin eco.
-    `tipo` lleva los límites de FastAPI (`Annotated[int, Field(ge=…, le=…)]`); hay que declararlo a nivel de
+    `tipo` lleva los límites (`Annotated[int, Field(ge=…, le=…)]`); hay que declararlo a nivel de
     módulo, porque `parametro` guarda en caché un `TypeAdapter` por tipo.
     """
     valor = request.query_params.getlist(nombre) if lista else request.query_params.get(nombre)
@@ -51,7 +51,7 @@ def consulta(request, nombre: str, tipo, omision=None, *, lista: bool = False):
 
 
 def descarga(contenido: bytes | str, tipo: str | None, cabeceras: dict[str, str]) -> HttpResponse:
-    """Respuesta binaria con las cabeceras de `fastapi.responses.Response(contenido, media_type=tipo, headers=…)`.
+    """Respuesta binaria con las cabeceras que fija el contrato (las de `starlette.responses.Response`).
 
     Como Starlette: un `text/*` sin `charset` lleva `; charset=utf-8` (y el texto se codifica en UTF-8), y sin
     tipo no hay `Content-Type`. `Content-Length` lo pone `CommonMiddleware`, como Starlette, con el largo
@@ -89,9 +89,9 @@ def fijar_sesion(respuesta, token: str) -> None:
 
 
 def borrar_sesion(respuesta) -> None:
-    """Cookie vencida con `Max-Age=0`, `Secure`, `HttpOnly` y `SameSite=lax`, como la de FastAPI.
+    """Cookie vencida con `Max-Age=0`, `Secure`, `HttpOnly` y `SameSite=lax`.
 
-    Única diferencia: Django fija `expires` en 1970, y `delete_cookie` de Starlette manda `expires=0`, que
+    Django fija `expires` en 1970, y `delete_cookie` de Starlette manda `expires=0`, que
     se escribe como el instante actual. Las dos fechas ya vencieron y `Max-Age=0` manda sobre ambas.
     """
     respuesta.delete_cookie("sesion", path="/", samesite="lax")

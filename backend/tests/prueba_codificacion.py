@@ -1,4 +1,4 @@
-"""Codificación JSON y mapa de errores de la capa Django (T9): lo mismo que hoy responde FastAPI.
+"""Codificación JSON y mapa de errores de la capa Django (T9): lo que fija el contrato (como respondía FastAPI).
 
 - `RenderizadorJSON` sigue la semántica de `jsonable_encoder`: fechas con `isoformat()` (`+00:00` y
   microsegundos completos, nunca `Z` ni milisegundos), `Decimal` entero como `int`, UUID como texto y JSON
@@ -98,11 +98,19 @@ VALORES = [
 ]
 
 
-@pytest.mark.parametrize("valor", VALORES)
-def test_a_json_igual_que_jsonable_encoder(valor):
-    """Mientras FastAPI siga instalado, la referencia es su propio `jsonable_encoder`."""
-    from fastapi.encoders import jsonable_encoder
-    assert json_texto(a_json(valor)) == json_texto(jsonable_encoder(valor))
+# Lo que daba `fastapi.encoders.jsonable_encoder` 0.165.2 para cada valor, grabado antes de retirar FastAPI.
+ESPERADOS = [
+    '{"f": "2026-12-08T10:00:00.123456+00:00", "g": "2026-12-08T00:00:00+00:00"}',
+    '["2026-01-02", 90.25, 4000000001, 1.5, 20]',
+    '{"b": false, "color": "morado", "id": "12345678-1234-5678-1234-567812345678", "n": null, "t": [1, "dos"], "x": 1.5}',
+    '{"m": {"creado": "2026-01-01T05:00:00Z", "total": "3.25"}, "p": {"x": 4}}',
+    '{"anidado": [{"d": 0, "lista": [-7, "bytes"]}]}',
+]
+
+
+@pytest.mark.parametrize("valor,esperado", list(zip(VALORES, ESPERADOS, strict=True)))
+def test_a_json_igual_que_jsonable_encoder(valor, esperado):
+    assert json_texto(a_json(valor)) == esperado
 
 
 def json_texto(valor) -> str:
@@ -195,25 +203,6 @@ def test_500_registra_solo_el_tipo(caplog):
     with caplog.at_level(logging.WARNING):
         manejador_drf(RuntimeError("correo docente.uno@uti.edu.ec"), {})
     assert "RuntimeError" in caplog.text and "docente.uno" not in caplog.text
-
-
-def test_lock_not_available_igual_que_fastapi():
-    """El candado ocupado de `preparar_parcial` (T6) da lo mismo que en FastAPI: 503 por ser `psycopg.Error`."""
-    from fastapi import FastAPI
-    from starlette.testclient import TestClient
-
-    from app.api.errores import registrar_errores
-
-    api = FastAPI()
-    registrar_errores(api)
-
-    @api.get("/candado")
-    def candado():
-        raise psycopg.errors.LockNotAvailable("candado del lote")
-
-    r = TestClient(api).get("/candado")
-    django_r = manejador_drf(psycopg.errors.LockNotAvailable("candado del lote"), {})
-    assert (r.status_code, r.json()) == (django_r.status_code, json.loads(django_r.content)) == (503, SERVICIO)
 
 
 # --- Por la pila completa de Django -------------------------------------------------------------

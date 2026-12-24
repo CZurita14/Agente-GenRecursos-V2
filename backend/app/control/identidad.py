@@ -14,11 +14,6 @@ def _ip(valor):
     return ip.ipv4_mapped if ip.version == 6 and ip.ipv4_mapped else ip
 
 
-def ip_cliente(request, proxies):
-    """IP de una solicitud de Starlette (FastAPI)."""
-    return ip_de(getattr(request.client, "host", None), request.headers.get("x-forwarded-for", ""), proxies)
-
-
 def ip_de(transporte, cabecera, proxies):
     """IP del cliente a partir de la IP del transporte y de `X-Forwarded-For`, sin depender del framework.
 

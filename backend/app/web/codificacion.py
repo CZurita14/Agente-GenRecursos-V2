@@ -1,6 +1,6 @@
-"""Parser, renderer y negociación de DRF con la codificación de FastAPI.
+"""Parser, renderer y negociación de DRF con la codificación que fija el contrato HTTP.
 
-- `a_json` reproduce `fastapi.encoders.jsonable_encoder` para los tipos que devuelve la API: fechas con
+- `a_json` convierte a JSON los tipos que devuelve la API: fechas con
   `isoformat()` (`+00:00` y microsegundos completos; el `JSONEncoder` de DRF y `DjangoJSONEncoder` darían `Z`
   y milisegundos), un `Decimal` sin decimales como `int` (las sumas de `bigint` llegan como `numeric`),
   UUID como texto, `timedelta` en segundos, enumeraciones por su valor, conjuntos y tuplas como listas,
@@ -8,7 +8,7 @@
 - `RenderizadorJSON` escribe JSON compacto en UTF-8 sin escapar acentos y sin NaN, como `JSONResponse`.
   `Content-Type: application/json`, sin `charset`.
 - `ParserJSON` lee el cuerpo con `json.loads`, como Starlette. Lo ilegible es `ParseError` (→ 422).
-- `NegociacionFija`: el `Accept` del cliente no cambia la respuesta (FastAPI nunca responde 406). Se acepta
+- `NegociacionFija`: el `Accept` del cliente no cambia la respuesta (la API nunca responde 406). Se acepta
   JSON (`application/json` o `+json`); otro `Content-Type` es `UnsupportedMediaType` (→ 422).
 """
 from __future__ import annotations

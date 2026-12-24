@@ -8,7 +8,7 @@ uv run python -m app.operacion migrar
 uv run python -m app.servidor
 ```
 
-La API no aplica migraciones al iniciar. `migrar` ejecuta `manage.py adoptar_esquema` y es idempotente. `/salud/listo` y el worker con `MIGRAR_AL_INICIO=0` exigen que Django no tenga migraciones pendientes: aplicar solo los 23 SQL con `app/db/migrar.py` ya no basta. Las pruebas usan un esquema temporal por prueba, sin modificar las tablas de la aplicación.
+La API no aplica migraciones al iniciar. `migrar` ejecuta `manage.py adoptar_esquema` y es idempotente. `/salud/listo` y el worker con `MIGRAR_AL_INICIO=0` exigen que Django no tenga migraciones pendientes. Las pruebas usan un esquema temporal por prueba, sin modificar las tablas de la aplicación.
 
 Los 23 SQL viven en `backend/app/nucleo/sql/`. La migración `0001_initial` de la app `nucleo` de Django los ejecuta tal cual (los lleva incrustados), crea la tabla `migracion` y registra los 23 SQL. Para que Django adopte una base que ya existe, sin tocar columnas ni datos, ejecuta `python manage.py adoptar_esquema`. Si la base está vacía, ejecuta `migrate`. Si la base tiene los 23 SQL aplicados, compara la firma del esquema y, si coincide, marca la 0001 como aplicada (`--fake`). Si encuentra cualquier diferencia o un estado intermedio, se detiene y la nombra.
 
@@ -47,7 +47,7 @@ El servidor invalida sesiones tras 8 horas sin actividad y siempre a los 7 días
 
 ## Django
 
-`backend/config/` tiene los settings de Django (`manage.py`, `config.settings`, app `nucleo`). La imagen de producción sirve la API con `config.asgi:application`; el código FastAPI sigue en el repositorio solo hasta su retiro. Los settings leen las mismas variables que `app/config.py` (entorno y `.env` de la raíz) y dos nuevas, `DJANGO_SECRET_KEY` y `JWT_CLAVE`. Sin ellas, Django solo arranca con `DEBUG=true` y `ENTORNO=desarrollo`, o bajo pytest, con valores de desarrollo; `DEBUG` con `ENTORNO=produccion` se rechaza. En el `.env` local, generar ambas con `python -c "import secrets; print(secrets.token_urlsafe(48))"` (una vez cada una, sin versionarlas), o usar `DEBUG=true` y `ENTORNO=desarrollo`:
+`backend/config/` tiene los settings de Django (`manage.py`, `config.settings`, app `nucleo`). La API se sirve con `config.asgi:application` y el Monitor con `config.asgi_monitor:application`: los dos validan la configuración al arrancar. Los settings leen las mismas variables que `app/config.py` (entorno y `.env` de la raíz) y dos nuevas, `DJANGO_SECRET_KEY` y `JWT_CLAVE`. Sin ellas, Django solo arranca con `DEBUG=true` y `ENTORNO=desarrollo`, o bajo pytest, con valores de desarrollo; `DEBUG` con `ENTORNO=produccion` se rechaza. En el `.env` local, generar ambas con `python -c "import secrets; print(secrets.token_urlsafe(48))"` (una vez cada una, sin versionarlas), o usar `DEBUG=true` y `ENTORNO=desarrollo`:
 
 ```powershell
 uv run python manage.py check

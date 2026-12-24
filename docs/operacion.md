@@ -49,7 +49,7 @@ Partir de `infra/.env.example`, guardar la copia fuera del repositorio y restrin
 - `LIMITE_*` y `AUDITORIA_RETENCION_DIAS` (opcionales): enteros entre 1 y 100000 (retención: 1 a 365), los mismos rangos que la API. Si faltan, se usan los valores por defecto de `app/config.py`. Con NAT institucional subir `LIMITE_IP_MINUTO`.
 - `DOMINIO`: hostname sin esquema, puerto ni ruta. `TLS_DIR`: directorio con `fullchain.pem` y `privkey.pem`.
 
-En producción, la API, el worker, `migrar` y el Monitor comprueban los tres secretos al arrancar. Si falta uno, es corto, se repite o es de desarrollo, el proceso no arranca y no muestra valores. La API y el Monitor dejan la causa en su registro: «Configuración de producción incompleta»; «Configura DJANGO_SECRET_KEY» o «Configura JWT_CLAVE» si faltan; o un `ValidationError` que nombra `auth_secreto` si tiene menos de 32 caracteres. `migrar` solo responde `{"estado": "no-listo"}`. **Un despliegue que hoy use el mismo valor en dos secretos dejará de arrancar:** corregirlo antes de actualizar. Los marcadores de ejemplo («cambiar…») solo los detecta `validar`, así que hay que ejecutarlo siempre antes de arrancar. Cambiar `JWT_CLAVE` cierra las sesiones abiertas.
+En producción, la API, el worker, `migrar` y el Monitor comprueban los tres secretos al arrancar. Si falta uno, es corto, se repite o es de desarrollo, el proceso no arranca y no muestra valores. La API y el Monitor dejan la causa en su registro: «Configuración de producción incompleta»; «Configura DJANGO_SECRET_KEY» o «Configura JWT_CLAVE» si faltan; o un `ValidationError` que nombra `auth_secreto` si tiene menos de 32 caracteres. `migrar` solo responde `{"estado": "no-listo"}` y, como en el Compose corre primero, `api` ni siquiera arranca ni deja registro: para saber qué secreto falla, ejecutar `python infra/operar.py … validar`, que nombra la variable sin mostrar su valor. **Un despliegue que hoy use el mismo valor en dos secretos dejará de arrancar:** corregirlo antes de actualizar. Los marcadores de ejemplo («cambiar…») solo los detecta `validar`, así que hay que ejecutarlo siempre antes de arrancar. Cambiar `JWT_CLAVE` cierra las sesiones abiertas.
 
 `DOMINIO` también llega a la API: Django solo acepta ese `Host` (más `127.0.0.1` y `localhost` para la sonda interna).
 
@@ -115,10 +115,10 @@ Para actualizar, acordar ventana de mantenimiento y bloquear nuevas escrituras e
 `migrar` ejecuta `adoptar_esquema`:
 
 - **Base vacía:** crea el esquema.
-- **Base de la versión FastAPI (23 SQL aplicados):** compara el esquema con uno de referencia; si coinciden, lo adopta sin cambiar columnas ni datos académicos. Solo vacía las sesiones: cada docente ingresa de nuevo.
+- **Base de la versión anterior (23 SQL aplicados):** compara el esquema con uno de referencia; si coinciden, lo adopta sin cambiar columnas ni datos académicos. Solo vacía las sesiones: cada docente ingresa de nuevo.
 - **Base ya adoptada:** aplica las migraciones pendientes, si las hay.
 - **Cualquier diferencia:** termina con código 1 y la nombra; no cambia nada.
-- **Base creada desde `main`:** no se adopta directamente («estado intermedio»), porque `main` tiene 16 de los 23 SQL. Hacer un respaldo, ejecutar antes `migrar` con la versión FastAPI `6853b25`, que aplica los que faltan, y después el de Django.
+- **Base creada desde `main`:** no se adopta directamente («estado intermedio»), porque `main` tiene 16 de los 23 SQL. Hacer un respaldo, ejecutar antes `migrar` con la versión anterior (`6853b25`, ver «Vuelta atrás a FastAPI»), que aplica los que faltan, y después el de Django. **Este paso no se ha ensayado:** probarlo primero sobre una copia restaurada.
 
 La comparación crea un esquema temporal dentro de una transacción que se revierte, así que `POSTGRES_USER` necesita el privilegio `CREATE` sobre la base. El rol que crea el Compose ya lo tiene. Con una base administrada por TI, el rol debe ser dueño de las tablas, tener `CREATE` sobre el esquema `public` y recibir `GRANT CREATE ON DATABASE <base> TO <rol>`. Sin este último privilegio, `migrar` termina con código 1 y solo muestra `{"estado": "no-listo"}`, sin nombrar la causa.
 
@@ -128,9 +128,11 @@ Una imagen anterior no garantiza la vuelta atrás después de cambiar el esquema
 
 ## Vuelta atrás a FastAPI
 
-La última versión FastAPI (commit `6853b25`) funciona sobre el esquema ya adoptado por Django, sin restaurar la base: su migrador ve los 23 SQL aplicados y no hace nada. Las tablas propias de Django quedan sin uso.
+La última versión FastAPI (commit `6853b25`) funciona sobre el esquema ya adoptado por Django, sin restaurar la base: su migrador ve los 23 SQL aplicados y no hace nada. Las tablas propias de Django quedan sin uso. El código FastAPI ya no está en esta versión: la única vía es esa imagen.
 
-> **Pendiente antes del corte:** el commit `6853b25` todavía no está en `origin`, así que `git worktree add` falla en un clon nuevo. Hay que publicarlo, por ejemplo con una etiqueta de git, y eso requiere la aprobación del usuario.
+> **Qué se ensayó y qué no.** Se probó la imagen construida desde `6853b25` sobre una base adoptada, con datos sintéticos. **No** se ensayaron los comandos de esta sección para etiquetar la imagen en uso y para reconstruirla, ni el paso de una base de `main` por `6853b25`. TI debe probarlos antes del corte, fuera de producción.
+
+> **Pendiente antes del corte:** el commit `6853b25` todavía no está en `origin`, así que `git worktree add` falla en un clon nuevo. Hay que publicarlo, por ejemplo con una etiqueta de git, y eso requiere la aprobación del responsable del proyecto.
 
 **Antes de `build`**, conservar la imagen y el código. Si se construye primero, `genrecursos-backend:local` ya es la imagen Django y se etiquetaría la equivocada:
 
@@ -145,7 +147,8 @@ El último comando debe mostrar `app.api.aplicacion:crear_app`; si muestra `conf
 ```text
 docker build -f /opt/genrecursos-fastapi/infra/Dockerfile.backend --target runtime -t genrecursos-backend:fastapi-previa /opt/genrecursos-fastapi
 ```
- **No desplegar una imagen FastAPI construida desde la rama de la migración:** ese código es intermedio.
+
+**No desplegar una imagen FastAPI construida desde la rama de la migración:** ese código es intermedio.
 
 **Para volver:**
 
@@ -165,7 +168,7 @@ La imagen FastAPI no comprueba los secretos al arrancar `api` sola (`--no-deps`)
 
 Apagado por omisión: `RAZONADOR_RUTA` vacía en el archivo de entorno. El Compose solo se la entrega al servicio `worker`, junto con el volumen `modelos` en `/modelos` de solo lectura; la API y los demás servicios no la reciben. Guía completa, criterios y etiquetado en [ciencia-datos.md](ciencia-datos.md).
 
-El nombre del volumen `genrecursos-app_modelos` del comando siguiente supone el nombre de proyecto por omisión (`genrecursos-app`); con otro proyecto es `<proyecto>_modelos`. Para instalar un modelo aprobado (solo con la decisión del usuario), copiar al volumen la carpeta elegida por el informe (`modelo_elegido`, que puede ser la del base; `v1` es solo un ejemplo), con todo su contenido, con un contenedor auxiliar, porque dentro del `worker` el volumen es de solo lectura (usar una imagen mínima ya aprobada por TI en lugar de `alpine` si corresponde):
+El nombre del volumen `genrecursos-app_modelos` del comando siguiente supone el nombre de proyecto por omisión (`genrecursos-app`); con otro proyecto es `<proyecto>_modelos`. Para instalar un modelo aprobado (solo con la decisión del responsable del proyecto), copiar al volumen la carpeta elegida por el informe (`modelo_elegido`, que puede ser la del base; `v1` es solo un ejemplo), con todo su contenido, con un contenedor auxiliar, porque dentro del `worker` el volumen es de solo lectura (usar una imagen mínima ya aprobada por TI en lugar de `alpine` si corresponde):
 
 ```text
 docker run --rm -v genrecursos-app_modelos:/modelos -v /ruta/del/modelo/v1:/origen:ro alpine cp -r /origen /modelos/v1

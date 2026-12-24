@@ -1,7 +1,7 @@
-"""Panel de consumo (`/consumo`, `/consumo/desbloquear`) y resumen global (`/admin/consumo`): el puerto de
-`app/api/consumo.py` y `app/api/admin.py`, sobre `app.control.panel` (las mismas consultas y textos).
+"""Panel de consumo (`/consumo`, `/consumo/desbloquear`) y resumen global (`/admin/consumo`), sobre
+`app.control.panel` (consultas y textos).
 
-- `desde`/`hasta` se validan como el `date` de FastAPI y `asignatura` como su `UUID` (422 sin eco), antes del
+- `desde`/`hasta` se validan como `date` y `asignatura` como `UUID` (422 sin eco), antes del
   permiso: administradores entran directo; el resto necesita la cookie `consumo` del desbloqueo (403).
 - El desbloqueo valida el cuerpo, exige clave configurada (503), cobra la cuota `consumo_clave_usuario_15min`
   en cada intento y deja la cookie `consumo` con los atributos de Starlette (204).

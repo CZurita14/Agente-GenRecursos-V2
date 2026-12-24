@@ -46,7 +46,7 @@ def test_otra_asignatura_404(entorno, silabo):
     app, _, d, aid, producir = entorno
     recurso = producir()
     from app.silabo.modelo import SilaboUTI
-    otra = app.state.asignaturas.guardar("dueno@uti.edu.ec", SilaboUTI.model_validate(
+    otra = app.contenedor.asignaturas.guardar("dueno@uti.edu.ec", SilaboUTI.model_validate(
         {**silabo.model_dump(), "proyecto_formativo": {**silabo.proyecto_formativo.model_dump(), "codigo": "OTRA"}}))["id"]
     r = d.post(f"/asignaturas/{otra}/recursos/{recurso['id']}/validar", json={"revision": 0}, headers=HEADERS)
     assert r.status_code == 404

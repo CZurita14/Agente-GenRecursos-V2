@@ -1,17 +1,18 @@
-"""Contenedor de servicios: una sola fuente para FastAPI (`crear_app`) y las vistas de Django.
+"""Contenedor de servicios: los que usan las vistas de Django, `LimiteJSON` y `ControlAcceso`.
 
-`construir(config, ...)` arma los servicios con la misma configuración que antes vivía en `crear_app`:
+`construir(config, ...)` arma los servicios:
 
 - Los servicios van por la conexión del ORM del hilo; las bitácoras, por `independiente`, y el candado del lote, por
-  su alias `candados`. Con una fábrica inyectada (pruebas), las bitácoras van por esa fábrica.
-- `Contenedor.conexion` (`PoolConexiones`) es lo que queda del puente: en producción ningún servicio lo pide y no
-  abre nada. Lo retira la Tarea 13 junto con `app/db/pool.py`.
+  su alias `candados`. Con una fábrica inyectada (`conexion`, solo en pruebas), las bitácoras van por esa fábrica.
 - `ControlAcceso` solo existe con `AUTH_SECRETO`. `ServicioAuth` usa el proveedor SGA o `None` (el ingreso
   responde 503). Inyectar `auth` sin secreto es un `ValueError`.
 
 Pereza: `construir` no abre conexiones, ni lee archivos, ni crea clientes de red. Los perfiles, el catálogo y
-los servicios que dependen de ellos se arman en el primer acceso (en FastAPI, al arrancar la aplicación), y el
-cliente `httpx` de `/salud` lo crea `cliente_ia()` cuando se pide.
+los servicios que dependen de ellos se arman en el primer acceso (`iniciar()`, al arrancar el proceso), y el
+cliente `httpx` de `/salud` lo crea `cliente_ia_sincrono()` cuando se pide.
+
+En producción solo se llega aquí por `obtener()`: `config.asgi` y `config.asgi_monitor` lo llaman al importarse, y
+valida la configuración antes de armar nada.
 
 `obtener()` devuelve el contenedor del proceso; si nadie lo armó (`ready()` lo omite bajo pruebas o si la
 configuración falla) lo arma entonces con `ajustes()`, y así el error de configuración aparece donde se usa.
@@ -29,9 +30,8 @@ from app.auth.cuentas import ServicioCuentas
 from app.auth.servicio import ServicioAuth
 from app.config import RAIZ, Ajustes, ajustes
 from app.control.servicio import ControlAcceso
-from app.db.conexion import asegurar_django, conectar
+from app.db.conexion import asegurar_django
 from app.db.crudo import candado, independiente
-from app.db.pool import PoolConexiones
 from app.llm.cliente import contexto_tls
 from app.momentos.servicio import ServicioMomentos
 from app.operacion import validar_configuracion
@@ -42,9 +42,8 @@ from app.sga import SGAError, crear_proveedor
 class Contenedor:
     """Servicios de la aplicación. Los que leen archivos se arman al primer acceso."""
 
-    def __init__(self, config: Ajustes, conexion: PoolConexiones, *, transporte, del_lote, control, auth, cuentas):
+    def __init__(self, config: Ajustes, *, transporte, del_lote, control, auth, cuentas):
         self.config = config
-        self.conexion = conexion
         self.transporte = transporte
         self.control = control
         self.auth = auth
@@ -101,16 +100,9 @@ class Contenedor:
         return {"timeout": 5, "transport": self.transporte, "verify": verificar,
                 "headers": {"Authorization": f"Bearer {self.config.llm_api_key}"}}
 
-    def cliente_ia(self) -> httpx.AsyncClient:
-        """Cliente de `/salud` hacia el modelo (FastAPI); el llamador lo abre y lo cierra (`async with`)."""
-        return httpx.AsyncClient(**self._opciones_ia())
-
     def cliente_ia_sincrono(self) -> httpx.Client:
-        """El mismo cliente para las vistas síncronas de Django (`with`)."""
+        """Cliente de `/salud` hacia el modelo; el llamador lo abre y lo cierra (`with`)."""
         return httpx.Client(**self._opciones_ia())
-
-    def cerrar(self) -> None:
-        self.conexion.cerrar()
 
 
 def construir(config: Ajustes, *, transporte=None, auth=None, conexion=None) -> Contenedor:
@@ -118,11 +110,11 @@ def construir(config: Ajustes, *, transporte=None, auth=None, conexion=None) -> 
         from django.apps import apps
         if not apps.apps_ready:  # Dentro de `ready()` Django ya está listo y no admite otro `setup()`.
             asegurar_django()
-        pool, aparte, del_lote = PoolConexiones(conectar, max_inactivas=0), independiente, candado
+        aparte, del_lote = independiente, candado
     else:
-        pool, del_lote = PoolConexiones(conexion), None
+        del_lote = None
         # Con una fábrica inyectada (pruebas), las bitácoras escriben por ella (el esquema de la prueba).
-        aparte = lambda: closing(pool())  # noqa: E731
+        aparte = lambda: closing(conexion())  # noqa: E731
     if auth is not None and config.auth_secreto is None:
         raise ValueError("La autenticación inyectada requiere AUTH_SECRETO para proteger cuotas y registros")
     control = ControlAcceso(config, bitacora=aparte) if config.auth_secreto else None
@@ -134,7 +126,7 @@ def construir(config: Ajustes, *, transporte=None, auth=None, conexion=None) -> 
         auth = ServicioAuth(config.auth_secreto.get_secret_value(), proveedor,
                             sincronizacion_max_s=config.sga_sincronizacion_max_s,
                             cuentas_locales=config.cuentas_locales, bitacora=aparte)
-    return Contenedor(config, pool, transporte=transporte, del_lote=del_lote, control=control, auth=auth,
+    return Contenedor(config, transporte=transporte, del_lote=del_lote, control=control, auth=auth,
                       cuentas=ServicioCuentas())
 
 

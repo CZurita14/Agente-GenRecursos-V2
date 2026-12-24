@@ -60,7 +60,7 @@ def acceso_orm(aid, correo, *, editar=False, lock_timeout=True):
             fila, rol = exigir_acceso(aid, correo, editar=editar)
         except OperationalError as error:
             # El ORM envuelve el error de psycopg. El `lock_timeout` del permiso se entrega como antes
-            # (`psycopg.errors.LockNotAvailable`), que FastAPI y las vistas responden con 503. Solo el del permiso:
+            # (`psycopg.errors.LockNotAvailable`), que las vistas responden con 503. Solo el del permiso:
             # es la excepción pública de `exigir_acceso` desde la Tarea 6, y todos los servicios (también el chat)
             # pasan por aquí. Las demás consultas del ORM dan `django.db.OperationalError` (el mismo 503).
             if isinstance(error.__cause__, LockNotAvailable):

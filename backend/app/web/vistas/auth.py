@@ -1,4 +1,4 @@
-"""Rutas de ingreso y sesión (`/auth/*`), el puerto de `app/api/auth.py`. `/auth/clave` va con las cuentas.
+"""Rutas de ingreso y sesión (`/auth/*`). `/auth/clave` va con las cuentas.
 
 `ControlAcceso` ya comprobó el `Origin` y, salvo en `/auth/ingresar`, `/auth/prueba` y `/auth/modo`, la sesión
 (`request.usuario`). Lo que fijan el ingreso y el acceso de prueba se escribe en `request._request.usuario`,

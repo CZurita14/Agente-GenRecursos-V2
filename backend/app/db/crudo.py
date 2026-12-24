@@ -6,8 +6,8 @@
   resto del ORM. Sin filas que devolver (sin `RETURNING`), da `[]`. Los tipos llegan con los loaders de Django:
   `jsonb` como texto (quien pide una columna `jsonb` la decodifica) y `timestamptz` en UTC. La conexión queda con el
   hilo: en una solicitud de Django la cierra `request_finished` y en el worker, `trabajar_uno`; fuera de esos
-  ciclos (las rutas y el middleware de FastAPI, y `control.ip` y `control.registrar` en el ejecutor de `LimiteJSON`) quien llama la devuelve
-  al pool con `con_orm` o `_soltando_orm`.
+  ciclos (`control.ip` y `control.registrar` en el ejecutor de `LimiteJSON`) quien llama la devuelve al pool con
+  `_soltando_orm`.
 - `lectura()`: `atomic()` con 3 s por consulta, para los agregados del panel y del monitor.
 - `soltar_orm()`: devuelve al pool la conexión del ORM del hilo, antes de esperar a un servicio externo o un candado.
 - `ERRORES_BASE`: los errores de la base que puede ver quien llama, para no importar psycopg fuera de `app/db`. El

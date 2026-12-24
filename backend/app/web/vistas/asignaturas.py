@@ -1,8 +1,8 @@
-"""`/materias`, `/asignaturas` y `/asignaturas/{asig}/menu`: el puerto de `app/api/asignaturas.py`.
+"""`/materias`, `/asignaturas` y `/asignaturas/{asig}/menu`.
 
-`ControlAcceso` ya exigió la sesión; `request.usuario` es el correo, como `request.state.usuario` en FastAPI.
+`ControlAcceso` ya exigió la sesión; `request.usuario` es el correo, que fija `ControlAcceso`.
 El permiso sobre el Proyecto Formativo (404 si no existe o el SGA ya no lo lista, 403 sin acceso) lo decide el
-servicio con `exigir_acceso`, igual que hoy. Estas rutas no tienen cuerpo ni modelos de entrada.
+servicio con `exigir_acceso`. Estas rutas no tienen cuerpo ni modelos de entrada.
 """
 from __future__ import annotations
 
@@ -33,5 +33,5 @@ class Menu(APIView):
     http_method_names = ["get"]
 
     def get(self, request, asig: str):
-        aid = parametro(asig, UUID)  # Como `asig: UUID` en FastAPI: no es UUID → 422 sin eco.
+        aid = parametro(asig, UUID)  # No es UUID → 422 sin eco.
         return Response(contenedor.obtener().asignaturas.menu(aid, request.usuario))

@@ -6,12 +6,13 @@ import logging
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
-from app.api.aplicacion import crear_app
 from app.auth.servicio import ServicioAuth
 from app.config import Ajustes
 from app.sga.simulado import ProveedorSimulado
+from tests.contrato.apoyo import app_django
+from tests.contrato.escenario import BASE_URL
 
 ORIGEN = "https://materiales.example"
 SGA = Path(__file__).parent / "fixtures" / "sga"
@@ -26,14 +27,14 @@ def entorno(nueva_conexion):
         config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                          llm_model="m", api_origen=ORIGEN, auth_secreto="s" * 48,
                          administradores=["admin@uti.edu.ec"], **kw)
-        app = crear_app(config, auth=auth, conexion=nueva_conexion)
-        app.state.control.limites.ahora = lambda: datetime(2026, 10, 27, 12, 5, tzinfo=timezone.utc)
+        app = app_django(config, auth=auth, conexion=nueva_conexion)
+        app.contenedor.control.limites.ahora = lambda: datetime(2026, 10, 27, 12, 5, tzinfo=timezone.utc)
         return app
 
     with ExitStack() as pila:
         def cliente(app=None, correo=None, ip="198.51.100.10"):
             app = app or construir()
-            c = pila.enter_context(TestClient(app, base_url=ORIGEN, client=(ip, 12345)))
+            c = pila.enter_context(TestClient(app, base_url=BASE_URL, client=(ip, 12345)))
             if correo:
                 c.cookies.set("sesion", auth.sesion_directa(correo))
             return c
@@ -131,12 +132,6 @@ def test_avisoprivacidad_borrador_y_protegido(entorno):
     assert "revisión institucional" in r.json()["texto"]
 
 
-def test_no_log_access_crudo_de_uvicorn(entorno):
-    _, cliente, _ = entorno
-    cliente(correo="docente@uti.edu.ec")
-    assert logging.getLogger("uvicorn.access").disabled is True
-
-
 def test_fallo_de_auditoria_no_revierte_respuesta_ni_filtra_error(entorno, caplog):
     construir, cliente, _ = entorno
     app = construir()
@@ -145,25 +140,11 @@ def test_fallo_de_auditoria_no_revierte_respuesta_ni_filtra_error(entorno, caplo
     def falla():
         raise RuntimeError("CANARIO-PRIVADO")
 
-    app.state.control.bitacora = falla  # Desde la 12d, la bitácora es lo único que usa la conexión aparte.
+    app.contenedor.control.bitacora = falla  # Desde la 12d, la bitácora es lo único que usa la conexión aparte.
     with caplog.at_level(logging.WARNING):
         r = c.get("/auth/yo")
     assert r.status_code == 200
     assert "CANARIO" not in caplog.text and "RuntimeError" in caplog.text
-
-
-def test_error_inesperado_no_filtra_excepcion_en_respuesta_o_log(entorno, caplog):
-    construir, cliente, _ = entorno
-    app = construir()
-
-    def falla():
-        raise RuntimeError("CANARIO-PRIVADO")
-
-    app.add_api_route("/prueba-error", falla)
-    c = cliente(app, correo="docente@uti.edu.ec")
-    with caplog.at_level(logging.WARNING):
-        r = c.get("/prueba-error")
-    assert r.status_code == 500 and "CANARIO" not in r.text and "CANARIO" not in caplog.text
 
 
 def test_rechazos_429_no_generan_bitacora_ilimitada(entorno, conn):
@@ -190,7 +171,7 @@ def test_cuota_generacion_no_deja_un_segundo_trabajo(entorno, silabo, conn):
     construir, cliente, _ = entorno
     app = construir(limite_generar_correo_hora=1)
     c = cliente(app, correo="docente@uti.edu.ec")
-    aid = app.state.asignaturas.guardar("docente@uti.edu.ec", silabo)["id"]
+    aid = app.contenedor.asignaturas.guardar("docente@uti.edu.ec", silabo)["id"]
     datos = {"ambito": {"tipo": "clase", "id": "M2-S1"}, "herramientas": ["cuestionario"]}
     assert c.post(f"/asignaturas/{aid}/generar", json=datos, headers={"Origin": ORIGEN}).status_code == 202
     assert c.post(f"/asignaturas/{aid}/generar", json=datos, headers={"Origin": ORIGEN}).status_code == 429
@@ -205,26 +186,31 @@ def test_agotar_cuota_usuario_no_impide_revocar_sesion(entorno):
     assert c.get("/auth/yo").status_code == 200
     assert c.get("/auth/yo").status_code == 429
     assert c.post("/auth/salir", headers={"Origin": ORIGEN}).status_code == 200
-    assert app.state.auth.identificar(token) is None
+    assert app.contenedor.auth.identificar(token) is None
 
 
-def test_peticiones_reutilizan_conexiones(nueva_conexion):
-    # Revisión A5: sin pool, cada petición autenticada abría al menos 5 conexiones (~15 ms c/u).
-    creadas = []
+def test_peticiones_reutilizan_conexiones(conn):
+    """Con el cableado de producción, los pools de Django reutilizan: cinco solicitudes no abren cinco conexiones."""
+    from django.db import connections
 
-    def contar():
-        creadas.append(1)
-        return nueva_conexion()
+    from app.db.crudo import independiente
 
-    auth = ServicioAuth("s" * 48, bitacora=lambda: closing(contar()))
+    def abiertas():
+        return sum(connections[a].pool.get_stats().get("connections_num", 0) for a in ("default", "independiente"))
+
     config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                      llm_model="m", api_origen=ORIGEN, auth_secreto="s" * 48)
-    app = crear_app(config, auth=auth, conexion=contar)
-    # Como en producción: la bitácora de ingresos usa la fábrica de la app (la sesión va por el ORM).
-    auth.bitacora = lambda: closing(app.state.conexion())
-    with TestClient(app, base_url=ORIGEN, client=("198.51.100.30", 1)) as c:
-        c.cookies.set("sesion", auth.sesion_directa("docente@uti.edu.ec"))
-        antes = len(creadas)
-        for _ in range(5):
+    app = app_django(config)
+    with independiente() as c:  # La bitácora escribe fuera del esquema de la prueba: se borra al final.
+        ultimo = c.execute("select coalesce(max(id), 0) m from acceso_api").fetchone()["m"]
+    try:
+        with TestClient(app, base_url=BASE_URL, client=("198.51.100.30", 1)) as c:
+            c.cookies.set("sesion", app.contenedor.auth.sesion_directa("docente@uti.edu.ec"))
             assert c.get("/auth/yo").status_code == 200
-        assert len(creadas) - antes <= 2
+            antes = abiertas()
+            for _ in range(5):
+                assert c.get("/auth/yo").status_code == 200
+            assert abiertas() - antes <= 2
+    finally:
+        with independiente() as c:
+            c.execute("delete from acceso_api where id > %s", (ultimo,))

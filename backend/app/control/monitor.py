@@ -1,6 +1,6 @@
 """API UTI v1 para el Monitor de Agentes de la UTI (contrato monitor-api-v1.json, versión 1.1.0), sin framework.
 
-La usan el router de FastAPI (`app/api/monitor_uti.py`) y las vistas de Django (`app/web/vistas/monitor.py`):
+La usan las vistas de Django (`app/web/vistas/monitor.py`):
 el token, las capacidades, la salud y los eventos salen de aquí, con los mismos textos. Los errores son
 `ErrorDominio` (503 sin token configurado, 401 con token inválido, 400 con cursor ilegible).
 

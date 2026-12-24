@@ -13,7 +13,8 @@ Casos, según lo que encuentra en el esquema de la conexión (`--database`, por 
 - **Estado intermedio** (faltan SQL en `migracion` o hay registros desconocidos) o tablas del sistema sin
   la tabla `migracion`: no adopta y explica por qué.
 
-Toma el mismo candado que el migrador heredado (`app/db/migrar.py`), así no compite con él.
+Toma el mismo candado que el migrador de la versión anterior (la imagen de la vuelta atrás), así no
+compite con él.
 """
 import importlib
 import uuid
@@ -24,8 +25,7 @@ from django.db import DEFAULT_DB_ALIAS, connections, transaction
 from django.db.migrations.recorder import MigrationRecorder
 from psycopg.rows import tuple_row
 
-from app.db.esquema import TABLA_MIGRADOR, diferencias, firma, tablas
-from app.db.migrar import CANDADO_MIGRACIONES
+from app.db.esquema import CANDADO_MIGRACIONES, TABLA_MIGRADOR, diferencias, firma, tablas
 
 MIGRACION_INICIAL = ("nucleo", "0001_initial")
 
@@ -96,8 +96,8 @@ class Command(BaseCommand):
                 partes.append("registros desconocidos: " + ", ".join(sobran))
             raise CommandError(
                 "No se adopta: estado intermedio; " + "; ".join(partes) + ". La 0001 de Django describe el "
-                "esquema con los 23 SQL aplicados: completa antes las migraciones SQL con app/db/migrar.py "
-                "(o revisa los registros desconocidos) y vuelve a ejecutar adoptar_esquema.")
+                "esquema con los 23 SQL aplicados: completa antes los que faltan con la versión anterior, commit "
+                "6853b25 (o revisa los registros desconocidos) y vuelve a ejecutar adoptar_esquema.")
 
         esperada = self._firma_de_referencia(conexion, raw)
         actual = firma(raw, esquema)

@@ -1,13 +1,13 @@
-"""Recursos, imágenes y exportar (`/asignaturas/{asig}/…`): el puerto de `app/api/recursos.py`.
+"""Recursos, imágenes y exportar (`/asignaturas/{asig}/…`).
 
-`ControlAcceso` ya exigió la sesión; `request.usuario` es el correo, como `request.state.usuario` en FastAPI.
-Pertenencia y permisos (404/403, edición y lector) los decide `ServicioRecursos`, con las mismas llamadas que
-FastAPI: estas vistas solo validan la entrada y dan forma a la respuesta.
+`ControlAcceso` ya exigió la sesión; `request.usuario` es el correo, que fija `ControlAcceso`.
+Pertenencia y permisos (404/403, edición y lector) los decide `ServicioRecursos`;
+estas vistas solo validan la entrada y dan forma a la respuesta.
 
-- Los parámetros de ruta y de query se validan con los tipos y límites de FastAPI (`parametro`, `consulta`);
+- Los parámetros de ruta y de query se validan con los tipos y límites de cada vista (`parametro`, `consulta`);
   los cuerpos, con los modelos de `app.web.esquemas`. Lo inválido es 422 «Solicitud no válida», sin eco.
 - El JSON sale con `Response` de DRF (renderer de la Tarea 9). La imagen y la exportación son `HttpResponse`
-  con las cabeceras exactas de FastAPI.
+  con las cabeceras exactas del contrato.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from app.web import contenedor
 from app.web.esquemas import Edicion, Generacion, Validacion
 from app.web.vistas.comun import consulta, cuerpo, descarga, parametro
 
-# Los tipos y límites de los parámetros de `app/api/recursos.py`.
+# Los tipos y límites de los parámetros de ruta y de query.
 AMBITO = Literal["clase", "momento", "asignatura"]
 AMBITO_ID = Annotated[str | None, Field(min_length=1, max_length=100)]
 LIMITE = Annotated[int, Field(ge=1, le=200)]

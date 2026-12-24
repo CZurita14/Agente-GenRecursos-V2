@@ -1,7 +1,7 @@
-"""Escenario completo y configuraciones del contrato HTTP (independiente de la implementación de la API).
+"""Escenario completo y configuraciones del contrato HTTP.
 
 Todo lo que se siembra pasa por los servicios del dominio o por SQL sobre el esquema de la prueba,
-nunca por la app HTTP: así el mismo escenario sirve para FastAPI hoy y para Django después.
+nunca por la app HTTP: así el escenario no depende de lo que se prueba.
 
 Valores de prueba (no son datos de personas reales):
 - Docente del SGA simulado: `docente.uno` / `clave-prueba-uno` (tests/fixtures/sga/usuarios.json).

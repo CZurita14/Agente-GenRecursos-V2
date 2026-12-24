@@ -8,13 +8,14 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
-from app.api.aplicacion import crear_app
 from app.auth.servicio import ServicioAuth
 from app.config import Ajustes
 from app.control.clave import hashear, verificar
 from app.sga.simulado import ProveedorSimulado
+from tests.contrato.apoyo import app_django
+from tests.contrato.escenario import BASE_URL
 
 ORIGEN = "https://materiales.example"
 SGA = Path(__file__).parent / "fixtures" / "sga"
@@ -36,11 +37,11 @@ def entorno(nueva_conexion, hash_clave):
         kw.setdefault("consumo_clave_hash", hash_clave)
         config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                          llm_model="m", api_origen=ORIGEN, auth_secreto="s" * 48, administradores=[ADMIN], **kw)
-        return crear_app(config, auth=auth, conexion=nueva_conexion)
+        return app_django(config, auth=auth, conexion=nueva_conexion)
 
     with ExitStack() as pila:
         def cliente(app, correo=None):
-            c = pila.enter_context(TestClient(app, base_url=ORIGEN))
+            c = pila.enter_context(TestClient(app, base_url=BASE_URL))
             if correo:
                 c.cookies.set("sesion", auth.sesion_directa(correo))
             return c
@@ -69,8 +70,8 @@ def sembrado(entorno, silabo, conn):
     construir, cliente = entorno
     app = construir()
     cliente(app)  # arranca la aplicación (lifespan) antes de usar sus servicios
-    mia = app.state.asignaturas.guardar(YO, silabo)["id"]
-    ajena = app.state.asignaturas.guardar(OTRO, silabo)["id"]
+    mia = app.contenedor.asignaturas.guardar(YO, silabo)["id"]
+    ajena = app.contenedor.asignaturas.guardar(OTRO, silabo)["id"]
     _trabajo(conn, mia, "cuestionario", llamadas=(("worker", 10_000, 4_000, 5.0, True, "deepseek-v4-pro", 8_000, 0.02),
                                                    ("revisor", 30_000, 6_000, 9.0, True, "deepseek-v4-pro", 20_000, 0.03)))
     _trabajo(conn, mia, "tarjetas", llamadas=(("worker", 3_000, 1_000, 1.0, True),
@@ -157,7 +158,7 @@ def test_cookie_vencida(sembrado, monkeypatch):
     app, cliente, *_ = sembrado
     c = cliente(app, YO)
     _desbloquear(c)
-    import app.api.consumo as modulo
+    from app.web.vistas import consumo as modulo
     monkeypatch.setattr(modulo, "_ahora", lambda: datetime.now(timezone.utc) + timedelta(minutes=31))
     assert c.get("/consumo").status_code == 403
 

@@ -534,10 +534,10 @@ class PesosDocente(models.Model):
 # --- Registro del migrador SQL heredado ---------------------------------------------
 
 class Migracion(models.Model):
-    """Tabla `migracion` del migrador SQL heredado (`app/db/migrar.py`): un registro por SQL aplicado.
+    """Tabla `migracion` del migrador SQL heredado (retirado; `tests/migrador_sql.py`): un registro por SQL aplicado.
 
-    La 0001 la crea con el mismo DDL que `migrar.py` y registra los 23 SQL, así una base creada con
-    `migrate` queda «preparada» para `migraciones_preparadas` (el migrador heredado). El worker y
+    La 0001 la crea con el mismo DDL y registra los 23 SQL, así una base creada con
+    `migrate` sirve también a la versión anterior si hay que volver a ella. El worker y
     `/salud/listo` ya no la miran: exigen «sin migraciones pendientes» según Django (`app/operacion.py`).
     """
     nombre = models.TextField(primary_key=True)

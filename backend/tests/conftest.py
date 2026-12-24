@@ -12,8 +12,8 @@ from django.db.backends.signals import connection_created
 
 from app.config import ajustes
 from app.db.conexion import conectar
-from app.db.migrar import aplicar_migraciones
 from app.silabo.modelo import SilaboUTI
+from tests.migrador_sql import aplicar_migraciones
 
 
 @pytest.fixture(autouse=True)

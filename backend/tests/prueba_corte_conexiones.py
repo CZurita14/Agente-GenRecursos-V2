@@ -12,7 +12,7 @@ import socket
 import time
 
 from django.db import connection, connections, transaction
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 import httpx
 import pytest
 
@@ -20,20 +20,19 @@ from app.auth.servicio import ServicioAuth
 from app.control import panel
 from app.db.conexion import prestar
 from app.sga.simulado import ProveedorSimulado
+from tests.contrato.apoyo import app_django
 from tests.contrato.escenario import ADMIN, BASE_URL, MODELO, SECRETO, config_sga
 from tests.prueba_worker_django import _en_uso
 
 
 @contextmanager
-def _cliente(impl, config, nueva_conexion, transporte=None):
-    from app.api.aplicacion import crear_app
-    from tests.contrato.apoyo import app_django
-    app = (crear_app if impl == "fastapi" else app_django)(config, conexion=nueva_conexion, transporte=transporte)
+def _cliente(config, nueva_conexion, transporte=None):
+    app = app_django(config, conexion=nueva_conexion, transporte=transporte)
     sesion = ServicioAuth(SECRETO, None).sesion_directa(ADMIN)
     connection.close()
     with TestClient(app, base_url=BASE_URL, headers={"Origin": config.api_origen}) as c:
         c.cookies.set("sesion", sesion)
-        # El pool propio de la prueba (bitácoras inyectadas) guarda una conexión: se abre antes de medir.
+        # La primera solicitud abre las conexiones de las bitácoras: antes de medir.
         assert c.get("/auth/yo").status_code == 200
         yield c
 
@@ -47,14 +46,13 @@ def test_salud_no_retiene_conexion_mientras_consulta_la_ia(conn, nueva_conexion)
         durante.append(_en_uso())
         return httpx.Response(200, json={"data": [{"id": MODELO, "max_model_len": 8192}]})
 
-    with _cliente("django", config_sga(), nueva_conexion, httpx.MockTransport(ia)) as c:
+    with _cliente(config_sga(), nueva_conexion, httpx.MockTransport(ia)) as c:
         base = _en_uso()
         assert c.get("/salud").status_code == 200
         assert durante == [base] and _en_uso() == base
 
 
-@pytest.mark.parametrize("impl", ["fastapi", "django"])
-def test_consumo_no_retiene_conexion_mientras_consulta_searchapi(conn, nueva_conexion, monkeypatch, impl):
+def test_consumo_no_retiene_conexion_mientras_consulta_searchapi(conn, nueva_conexion, monkeypatch):
     durante = []
 
     def get(url, **_):
@@ -62,7 +60,7 @@ def test_consumo_no_retiene_conexion_mientras_consulta_searchapi(conn, nueva_con
         return httpx.Response(200, json={"account": {"remaining_credits": 7}}, request=httpx.Request("GET", url))
 
     monkeypatch.setattr(panel, "_SALDO", {})
-    with _cliente(impl, config_sga(searchapi_key="clave"), nueva_conexion) as c:
+    with _cliente(config_sga(searchapi_key="clave"), nueva_conexion) as c:
         monkeypatch.setattr(httpx, "get", get)
         base = _en_uso()
         r = c.get("/consumo")
@@ -70,8 +68,7 @@ def test_consumo_no_retiene_conexion_mientras_consulta_searchapi(conn, nueva_con
         assert durante == [base] and _en_uso() == base
 
 
-@pytest.mark.parametrize("impl", ["fastapi", "django"])
-def test_ingresar_no_retiene_conexion_mientras_consulta_el_sga(conn, nueva_conexion, monkeypatch, impl):
+def test_ingresar_no_retiene_conexion_mientras_consulta_el_sga(conn, nueva_conexion, monkeypatch):
     """Ni al autenticar, ni al pedir la lista de materias, ni en ningún sílabo."""
     durante = []
 
@@ -85,7 +82,7 @@ def test_ingresar_no_retiene_conexion_mientras_consulta_el_sga(conn, nueva_conex
 
     for nombre in ("autenticar", "listar_materias", "obtener_silabo"):
         midiendo(nombre)
-    with _cliente(impl, config_sga(), nueva_conexion) as c:
+    with _cliente(config_sga(), nueva_conexion) as c:
         base = _en_uso()
         r = c.post("/auth/ingresar", json={"usuario": "docente.uno", "clave": "clave-prueba-uno"})
         assert r.status_code == 200 and r.json()["materias"]
@@ -150,7 +147,7 @@ def base_inalcanzable(bd_django):
 def test_salud_listo_responde_pronto_con_la_base_inalcanzable(conn, nueva_conexion, monkeypatch, base_inalcanzable):
     from app.web.vistas import salud
     monkeypatch.setattr(salud, "preparado", functools.partial(salud.preparado, database=base_inalcanzable))
-    with _cliente("django", config_sga(), nueva_conexion) as c:
+    with _cliente(config_sga(), nueva_conexion) as c:
         inicio = time.monotonic()
         r = c.get("/salud/listo")
         segundos = time.monotonic() - inicio
@@ -186,7 +183,7 @@ def test_el_pool_no_entrega_conexiones_muertas(conn, alias):
 
 def test_las_solicitudes_siguen_tras_un_corte_de_la_base(conn, nueva_conexion):
     try:
-        with _cliente("django", config_sga(), nueva_conexion) as c:
+        with _cliente(config_sga(), nueva_conexion) as c:
             _cortar_en_reposo(conn, "default", 3)
             assert [c.get("/asignaturas").status_code for _ in range(3)] == [200] * 3
     finally:

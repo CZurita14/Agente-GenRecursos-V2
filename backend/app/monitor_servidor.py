@@ -4,33 +4,9 @@ Puede escuchar en la IP institucional (p. ej. 172.18.3.25:8766) sin exponer en l
 API, que sigue en 127.0.0.1. Usa la misma base de datos y el mismo token del monitor
 (MONITOR_TOKEN_HASH). Uso: python -m app.monitor_servidor --host 172.18.3.25 --port 8766
 
-`main` sirve la versión de Django (`config.asgi_monitor`). `crear_app_monitor` (FastAPI) queda para volver
-atrás hasta que la Tarea 13 retire FastAPI.
+Sirve `config.asgi_monitor`, que al importarse arma y valida el contenedor de servicios.
 """
 import argparse
-from contextlib import asynccontextmanager
-import logging
-
-from fastapi import FastAPI
-
-from app.api.monitor_uti import router
-from app.config import Ajustes, ajustes
-from app.db.conexion import asegurar_django
-
-
-def crear_app_monitor(config: Ajustes | None = None) -> FastAPI:
-    config = config or ajustes()
-    asegurar_django()  # Las consultas van por el ORM (`con_orm` devuelve la conexión del hilo al pool).
-
-    @asynccontextmanager
-    async def vida(app):
-        logging.getLogger("uvicorn.access").disabled = True  # no registrar rutas ni cabeceras
-        yield
-
-    app = FastAPI(lifespan=vida, docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.config = config
-    app.include_router(router)
-    return app
 
 
 def main(argv=None):

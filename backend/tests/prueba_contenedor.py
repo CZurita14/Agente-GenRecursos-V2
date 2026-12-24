@@ -1,4 +1,4 @@
-"""Contenedor de servicios: la configuración que antes fijaba `crear_app`, ahora compartida con Django."""
+"""Contenedor de servicios de la API y el Monitor."""
 import os
 from pathlib import Path
 import subprocess
@@ -9,12 +9,10 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from app.api.aplicacion import crear_app
 from app.auth.cuentas import ServicioCuentas
 from app.auth.servicio import ServicioAuth
 from app.config import Ajustes
 from app.control.servicio import ControlAcceso
-from app.db.conexion import conectar
 from app.db.crudo import candado, independiente
 from app.momentos.servicio import ServicioMomentos
 from app.nucleo.apps import NucleoConfig
@@ -52,8 +50,6 @@ def test_con_secreto_crea_control_y_auth_sin_proveedor_sga():
 def test_auth_inyectada_sin_secreto_da_value_error():
     with pytest.raises(ValueError, match="AUTH_SECRETO"):
         construir(config(), auth=object(), conexion=fabrica_prohibida)
-    with pytest.raises(ValueError, match="AUTH_SECRETO"):
-        crear_app(config(), auth=object(), conexion=fabrica_prohibida)
 
 
 def test_auth_inyectada_con_secreto_se_conserva():
@@ -63,17 +59,24 @@ def test_auth_inyectada_con_secreto_se_conserva():
 
 
 def test_produccion_usa_puente_y_bitacoras_independientes(monkeypatch):
-    monkeypatch.setattr(contenedor, "conectar", fabrica_prohibida)  # No se abre nada al construir.
+    monkeypatch.setattr("app.db.crudo.prestar", fabrica_prohibida)  # No se abre nada al construir.
     c = construir(config(auth_secreto=SECRETO))
-    assert c.conexion._max == 0  # Sin conexiones inactivas: el pool es el de Django.
     assert c.control.bitacora is independiente and c.auth.bitacora is independiente
     assert c._del_lote is candado
-    assert c.conexion._fabrica is fabrica_prohibida
 
 
-def test_fabrica_inyectada_va_por_un_pool_propio_sin_candado_aparte():
-    c = construir(config(), conexion=fabrica_prohibida)
-    assert c._del_lote is None and c.conexion._fabrica is fabrica_prohibida and c.conexion._max > 0
+def test_fabrica_inyectada_sirve_a_las_bitacoras_sin_candado_aparte():
+    cerradas = []
+
+    class Conexion:
+        def close(self):
+            cerradas.append(self)
+
+    c = construir(config(auth_secreto=SECRETO), conexion=Conexion)
+    assert c._del_lote is None
+    with c.control.bitacora() as una, c.auth.bitacora() as otra:
+        assert isinstance(una, Conexion) and una is not otra and cerradas == []
+    assert cerradas == [otra, una]
 
 
 def test_servicios_diferidos_se_arman_al_primer_acceso_y_enlazan_la_auth():
@@ -90,22 +93,15 @@ def test_servicios_diferidos_se_arman_al_primer_acceso_y_enlazan_la_auth():
 def test_cliente_ia_lleva_la_clave_y_usa_el_transporte_inyectado():
     transporte = httpx.MockTransport(lambda r: httpx.Response(200, json={}))
     c = construir(config(llm_api_key="clave-de-prueba"), transporte=transporte, conexion=fabrica_prohibida)
-    cliente = c.cliente_ia()
+    cliente = c.cliente_ia_sincrono()
     assert cliente.headers["Authorization"] == "Bearer clave-de-prueba"
     assert cliente.timeout == httpx.Timeout(5)
     assert cliente._transport is transporte
 
 
-def test_crear_app_toma_sus_servicios_del_contenedor():
-    app = crear_app(config(auth_secreto=SECRETO), conexion=fabrica_prohibida)
-    assert isinstance(app.state.control, ControlAcceso) and isinstance(app.state.auth, ServicioAuth)
-    assert isinstance(app.state.cuentas, ServicioCuentas)
-    assert app.state.conexion._fabrica is fabrica_prohibida
-
-
 def test_obtener_arma_con_ajustes_la_primera_vez(contenedor_override, monkeypatch):
     monkeypatch.setattr(contenedor, "ajustes", lambda: config())
-    monkeypatch.setattr(contenedor, "conectar", fabrica_prohibida)
+    monkeypatch.setattr("app.db.crudo.prestar", fabrica_prohibida)
     primero = obtener()
     assert obtener() is primero and primero.config.llm_model == "modelo-prueba"
 
@@ -121,7 +117,7 @@ def test_obtener_propaga_el_error_de_configuracion(contenedor_override, monkeypa
 
 def test_obtener_inicia_el_contenedor_y_enlaza_la_auth(contenedor_override, monkeypatch):
     monkeypatch.setattr(contenedor, "ajustes", lambda: config(auth_secreto=SECRETO))
-    monkeypatch.setattr(contenedor, "conectar", fabrica_prohibida)
+    monkeypatch.setattr("app.db.crudo.prestar", fabrica_prohibida)
     c = obtener()
     assert "asignaturas" in c._servicios and "momentos" in c._servicios
     assert c.auth.asignaturas is c.asignaturas
@@ -169,7 +165,7 @@ def test_obtener_concurrente_arma_un_solo_contenedor(contenedor_override, monkey
 
     monkeypatch.setattr(contenedor, "construir", contado)
     monkeypatch.setattr(contenedor, "ajustes", lambda: config(auth_secreto=SECRETO))
-    monkeypatch.setattr(contenedor, "conectar", fabrica_prohibida)
+    monkeypatch.setattr("app.db.crudo.prestar", fabrica_prohibida)
     vistos = en_hilos(12, obtener)
     assert len(armados) == 1 and all(v is vistos[0] for v in vistos)
     assert all(v.asignaturas is vistos[0].asignaturas for v in vistos)
@@ -189,7 +185,7 @@ def test_obtener_no_se_cuelga_si_django_arma_el_contenedor_en_ready(contenedor_o
 
     monkeypatch.setattr(contenedor, "construir", contado)
     monkeypatch.setattr(contenedor, "ajustes", lambda: config(auth_secreto=SECRETO))
-    monkeypatch.setattr(contenedor, "conectar", fabrica_prohibida)
+    monkeypatch.setattr("app.db.crudo.prestar", fabrica_prohibida)
     monkeypatch.setattr(contenedor, "asegurar_django", setup_simulado)
     monkeypatch.setattr("app.nucleo.apps._bajo_pruebas", lambda: False)
     resultado = []
@@ -214,7 +210,7 @@ def anterior_del_proceso():
 def test_contenedor_override_instala_y_restituye(anterior_del_proceso, contenedor_override):
     assert contenedor._actual is None  # Al empezar deja el proceso sin contenedor.
     instalado = contenedor_override(config(), conexion=fabrica_prohibida)
-    assert obtener() is instalado and instalado.conexion._fabrica is fabrica_prohibida
+    assert obtener() is instalado
 
 
 def test_ready_no_arma_el_contenedor_bajo_pruebas(contenedor_override):
@@ -225,7 +221,7 @@ def test_ready_no_arma_el_contenedor_bajo_pruebas(contenedor_override):
 def test_ready_arma_e_inicia_el_contenedor_fuera_de_pruebas(contenedor_override, monkeypatch):
     monkeypatch.setattr("app.nucleo.apps._bajo_pruebas", lambda: False)
     monkeypatch.setattr(contenedor, "ajustes", lambda: config(auth_secreto=SECRETO))
-    monkeypatch.setattr(contenedor, "conectar", fabrica_prohibida)
+    monkeypatch.setattr("app.db.crudo.prestar", fabrica_prohibida)
     NucleoConfig.create("app.nucleo").ready()
     c = contenedor._actual
     assert c is not None and c.auth.asignaturas is c.asignaturas

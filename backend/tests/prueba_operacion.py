@@ -1,17 +1,12 @@
-"""Contrato P7: sondas sin IA/cuotas, migraciones y latido por consumidor."""
-from contextlib import nullcontext
-from pathlib import Path
-from types import SimpleNamespace
-import json
-
+"""Contrato P7: sondas sin IA/cuotas, preparación y latido por consumidor."""
 import httpx
 import psycopg
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from app.config import Ajustes
-from app.api.aplicacion import crear_app
-from app.db import migrar
+from tests.contrato.apoyo import app_django
+from tests.contrato.escenario import BASE_URL
 from tests.prueba_paridad_esquema import django_en  # noqa: F401 - fixture: alias de Django sobre un esquema
 
 
@@ -19,48 +14,6 @@ def config(**kw):
     return Ajustes(_env_file=None, database_url='postgresql://no-usar',
                    llm_base_url='http://no-usar/v1', llm_model='prueba',
                    auth_secreto='x' * 32, **kw)
-
-
-class BD:
-    autocommit = True
-    closed = False
-    broken = False
-    def __init__(self, nombres=(), error=False):
-        self.nombres, self.error, self.sql = nombres, error, []
-    def __enter__(self): return self
-    def __exit__(self, *args): pass
-    def close(self): pass
-    def transaction(self): return nullcontext()
-    def execute(self, sql, params=None):
-        self.sql.append((sql, params))
-        if self.error and 'pg_advisory_unlock' not in sql:
-            raise psycopg.OperationalError('credencial-privada')
-        return self
-    def fetchall(self): return [{'nombre': n} for n in self.nombres]
-
-
-def test_migrar_bloquea_antes_de_descubrir_y_desbloquea(monkeypatch, tmp_path):
-    c = BD()
-    class Directorio:
-        def glob(self, patron):
-            assert 'pg_advisory_lock' in c.sql[0][0]
-            return []
-    monkeypatch.setattr(migrar, 'DIR', Directorio())
-    assert migrar.aplicar_migraciones(c) == []
-    assert 'pg_advisory_unlock' in c.sql[-1][0]
-
-
-def test_migrar_desbloquea_si_falla_sql(monkeypatch, tmp_path):
-    (tmp_path / '001.sql').write_text('SQL ROTO', encoding='utf-8')
-    monkeypatch.setattr(migrar, 'DIR', tmp_path)
-    c = BD()
-    original = c.execute
-    def ejecutar(sql, params=None):
-        if sql == 'SQL ROTO': raise ValueError('privado')
-        return original(sql, params)
-    c.execute = ejecutar
-    with pytest.raises(ValueError): migrar.aplicar_migraciones(c)
-    assert 'pg_advisory_unlock' in c.sql[-1][0]
 
 
 @pytest.mark.parametrize('ruta', ['/salud/vivo', '/salud/listo'])
@@ -72,8 +25,8 @@ def test_salud_interna_sin_cuotas_ni_ia(ruta, metodo, bd_django, monkeypatch):
     connection.close()
     monkeypatch.setattr(DatabaseWrapper, 'get_new_connection', fallo)  # La sonda va por el ORM.
     def ia(_): raise AssertionError('No debe consultar IA')
-    app = crear_app(config(), conexion=fallo, transporte=httpx.MockTransport(ia))
-    with TestClient(app) as c:
+    app = app_django(config(), conexion=fallo, transporte=httpx.MockTransport(ia))
+    with TestClient(app, base_url=BASE_URL) as c:
         r = getattr(c, metodo)(ruta)
         assert r.status_code == (200 if ruta.endswith('vivo') else 503)
         if metodo == 'get':

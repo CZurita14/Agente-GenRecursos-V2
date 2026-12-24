@@ -1,6 +1,6 @@
-"""`ControlAcceso`: el control de acceso de `app/api/aplicacion.py` (middleware `acceso`) en Django.
+"""`ControlAcceso`: el control de acceso de la API.
 
-Va después de `Cors` en `MIDDLEWARE`, así que sus rechazos también llevan CORS. Reglas, como hoy:
+Va después de `Cors` en `MIDDLEWARE`, así que sus rechazos también llevan CORS. Reglas:
 - `GET`/`HEAD` exactos de `/salud/vivo` y `/salud/listo` pasan sin cuotas, sesión ni bitácora.
 - Cuota por IP (`control.ip`), salvo que `LimiteJSON` ya la cobró (marca `genrecursos.cuota_ip`).
 - `X-Forwarded-For` ilegible desde un proxy confiable → 400 «Cadena de proxy inválida».
@@ -20,7 +20,7 @@ Las cuotas, la sesión y la vista comparten la conexión del ORM del hilo: una s
 `default`, y Django lo devuelve al terminar (`request_finished`).
 
 Formato: un 204 conserva `Content-Type: application/json` (DRF lo quita cuando el cuerpo está vacío y
-FastAPI lo manda). Las excepciones de las vistas de Django que no son de DRF pasan por el mismo mapa que
+el contrato lo exige). Las excepciones de las vistas de Django que no son de DRF pasan por el mismo mapa que
 `manejador_drf` (`process_exception`).
 """
 from __future__ import annotations
@@ -37,12 +37,12 @@ PUBLICAS_LECTURA = frozenset({"/salud", "/auth/modo"})
 PUBLICAS_POST = frozenset({"/auth/ingresar", "/auth/prueba"})
 
 
-def _formato_fastapi(respuesta) -> None:
-    """Cabeceras como las de FastAPI.
+def _formato_contrato(respuesta) -> None:
+    """Cabeceras que fija el contrato HTTP.
 
     - Un 204 conserva `Content-Type: application/json` (DRF lo quita con el cuerpo vacío).
     - `Allow` solo en el 405 y sin `OPTIONS` (DRF la agrega a toda respuesta y siempre lista `OPTIONS`;
-      FastAPI la manda solo al rechazar el método, con los métodos que la ruta declara).
+      el contrato la pide solo al rechazar el método, con los métodos que la vista declara).
     """
     if respuesta.status_code == 204 and not respuesta.has_header("Content-Type"):
         respuesta["Content-Type"] = "application/json"
@@ -66,7 +66,7 @@ class ControlAcceso:
     def __call__(self, request):
         if request.method in {"GET", "HEAD"} and request.path in SONDAS:
             respuesta = self.get_response(request)
-            _formato_fastapi(respuesta)  # Sin `Allow` en los 200, como FastAPI (el 405 lo conserva).
+            _formato_contrato(respuesta)  # Sin `Allow` en los 200 (el 405 lo conserva).
             return respuesta
         inicio = time.monotonic()
         servicios = contenedor.obtener()
@@ -82,7 +82,7 @@ class ControlAcceso:
             respuesta = self._proteger(request, servicios, ip, operacion, proxy_invalido)
         except Exception as exc:  # noqa: BLE001 - el mapa decide (429, 503 o 500 sin detalle)
             respuesta = respuesta_error(exc)
-        _formato_fastapi(respuesta)
+        _formato_contrato(respuesta)
         if control is not None:
             control.registrar(ip, request.usuario, operacion, request.method, respuesta.status_code,
                               int((time.monotonic() - inicio) * 1000))
@@ -114,13 +114,13 @@ class ControlAcceso:
 
 
 class SoloMonitor:
-    """Única capa del servidor aparte del Monitor (`config.asgi_monitor`), como `crear_app_monitor` de FastAPI.
+    """Única capa del servidor aparte del Monitor (`config.asgi_monitor`).
 
     Sin CORS, sesión, `Origin`, cuotas ni bitácora: `/v1/*` se autentica con su token en la vista. Tampoco
-    valida `Host` (no hay `CommonMiddleware`), como Starlette: el Monitor escucha en la IP institucional y la
+    valida `Host` (no hay `CommonMiddleware`): el Monitor escucha en la IP institucional y la
     lista `ALLOWED_HOSTS` de la API no se amplía. Lo que sí hace:
     - resuelve con `config.urls_monitor` (solo `/v1/*`; el resto es 404 JSON);
-    - deja `Allow` y el 204 como FastAPI (`_formato_fastapi`) y pone `Content-Length` (lo hacía Starlette);
+    - deja `Allow` y el 204 como pide el contrato (`_formato_contrato`) y pone `Content-Length`;
     - las excepciones fuera de DRF pasan por el mismo mapa (`respuesta_error`).
     """
     URLCONF = "config.urls_monitor"
@@ -131,7 +131,7 @@ class SoloMonitor:
     def __call__(self, request):
         request.urlconf = self.URLCONF
         respuesta = self.get_response(request)
-        _formato_fastapi(respuesta)
+        _formato_contrato(respuesta)
         if not respuesta.streaming and not respuesta.has_header("Content-Length"):
             respuesta["Content-Length"] = str(len(respuesta.content))
         return respuesta

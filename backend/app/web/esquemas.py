@@ -1,14 +1,13 @@
-"""Modelos Pydantic de entrada de la API HTTP, compartidos por FastAPI (`app/api/*.py`) y las vistas de Django.
+"""Modelos Pydantic de entrada de la API HTTP, que validan las vistas de Django (`app/web/vistas/*.py`).
 
-Se movieron sin cambios desde los routers de FastAPI: los mismos campos, límites y `extra`. Cada entrega de la
-Tarea 10 agrega aquí los de su router. Este módulo no importa FastAPI ni Django.
+Los campos, los límites y `extra` son parte del contrato HTTP. Este módulo no importa Django.
 """
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints, model_validator
 
-# --- auth (app/api/auth.py) -----------------------------------------------------------------------
+# --- auth (app/web/vistas/auth.py) -----------------------------------------------------------------------
 
 
 class Ingreso(BaseModel):
@@ -23,7 +22,7 @@ class AccesoPrueba(BaseModel):
     correo: str | None = Field(default=None, max_length=254)  # Sin correo: cuenta de invitado compartida.
 
 
-# --- recursos, imágenes y exportar (app/api/recursos.py) ---------------------------------------------
+# --- recursos, imágenes y exportar (app/web/vistas/recursos.py) ---------------------------------------------
 
 
 class AmbitoSolicitud(BaseModel):
@@ -52,7 +51,7 @@ class Edicion(BaseModel):
     contenido: list[dict[str, Any]] | dict[str, Any]
 
 
-# --- momentos, plan de evaluación y descargas (app/api/momentos.py) ----------------------------------
+# --- momentos, plan de evaluación y descargas (app/web/vistas/momentos.py) ----------------------------------
 
 
 class ContextoMomento(BaseModel):
@@ -75,7 +74,7 @@ class Parcial(BaseModel):
     momento: StrictInt | None = Field(default=None, ge=1, le=99)
 
 
-# --- chat y regenerar (app/api/chat.py) ---------------------------------------------------------------
+# --- chat y regenerar (app/web/vistas/chat.py) ---------------------------------------------------------------
 
 
 class Pedido(BaseModel):
@@ -99,7 +98,7 @@ class Regeneracion(BaseModel):
     motivo: str = Field(min_length=1, max_length=2000)
 
 
-# --- cuentas locales (app/api/cuentas.py) ---------------------------------------------------------
+# --- cuentas locales (app/web/vistas/cuentas.py) ---------------------------------------------------------
 
 
 class NuevaCuenta(BaseModel):
@@ -130,7 +129,7 @@ class Estado(BaseModel):
     activa: bool
 
 
-# --- panel de consumo (app/api/consumo.py) --------------------------------------------------------
+# --- panel de consumo (app/web/vistas/consumo.py) --------------------------------------------------------
 
 
 class Desbloqueo(BaseModel):

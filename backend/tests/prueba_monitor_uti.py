@@ -1,8 +1,8 @@
 """API UTI v1 para el Monitor de Agentes: token, capacidades, salud y eventos sin datos personales.
 
-Cada prueba corre contra tres apps: la API de FastAPI (`crear_app`), la de Django (`config.asgi`) y el servidor
-aparte del Monitor en Django (`config.asgi_monitor`), que solo expone `/v1/*`. El servidor del Monitor se
-compara además, solicitud por solicitud, con el de FastAPI (`crear_app_monitor`).
+Cada prueba corre contra dos apps: la API (`config.asgi`) y el servidor aparte del Monitor (`config.asgi_monitor`),
+que solo expone `/v1/*`. El servidor del Monitor se compara además, solicitud por solicitud, con las respuestas
+grabadas del de FastAPI (`tests/referencia_fastapi.py`).
 """
 from contextlib import ExitStack, closing
 from datetime import datetime, timedelta, timezone
@@ -12,12 +12,12 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
-from app.api.aplicacion import crear_app
 from app.auth.servicio import ServicioAuth
 from app.config import Ajustes
 from app.sga.simulado import ProveedorSimulado
+from tests.referencia_fastapi import ClienteReferencia
 
 ORIGEN = "https://materiales.example"
 SGA = Path(__file__).parent / "fixtures" / "sga"
@@ -26,7 +26,7 @@ AGENTE = "generador-recursos-uti"
 CORREO = "docente.privado@uti.edu.ec"
 
 
-IMPLEMENTACIONES = ("fastapi", "django", "monitor")
+IMPLEMENTACIONES = ("django", "monitor")
 
 
 class AppDjango:
@@ -57,7 +57,7 @@ def app_django(modulo, config, *, auth=None, conexion):
 
 
 def _asignaturas(app):
-    return app.asignaturas if isinstance(app, AppDjango) else app.state.asignaturas
+    return app.asignaturas
 
 
 @pytest.fixture(params=IMPLEMENTACIONES)
@@ -73,8 +73,6 @@ def entorno(nueva_conexion, impl):
         kw.setdefault("monitor_token_hash", hashlib.sha256(TOKEN.encode()).hexdigest())
         config = Ajustes(_env_file=None, database_url="no-usar", llm_base_url="http://no-usar/v1",
                          llm_model="m", api_origen=ORIGEN, auth_secreto="s" * 48, **kw)
-        if impl == "fastapi":
-            return crear_app(config, auth=auth, conexion=nueva_conexion)
         modulo = "config.asgi" if impl == "django" else "config.asgi_monitor"
         return app_django(modulo, config, auth=auth, conexion=nueva_conexion)
 
@@ -265,16 +263,12 @@ def _config_monitor(**kw):
                    auth_secreto="s" * 48, **kw)
 
 
-def _servidor_monitor(impl, config, conexion):
-    if impl == "fastapi":
-        from app.monitor_servidor import crear_app_monitor
-        return crear_app_monitor(config)
+def _servidor_monitor(config, conexion):
     return app_django("config.asgi_monitor", config, conexion=conexion)
 
 
-@pytest.mark.parametrize("servidor", ["fastapi", "django"])
-def test_servidor_del_monitor_solo_expone_v1(nueva_conexion, servidor):
-    with TestClient(_servidor_monitor(servidor, _config_monitor(), nueva_conexion)) as c:
+def test_servidor_del_monitor_solo_expone_v1(nueva_conexion):
+    with TestClient(_servidor_monitor(_config_monitor(), nueva_conexion)) as c:
         assert c.get("/v1/capabilities", headers=_h()).json()["agentId"] == AGENTE
         assert c.get("/v1/health", headers=_h()).status_code == 200
         assert c.get("/v1/events", headers=_h()).status_code == 200
@@ -282,24 +276,11 @@ def test_servidor_del_monitor_solo_expone_v1(nueva_conexion, servidor):
         for ruta in ("/asignaturas", "/auth/yo", "/salud", "/consumo", "/docs", "/openapi.json", "/esquema",
                      "/salud/vivo", "/auth/modo"):
             assert c.get(ruta, headers=_h()).status_code == 404, ruta
-        # Barra final: FastAPI redirige (307); Django responde 404 JSON (cambio aceptado).
-        r = c.get("/v1/capabilities/", headers=_h(), follow_redirects=False)
-        assert r.status_code == (307 if servidor == "fastapi" else 404)
-
-
-def _comparable(r):
-    """Estado, cabeceras y cuerpo; de `/v1/health` se quitan las métricas del proceso (cambian entre lecturas)."""
-    cuerpo = r.content
-    if r.request.url.path == "/v1/health" and r.status_code == 200:
-        datos = r.json()
-        datos["metrics"] = {k: v for k, v in datos["metrics"].items() if k not in {"cpuPercent", "memoryMb"}}
-        cuerpo = datos
-    cabeceras = sorted((k, v) for k, v in r.headers.items() if not (k == "content-length" and isinstance(cuerpo, dict)))
-    return r.status_code, cabeceras, cuerpo
+        assert c.get("/v1/capabilities/", headers=_h(), follow_redirects=False).status_code == 404  # Barra final.
 
 
 def test_servidor_del_monitor_django_igual_a_fastapi(nueva_conexion, silabo, conn, monkeypatch):
-    """El contrato `/v1/*` contra `config.asgi_monitor`: cada solicitud, igual que en `crear_app_monitor`."""
+    """El contrato `/v1/*` contra `config.asgi_monitor`: cada solicitud, igual que en el de FastAPI."""
     from app.control import monitor
     monkeypatch.setattr(monitor, "INICIO_SERVICIO", datetime(2026, 1, 1, tzinfo=timezone.utc))
     auth = ServicioAuth("s" * 48, ProveedorSimulado(SGA), bitacora=lambda: closing(nueva_conexion()))
@@ -310,18 +291,11 @@ def test_servidor_del_monitor_django_igual_a_fastapi(nueva_conexion, silabo, con
     _trabajo(conn, aid, "chat", "listo", tipo="chat", hace=timedelta(minutes=5))
     sin_token = _config_monitor(monitor_token_hash=None)
     with ExitStack() as pila:
-        def abrir(impl, config):
-            import os
-            from tests.referencia_fastapi import ClienteReferencia
-            if impl == "fastapi":
-                clave = f"monitor#{'token' if config.monitor_token_hash else 'sin-token'}"
-                de = "fastapi" if os.environ.get("GRABAR_REFERENCIA") else "django"
-                return pila.enter_context(ClienteReferencia(_servidor_monitor(de, config, nueva_conexion), clave=clave,
-                                                            base_url=ORIGEN))
-            return pila.enter_context(TestClient(_servidor_monitor(impl, config, nueva_conexion), base_url=ORIGEN))
-        pares = [{i: abrir(i, _config_monitor()) for i in ("fastapi", "django")},
-                 {i: abrir(i, sin_token) for i in ("fastapi", "django")}]
-        cursor = pares[0]["fastapi"].get("/v1/events", headers=_h(), params={"limit": 2}).json()["nextCursor"]
+        def abrir(config, clave):
+            return pila.enter_context(ClienteReferencia(_servidor_monitor(config, nueva_conexion), clave=clave,
+                                                        base_url=ORIGEN))
+        clientes = [abrir(_config_monitor(), "monitor#token"), abrir(sin_token, "monitor#sin-token")]
+        cursor = clientes[0].get("/v1/events", headers=_h(), params={"limit": 2}).json()["nextCursor"]
         casos = [("GET", ruta, cabeceras, params)
                  for ruta in ("/v1/capabilities", "/v1/health", "/v1/events")
                  for cabeceras in (_h(), {}, _h("otro"), {"Authorization": f"Basic {TOKEN}"},
@@ -335,18 +309,15 @@ def test_servidor_del_monitor_django_igual_a_fastapi(nueva_conexion, silabo, con
         casos += [(m, "/v1/capabilities", _h(), {}) for m in ("POST", "PUT", "DELETE", "HEAD", "OPTIONS")]
         casos += [("GET", r, _h(), {}) for r in ("/v1", "/v1/config", "/v1/healthz", "/nada", "/")]
         casos += [("POST", "/v1/events", {**_h(), "Content-Type": "application/json"}, {})]
-        for clientes in pares:
+        # `ClienteReferencia` coteja cada respuesta. Única diferencia aceptada, el 422: el de FastAPI repetía lo
+        # recibido y este responde como la API, sin eco (así quedó escrito en la grabación).
+        for cliente in clientes:
             for metodo, ruta, cabeceras, params in casos:
-                f, d = (clientes[i].request(metodo, ruta, headers=cabeceras, params=params) for i in ("fastapi", "django"))
-                if f.status_code == 422:
-                    # Única diferencia: `crear_app_monitor` no registra los manejadores de la API y su 422 repite
-                    # lo recibido; Django responde como la API (`/v1/*` de `config.asgi` y de FastAPI), sin eco.
-                    assert (d.status_code, d.json()) == (422, {"detail": "Solicitud no válida"}), params
-                    continue
-                assert _comparable(d) == _comparable(f), (metodo, ruta, cabeceras, params)
-        # Un cuerpo enviado a una ruta GET no se lee: mismo 405 que FastAPI.
-        f, d = (pares[0][i].post("/v1/events", headers=_h(), content=b"x" * 2_000_000) for i in ("fastapi", "django"))
-        assert _comparable(d) == _comparable(f)
+                r = cliente.request(metodo, ruta, headers=cabeceras, params=params)
+                if r.status_code == 422:
+                    assert r.json() == {"detail": "Solicitud no válida"}, params
+        # Un cuerpo enviado a una ruta GET no se lee: 405.
+        assert clientes[0].post("/v1/events", headers=_h(), content=b"x" * 2_000_000).status_code == 405
 
 
 def test_monitor_django_con_la_base_caida(nueva_conexion, monkeypatch):
