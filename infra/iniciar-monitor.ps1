@@ -5,12 +5,17 @@
 # El resto de la API del Generador sigue en 127.0.0.1; aquí solo se publica /v1 en la IP institucional.
 # Token: MONITOR_TOKEN_HASH del .env (SHA-256). Si la variable MONITOR_TOKEN está definida en esta
 # sesión, se usa su hash en su lugar (el token nunca se escribe en disco ni se imprime).
+#
+# Escucha en la red, así que corre con ENTORNO=produccion y pasa la misma validación que la API. Del .env
+# toma la base y los correos de ADMINISTRADORES. No recibe los secretos de la API (AUTH_SECRETO,
+# DJANGO_SECRET_KEY y JWT_CLAVE): /v1 no abre ni comprueba sesiones, así que este proceso usa otros,
+# aleatorios, que solo viven en su memoria. Lo que la producción prohíbe y el Monitor no usa queda apagado.
 param(
     [string]$Direccion = "172.18.3.25",
     [int]$Puerto = 8766,
     [string]$BaseDatos = "genrecursos_v2",
     [string]$AgenteId = "generador-recursos-uti",
-    [string]$Python = "C:\Users\Chris\Desktop\CIA\Agente-GeneradorRecursos\.venv\Scripts\python.exe"
+    [string]$Python = (Join-Path (Split-Path -Parent $PSScriptRoot) "backend\.venv\Scripts\python.exe")
 )
 $ErrorActionPreference = "Stop"
 $raiz = Split-Path -Parent $PSScriptRoot
@@ -34,7 +39,31 @@ $linea = Select-String -Path $envArchivo -Pattern '^DATABASE_URL=' | Select-Obje
 if (-not $linea) { throw "El .env no tiene DATABASE_URL." }
 $url = $linea.Line.Substring("DATABASE_URL=".Length).Trim()
 $env:DATABASE_URL = ($url -replace '/[^/]*$', "/$BaseDatos")
-$env:ENTORNO = "desarrollo"
+$env:DB_POOL_MAX = "4"
+
+if (-not $env:ADMINISTRADORES -and -not (Select-String -Path $envArchivo -Pattern '^ADMINISTRADORES=.*@' -Quiet)) {
+    throw "El .env no tiene ADMINISTRADORES (lista JSON de correos institucionales): producción lo exige."
+}
+
+function New-Secreto {
+    $aleatorio = New-Object byte[] 48
+    $generador = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $generador.GetBytes($aleatorio) } finally { $generador.Dispose() }
+    [Convert]::ToBase64String($aleatorio)
+}
+$env:AUTH_SECRETO = New-Secreto
+$env:DJANGO_SECRET_KEY = New-Secreto
+$env:JWT_CLAVE = New-Secreto
+
+$env:ENTORNO = "produccion"
+$env:DEBUG = "false"
+$env:API_ORIGEN = "https://localhost"  # Sin uso en /v1: no hay CORS ni ingreso.
+$env:SGA_PROVEEDOR = "real"
+$env:SGA_SIMULADO_DIR = ""
+$env:ACCESO_PRUEBA = "false"
+$env:CUENTAS_LOCALES = "false"
+$env:LLM_TLS_ESTRICTO = "true"
+$env:RAZONADOR_RUTA = ""
 $env:MONITOR_AGENT_ID = $AgenteId
 
 if ($env:MONITOR_TOKEN) {

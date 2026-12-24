@@ -42,9 +42,9 @@ Las escrituras exigen `Origin` exactamente igual a `API_ORIGEN`, incluso antes d
 
 El servidor invalida sesiones tras 8 horas sin actividad y siempre a los 7 días de creación. No basta una cookie inventada. El bloqueo se guarda con un seudónimo del usuario (HMAC con `AUTH_SECRETO`): quien teclea su clave en el campo de usuario no la deja en la base. La BD solo almacena SHA-256 de los tokens de sesión. Las esperas de lock del bloqueo se limitan a 2 segundos.
 
-## Django (convive con FastAPI hasta el corte)
+## Django
 
-`backend/config/` tiene los settings de Django (`manage.py`, `config.settings`, app `nucleo`). Todavía no atiende rutas: FastAPI sigue sirviendo la API. Los settings leen las mismas variables que `app/config.py` (entorno y `.env` de la raíz) y dos nuevas, `DJANGO_SECRET_KEY` y `JWT_CLAVE`. Sin ellas, Django solo arranca con `DEBUG=true` y `ENTORNO=desarrollo`, o bajo pytest, con valores de desarrollo; `DEBUG` con `ENTORNO=produccion` se rechaza. En el `.env` local, generar ambas con `python -c "import secrets; print(secrets.token_urlsafe(48))"` (una vez cada una, sin versionarlas), o usar `DEBUG=true` y `ENTORNO=desarrollo`:
+`backend/config/` tiene los settings de Django (`manage.py`, `config.settings`, app `nucleo`). La imagen de producción sirve la API con `config.asgi:application`; el código FastAPI sigue en el repositorio solo hasta su retiro. Los settings leen las mismas variables que `app/config.py` (entorno y `.env` de la raíz) y dos nuevas, `DJANGO_SECRET_KEY` y `JWT_CLAVE`. Sin ellas, Django solo arranca con `DEBUG=true` y `ENTORNO=desarrollo`, o bajo pytest, con valores de desarrollo; `DEBUG` con `ENTORNO=produccion` se rechaza. En el `.env` local, generar ambas con `python -c "import secrets; print(secrets.token_urlsafe(48))"` (una vez cada una, sin versionarlas), o usar `DEBUG=true` y `ENTORNO=desarrollo`:
 
 ```powershell
 uv run python manage.py check

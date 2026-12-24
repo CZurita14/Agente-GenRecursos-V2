@@ -1,5 +1,6 @@
 FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS runtime
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app/backend \
+    DJANGO_SETTINGS_MODULE=config.settings \
     MPLCONFIGDIR=/tmp/matplotlib HOME=/tmp OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 WORKDIR /app
 COPY backend/requirements.lock /app/backend/requirements.lock
@@ -14,7 +15,9 @@ COPY kb/catalogo.yaml /app/kb/catalogo.yaml
 COPY docs/privacidad-borrador.md /app/docs/privacidad-borrador.md
 WORKDIR /app/backend
 USER 10001:10001
-CMD ["uvicorn", "app.api.aplicacion:crear_app", "--factory", "--host", "0.0.0.0", "--port", "8001", "--no-proxy-headers", "--no-access-log"]
+# Django por ASGI. Al importarse valida la configuración: con secretos ausentes, repetidos o de desarrollo no arranca.
+# El worker, `migrar` y el Monitor usan la misma imagen con su propio comando.
+CMD ["uvicorn", "config.asgi:application", "--host", "0.0.0.0", "--port", "8001", "--no-proxy-headers", "--no-access-log"]
 
 FROM runtime AS pruebas
 USER root

@@ -5,7 +5,10 @@ La cola sigue en PostgreSQL con su SQL de siempre: estas pruebas la usan de verd
 esquema de la prueba (`connection_created`); la IA es `cliente_sano` (simulada).
 """
 import json
+import os
 import signal
+import subprocess
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -74,6 +77,14 @@ def test_worker_retoma_trabajo_del_worker_anterior(conn, silabo, perfiles):
     assert not terminar(tid, "error", "tarde", worker_id="worker-anterior",
                         lease_version=anterior.lease_version)
     assert conn.execute("select estado from trabajo where id=%s", (tid,)).fetchone()["estado"] == "listo"
+
+
+def test_worker_se_importa_en_un_proceso_sin_django_configurado():
+    """`python worker.py` sin `DJANGO_SETTINGS_MODULE`: los imports no pueden leer los settings antes de tiempo."""
+    entorno = {k: v for k, v in os.environ.items() if k != "DJANGO_SETTINGS_MODULE"}
+    r = subprocess.run([sys.executable, "-c", "import worker"], cwd=RAIZ / "backend", capture_output=True, text=True,
+                       timeout=120, env=entorno)
+    assert r.returncode == 0, r.stderr
 
 
 def _esperar(condicion, plazo: float = 15.0) -> None:

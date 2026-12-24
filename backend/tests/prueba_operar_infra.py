@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import os
 from pathlib import Path
+import re
 import subprocess
 
 import pytest
@@ -120,6 +121,32 @@ def test_validacion_falla_sin_valores_sensibles(operar, entorno, capsys, change)
 def test_limites_admitidos(operar, entorno):
     """Con NAT institucional se sube la cuota por IP; los límites son opcionales."""
     assert operar.main(["--entorno", str(entorno(LIMITE_IP_MINUTO="5000", AUDITORIA_RETENCION_DIAS="90")), "validar"]) == 0
+
+
+@pytest.mark.parametrize("cambio,valido", [
+    ({}, True), ({"LLM_MAX_CONCURRENCIA": "4", "DB_POOL_MAX_WORKER": "6"}, True),
+    ({"DB_POOL_MAX_API": "43"}, True), ({"DB_POOL_MAX_API": "44"}, False),  # 43 + 4 + 50 = 97.
+    ({"LLM_MAX_CONCURRENCIA": "4"}, False),  # El worker se queda en 4 y necesita 6.
+    ({"DB_POOL_MAX_WORKER": "3"}, False), ({"DB_POOL_MAX_API": "1"}, False), ({"DB_POOL_MAX_API": ""}, False),
+    ({"DB_POOL_MAX_API": "abc"}, False)])
+def test_validar_reparte_las_conexiones(operar, entorno, capsys, cambio, valido):
+    """Cada consumidor del worker tiene su conexión y la suma cabe en `max_connections`."""
+    assert operar.main(["--entorno", str(entorno(**cambio)), "validar"]) == (0 if valido else 1)
+    assert valido or "DB_POOL_MAX" in capsys.readouterr().err
+
+
+def test_las_conexiones_fijas_son_las_de_los_settings(operar):
+    """Si cambia un pool de config/settings.py o el Compose, el cálculo de `validar` cambia con él."""
+    import yaml
+    from tests.prueba_settings import _construir
+    bases = _construir()["DATABASES"]
+    independiente, candados = (bases[a]["OPTIONS"]["pool"]["max_size"] for a in ("independiente", "candados"))
+    servicios = yaml.safe_load((ROOT / "infra/compose.yaml").read_text(encoding="utf-8"))["services"]
+    migrar = int(servicios["migrar"]["environment"]["DB_POOL_MAX"])
+    monitor = re.search(r'\$env:DB_POOL_MAX = "(\d+)"', (ROOT / "infra/iniciar-monitor.ps1").read_text(encoding="utf-8"))
+    assert operar.CONEXIONES_FIJAS == 4 * independiente + candados + migrar + int(monitor[1])
+    assert servicios["api"]["environment"]["DB_POOL_MAX"] == "${DB_POOL_MAX_API:-20}"
+    assert servicios["worker"]["environment"]["DB_POOL_MAX"] == "${DB_POOL_MAX_WORKER:-4}"
 
 
 def test_desarrollo_sin_administradores(operar, entorno):

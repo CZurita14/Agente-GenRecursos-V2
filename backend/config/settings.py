@@ -65,13 +65,16 @@ def construir(entorno: Mapping[str, str], *, pruebas: bool) -> dict:
     # sonda `/salud/listo` no se queda colgada.
     # `check` (config/pool.py): cada conexión se prueba al entregarla y las muertas se descartan; sin eso, tras un
     # reinicio de la base cada una haría fallar una solicitud. Reemplaza a CONN_HEALTH_CHECKS, que no las vacía.
+    # `reconnect_timeout`: con los 5 min de psycopg_pool, la espera entre intentos se duplica mientras dura la caída
+    # (tras 60 s sin base, la API tardaba 22 s más en volver). Con 5 s el pool abandona pronto y la siguiente
+    # solicitud empieza de nuevo por el intento inmediato.
     pool_max = env.int("DB_POOL_MAX", default=20)
     if pool_max < 2:
         raise ImproperlyConfigured("DB_POOL_MAX debe ser al menos 2")
     base = {**base, "CONN_MAX_AGE": 0}
 
     def pool(**tamano) -> dict:
-        return {**opciones, "pool": {**tamano, "check": comprobar}}
+        return {**opciones, "pool": {**tamano, "reconnect_timeout": 5, "check": comprobar}}
 
     default = {**base, "OPTIONS": pool(min_size=1, max_size=pool_max, timeout=5)}
     # Misma base en autocommit, fuera de la transacción del llamador (bitácoras). En pruebas, la misma

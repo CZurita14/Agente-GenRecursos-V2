@@ -17,8 +17,8 @@ x-backend: &backend
   init: true
   environment: &entorno
     DATABASE_URL: postgresql://${POSTGRES_USER:?Configura POSTGRES_USER}:${POSTGRES_PASSWORD:?Configura POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:?Configura POSTGRES_DB}
-    # Conexiones por proceso del pool `default` de Django (api, monitor y worker; ver config/settings.py).
-    DB_POOL_MAX: ${DB_POOL_MAX:-20}
+    DJANGO_SETTINGS_MODULE: config.settings
+    # DB_POOL_MAX (conexiones por proceso del pool `default`) va en cada servicio: ver docs/operacion.md.
     LLM_BASE_URL: ${LLM_BASE_URL:?Configura LLM_BASE_URL}
     LLM_MODEL: ${LLM_MODEL:-Qwen/Qwen3-8B-AWQ}
     LLM_API_KEY: ${LLM_API_KEY:-no-se-necesita}
@@ -30,7 +30,8 @@ x-backend: &backend
     API_ORIGEN: ${API_ORIGEN:?Configura API_ORIGEN}
     ENTORNO: ${ENTORNO:-produccion}
     AUTH_SECRETO: ${AUTH_SECRETO:?Configura AUTH_SECRETO}
-    # Django: SECRET_KEY y la clave del JWT de la sesión; validar_configuracion las exige en producción.
+    # Django: SECRET_KEY y la clave del JWT de la sesión. Los tres secretos deben ser distintos entre sí:
+    # en producción validar_configuracion los exige y, si no, ningún servicio arranca.
     DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Configura DJANGO_SECRET_KEY}
     JWT_CLAVE: ${JWT_CLAVE:?Configura JWT_CLAVE}
     # ALLOWED_HOSTS de Django: nginx reenvía con Host ${DOMINIO}.
@@ -88,7 +89,7 @@ services:
     command: [python, -m, app.operacion, migrar]
     environment:
       <<: *entorno
-      DJANGO_SETTINGS_MODULE: config.settings
+      DB_POOL_MAX: "2"
     networks: [datos]
     depends_on:
       db: {condition: service_healthy}
@@ -96,6 +97,9 @@ services:
 
   api:
     <<: *backend
+    environment:
+      <<: *entorno
+      DB_POOL_MAX: ${DB_POOL_MAX_API:-20}
     networks: [datos, borde, salida]
     depends_on:
       migrar: {condition: service_completed_successfully}
@@ -115,6 +119,8 @@ services:
     environment:
       <<: *entorno
       RAZONADOR_RUTA: ${RAZONADOR_RUTA:-}
+      # Una conexión por consumidor más dos: LLM_MAX_CONCURRENCIA + 2, mínimo 4 (lo exige `operar.py validar`).
+      DB_POOL_MAX: ${DB_POOL_MAX_WORKER:-4}
     volumes:
       - type: volume
         source: modelos

@@ -268,6 +268,29 @@ def test_arrancar_valida_la_configuracion_de_produccion(contenedor_override, mon
     assert "incompleta" in caplog.text and SECRETO not in caplog.text
 
 
+@pytest.mark.parametrize("modulo", ["config.asgi", "config.asgi_monitor"])
+@pytest.mark.parametrize("caso,arranca", [("distintos", True), ("repetidos", False), ("desarrollo", False)])
+def test_el_proceso_no_arranca_con_secretos_repetidos_o_de_desarrollo(modulo, caso, arranca):
+    """De punta a punta, en un proceso aparte sin pytest: importar el módulo ASGI es lo que hace uvicorn."""
+    from config.settings import _JWT_DESARROLLO
+    secretos = {"AUTH_SECRETO": "s3guro-aleatorio-" * 4, "DJANGO_SECRET_KEY": "dj4ngo-aleatorio-xyz-" * 3,
+                "JWT_CLAVE": "jw7-aleatoria-qrs-" * 2}
+    if caso != "distintos":
+        secretos["JWT_CLAVE"] = secretos["AUTH_SECRETO"] if caso == "repetidos" else _JWT_DESARROLLO
+    raiz = Path(__file__).resolve().parents[1]
+    entorno = {**os.environ, "PYTHONPATH": str(raiz), "ENTORNO": "produccion", "DEBUG": "false",
+               "DATABASE_URL": "postgresql://nadie@127.0.0.1:1/x", "LLM_BASE_URL": "http://127.0.0.1:1/v1",
+               "LLM_MODEL": "m", "API_ORIGEN": "https://materiales.example", "SGA_PROVEEDOR": "real",
+               "ADMINISTRADORES": '["admin@uti.edu.ec"]', "ACCESO_PRUEBA": "false", "CUENTAS_LOCALES": "false",
+               "LLM_TLS_ESTRICTO": "true", "RAZONADOR_RUTA": "", "SGA_SIMULADO_DIR": "", **secretos}
+    r = subprocess.run([sys.executable, "-c", f"import {modulo}"], cwd=raiz, capture_output=True, text=True,
+                       timeout=120, env=entorno)
+    assert (r.returncode == 0) is arranca, r.stderr
+    if not arranca:
+        assert "Configuración de producción incompleta" in r.stderr
+    assert not any(valor in r.stdout + r.stderr for valor in secretos.values())
+
+
 def test_ready_propaga_cualquier_otro_error(contenedor_override, monkeypatch):
     monkeypatch.setattr("app.nucleo.apps._bajo_pruebas", lambda: False)
     monkeypatch.setattr(contenedor, "ajustes", lambda: config())

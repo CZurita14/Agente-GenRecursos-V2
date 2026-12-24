@@ -31,7 +31,7 @@ Cada punto bloquea la puesta en marcha. Entre paréntesis, la puerta abierta en 
 ```
  Docentes ──HTTPS 443──▶ proxy (nginx) ──▶ web (interfaz estática)
                               │
-                              └──/api/──▶ api (FastAPI) ──▶ db (PostgreSQL 18)
+                              └──/api/──▶ api (Django) ───▶ db (PostgreSQL 18)
                                                           ▲
                                           worker ─────────┘──▶ servidor de IA (vLLM, fuera de Docker)
 ```
@@ -45,7 +45,7 @@ Seis servicios en un Compose propio (`infra/compose.yaml`), con nombre de proyec
 | `api` | API de la aplicación | `datos`, `borde`, `salida` | Ninguno |
 | `worker` | Genera los recursos con la IA (cola en la base) | `datos`, `salida` | Ninguno |
 | `db` | PostgreSQL 18 con volumen persistente | `datos` (interna) | Ninguno |
-| `migrar` | Aplica el esquema una vez y termina | `datos` | Ninguno |
+| `migrar` | Crea o adopta el esquema una vez y termina | `datos` | Ninguno |
 
 - `api` y `worker` necesitan salida (`salida`) solo para llegar al servidor de IA y al SGA. La base no tiene salida.
 - Todos corren sin privilegios, con raíz de solo lectura y sin capacidades del kernel. Las imágenes base están fijadas por digest.
@@ -59,7 +59,7 @@ Seis servicios en un Compose propio (`infra/compose.yaml`), con nombre de proyec
 |---|---|
 | Memoria límite por contenedor | `api` 1,5 GB · `worker` 1,5 GB · `web` 128 MB · `proxy` 128 MB · `db` sin límite fijo |
 | Memoria recomendada del servidor | 4 GB o más (sin contar el servidor de IA) |
-| Disco para imágenes | ≈ 1,4 GB (backend 591 MB, PostgreSQL 641 MB, nginx 2 × 93 MB) |
+| Disco para imágenes | ≈ 2 GB (backend 1,14 GB, PostgreSQL 641 MB, nginx 2 × 93 MB) |
 | Disco para datos y respaldos | A definir por TI según el número de docentes; la base crece con sílabos y recursos (texto). Prever espacio para varios respaldos. |
 | Logs | Rotados por Docker: 10 MB × 3 archivos por servicio |
 | GPU | No la necesita esta aplicación; solo el servidor de IA |
@@ -83,6 +83,9 @@ Se parte de [`infra/.env.example`](../infra/.env.example). El archivo real se gu
 | `POSTGRES_DB` / `POSTGRES_USER` | Nombres simples (letras, números, `_`, `-`) | Operador |
 | `POSTGRES_PASSWORD` | Aleatoria, ≥ 32 caracteres, solo `A-Z a-z 0-9 _ -` (p. ej. `secrets.token_urlsafe(32)`) | Operador |
 | `AUTH_SECRETO` | Aleatorio, ≥ 32 caracteres. Guardarlo en el gestor de secretos. | Operador |
+| `DJANGO_SECRET_KEY` | Aleatoria, ≥ 50 caracteres (p. ej. `secrets.token_urlsafe(48)`) | Operador |
+| `JWT_CLAVE` | Aleatoria, ≥ 32 caracteres. Firma las sesiones: cambiarla las cierra. **Los tres secretos deben ser distintos entre sí**; si se repiten, la aplicación no arranca. | Operador |
+| `DB_POOL_MAX_API` / `DB_POOL_MAX_WORKER` | Conexiones a la base por proceso (`20` / `4`). Worker: `LLM_MAX_CONCURRENCIA` + 2, mínimo 4. Entre las dos, máximo 47 ([cálculo](operacion.md#conexiones-a-la-base)). | Operador |
 | `LLM_BASE_URL` | URL del vLLM terminada en `/v1` | TI |
 | `LLM_MODEL` | `Qwen/Qwen3-8B-AWQ` | TI confirma |
 | `LLM_API_KEY` | Si el vLLM la exige; si no, `no-se-necesita` | TI |
@@ -145,6 +148,12 @@ No ejecutar `docker compose config` sin filtrar: imprime los secretos.
 
 ---
 
+### Si la base la administra TI
+
+`migrar` compara el esquema dentro de una transacción que se revierte: el rol de la aplicación necesita `CREATE` sobre la base. Con la base del Compose ya lo tiene.
+
+---
+
 ## 7. Operación periódica
 
 | Tarea | Frecuencia sugerida | Comando |
@@ -159,6 +168,7 @@ No ejecutar `docker compose config` sin filtrar: imprime los secretos.
 - La restauración nunca escribe sobre la base en uso ni sobre una base existente (lo rechaza).
 - La purga no borra sílabos, recursos ni historial académico.
 - Actualizaciones: ventana de mantenimiento → detener `proxy`, `api` y `worker` (el worker tiene hasta 600 s para terminar) → respaldo → `migrar` → arrancar. Detalle en el [manual](operacion.md).
+- Vuelta atrás: la imagen FastAPI anterior, etiquetada antes del corte, funciona sobre la misma base sin restaurarla; cada docente ingresa de nuevo. Pasos en el [manual](operacion.md#vuelta-atrás-a-fastapi).
 
 ---
 
@@ -170,5 +180,7 @@ No ejecutar `docker compose config` sin filtrar: imprime los secretos.
 4. **Retención** de respaldos y de registros de acceso (`AUDITORIA_RETENCION_DIAS`, hoy 30 días).
 
 ## 9. Lo que no se ha probado
+
+La versión Django se ensayó el 2026-12-23 en un proyecto aislado de Docker con datos sintéticos: respaldo de una base FastAPI, restauración, adopción del esquema, API, worker, Monitor y vuelta atrás. La IA fue un servidor simulado.
 
 La instalación se probó completa en un equipo de desarrollo con un proyecto aislado, datos sintéticos, certificado autofirmado y la IA caída a propósito. **No** se ha probado: certificado institucional, SGA real, Qwen real dentro de este Compose ni el servidor de TI. La imagen con las dependencias del razonador se construyó una vez durante esta rama con `pip check` limpio, pero no se ha corrido con un modelo aprobado en un `worker` real: solo existe una prueba de humo con 2 sílabos, que no mide calidad. Esa verificación es la del §6 en el servidor de TI.

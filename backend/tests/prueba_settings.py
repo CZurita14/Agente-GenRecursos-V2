@@ -83,6 +83,8 @@ def test_rutas_declaradas_importables():
 
 def test_bases_de_datos():
     from config.pool import comprobar
+    # `reconnect_timeout` corto: tras una caída larga la API vuelve en segundos, no en minutos (T13b).
+    comunes = {"reconnect_timeout": 5, "check": comprobar}
     bases = _construir()["DATABASES"]
     default, independiente = bases["default"], bases["independiente"]
     assert set(bases) == {"default", "independiente", "candados"}
@@ -90,7 +92,7 @@ def test_bases_de_datos():
     assert (default["NAME"], default["HOST"], default["PORT"], default["USER"]) == ("materiales", "base", 5432, "usuario")
     assert default["CONN_MAX_AGE"] == 0
     # 5 s y no los 30 de psycopg_pool: con la base caída o el pool lleno se responde 503 pronto (T13a).
-    assert default["OPTIONS"]["pool"] == {"min_size": 1, "max_size": 20, "timeout": 5, "check": comprobar}
+    assert default["OPTIONS"]["pool"] == {"min_size": 1, "max_size": 20, "timeout": 5, **comunes}
     # `comprobar`: cada pool prueba la conexión al entregarla; tras un corte no reparte conexiones muertas (T13a).
     # Misma base, en autocommit, con un pool propio y espejo de la base de pruebas.
     for otra in (independiente, bases["candados"]):
@@ -104,8 +106,8 @@ def test_bases_de_datos():
     assert bases["candados"]["OPTIONS"]["pool"]["timeout"] <= 1
     # Hallazgo de seguridad (T6): bitácoras con su pool (inserciones cortas) y espera acotada; `DB_POOL_MAX`
     # dimensiona `default` por proceso.
-    assert independiente["OPTIONS"]["pool"] == {"min_size": 1, "max_size": 10, "timeout": 5, "check": comprobar}
-    assert bases["candados"]["OPTIONS"]["pool"] == {"min_size": 0, "max_size": 4, "timeout": 1, "check": comprobar}
+    assert independiente["OPTIONS"]["pool"] == {"min_size": 1, "max_size": 10, "timeout": 5, **comunes}
+    assert bases["candados"]["OPTIONS"]["pool"] == {"min_size": 0, "max_size": 4, "timeout": 1, **comunes}
     assert _construir({"DB_POOL_MAX": "35"})["DATABASES"]["default"]["OPTIONS"]["pool"]["max_size"] == 35
     with pytest.raises(ImproperlyConfigured):
         _construir({"DB_POOL_MAX": "1"})

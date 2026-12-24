@@ -2,6 +2,15 @@
 
 La herramienta `infra/operar.py` utiliza exclusivamente la biblioteca estándar de Python 3.12+ y Docker Compose v2. Funciona desde Windows y Linux y desde cualquier directorio de trabajo. No instala ni inicia servicios. Los servicios del despliegue son `db`, `migrar` (una ejecución), `api`, `worker`, `web` y `proxy`; el servidor de IA permanece externo.
 
+`api`, `worker` y `migrar` usan la misma imagen (Python 3.14, Django 6.1 con DRF, servido por uvicorn) y cambian solo el comando:
+
+| Servicio | Comando |
+|---|---|
+| `api` | `uvicorn config.asgi:application --host 0.0.0.0 --port 8001 --no-proxy-headers --no-access-log` |
+| `worker` | `python worker.py` |
+| `migrar` | `python -m app.operacion migrar` (ejecuta `manage.py adoptar_esquema`) |
+| Monitor (fuera del Compose) | `python -m app.monitor_servidor` (sirve `config.asgi_monitor`); en Windows, `infra/iniciar-monitor.ps1` |
+
 ## Interfaz y aislamiento
 
 Desde la raíz del repositorio, usando `python` o el intérprete del entorno virtual:
@@ -31,7 +40,8 @@ Partir de `infra/.env.example`, guardar la copia fuera del repositorio y restrin
 `validar` no invoca Docker ni muestra valores. Comprueba:
 
 - `ENTORNO`: `produccion` o `desarrollo`. Producción requiere `API_ORIGEN` HTTPS exacto, sin ruta, credenciales, query ni fragmento; desarrollo admite HTTP para integración local.
-- `AUTH_SECRETO`: al menos 32 caracteres y sin marcadores de sustitución conocidos. Generarlo aleatoriamente y conservarlo en el gestor de secretos institucional.
+- `AUTH_SECRETO` (al menos 32 caracteres), `DJANGO_SECRET_KEY` (al menos 50) y `JWT_CLAVE` (al menos 32; firma el JWT de la sesión): cada uno con 8 caracteres distintos o más, sin marcadores de sustitución, sin los valores de desarrollo del código y **distintos entre sí**. Generar cada uno por separado con `secrets.token_urlsafe(48)` y conservarlos en el gestor de secretos institucional.
+- `DB_POOL_MAX_API`, `DB_POOL_MAX_WORKER` y `LLM_MAX_CONCURRENCIA` (opcionales): el worker necesita `LLM_MAX_CONCURRENCIA + 2` conexiones, mínimo 4, y la suma debe caber en la base (ver «Conexiones a la base»).
 - `POSTGRES_PASSWORD`: al menos 32 caracteres, sin marcadores y solo `[A-Za-z0-9_-]`. Generar con `secrets.token_urlsafe(32)` en una sesión privada. `POSTGRES_USER` y `POSTGRES_DB`: entre 1 y 63 caracteres, primero alfanumérico o `_`, resto alfanumérico, `_` o `-`. Compose construye `DATABASE_URL` directamente con estas variables: no admite caracteres que necesiten escape URI. No pegar una contraseña arbitraria con `@`, `:`, `/`, `%`, espacios o comillas.
 - `SGA_PROVEEDOR`: en producción debe ser `real` (el simulado solo sirve en desarrollo: con `ENTORNO=produccion` la configuración lo rechaza al cargarse, de modo que ni la API ni el worker arrancan, y `validar` también lo rechaza). El adaptador real depende de TI (B-SGA1, [para-TI](sga/para-TI.md)); `SGA_TIMEOUT_S` (15 s por omisión) acota cada llamada al SGA. `validar` no comprueba el SGA: se verifica con un ingreso real durante la entrega.
 - `ADMINISTRADORES`: lista JSON de direcciones de `uti.edu.ec` o `indoamerica.edu.ec`, no vacía en producción. En desarrollo puede estar vacía u omitirse. Se valida la sintaxis, no la autorización institucional de las personas.
@@ -39,9 +49,33 @@ Partir de `infra/.env.example`, guardar la copia fuera del repositorio y restrin
 - `LIMITE_*` y `AUDITORIA_RETENCION_DIAS` (opcionales): enteros entre 1 y 100000 (retención: 1 a 365), los mismos rangos que la API. Si faltan, se usan los valores por defecto de `app/config.py`. Con NAT institucional subir `LIMITE_IP_MINUTO`.
 - `DOMINIO`: hostname sin esquema, puerto ni ruta. `TLS_DIR`: directorio con `fullchain.pem` y `privkey.pem`.
 
-`DJANGO_SECRET_KEY` (al menos 50 caracteres aleatorios) y `JWT_CLAVE` (al menos 32, firma el JWT de la sesión) son obligatorias para el backend Django: Compose no arranca sin ellas y, en producción, `validar_configuracion` (al iniciar el worker) rechaza valores ausentes, cortos o poco variados. `validar` todavía no las comprueba. Generarlas por separado, por ejemplo con `secrets.token_urlsafe(48)`, distintas de `AUTH_SECRETO`, y conservarlas en el gestor de secretos institucional. Cuando Django sirva la API, cambiar `JWT_CLAVE` invalidará las sesiones abiertas. `DOMINIO` también llega a la API: Django solo acepta ese `Host` (más `127.0.0.1` y `localhost` para la sonda interna).
+En producción, la API, el worker, `migrar` y el Monitor comprueban los tres secretos al arrancar. Si falta uno, es corto, se repite o es de desarrollo, el proceso termina con «Configuración de producción incompleta», sin mostrar valores. **Un despliegue que hoy use el mismo valor en dos secretos dejará de arrancar:** corregirlo antes de actualizar. Los marcadores de ejemplo («cambiar…») solo los detecta `validar`, así que hay que ejecutarlo siempre antes de arrancar. Cambiar `JWT_CLAVE` cierra las sesiones abiertas.
+
+`DOMINIO` también llega a la API: Django solo acepta ese `Host` (más `127.0.0.1` y `localhost` para la sonda interna).
+
+Sin `ENTORNO` rige `produccion`. Para trabajar en desarrollo hay que escribir `ENTORNO=desarrollo` en el `.env`; si no, la API, el worker y el Monitor no arrancan con una configuración local.
 
 La validación local no certifica fortaleza criptográfica, vigencia de certificados, conectividad con la IA ni con el SGA, DNS ni el ingreso de un docente real. Revisarlos durante la entrega a TI.
+
+## Conexiones a la base
+
+Cada proceso abre como máximo `DB_POOL_MAX` conexiones para su trabajo, más 10 para bitácoras y, solo la API, 4 para los candados de los lotes. PostgreSQL admite 100 (`max_connections`, sin cambiar en el Compose) y reserva 3: quedan 97.
+
+| Proceso | `DB_POOL_MAX` | Variable | Máximo |
+|---|---|---|---|
+| `api` (un proceso) | 20 | `DB_POOL_MAX_API` | 20 + 10 + 4 = 34 |
+| `worker` | 4 | `DB_POOL_MAX_WORKER` | 4 + 10 = 14 |
+| Monitor | 4 | Fija en `iniciar-monitor.ps1` | 4 + 10 = 14 |
+| `migrar` (transitorio) | 2 | Fija en el Compose | 2 + 10 = 12 |
+| **Total** | | | **74 de 97** |
+
+Es el peor caso calculado, no una medición bajo carga. `validar` exige que `DB_POOL_MAX_API + DB_POOL_MAX_WORKER` no pase de 47 y que el worker tenga `LLM_MAX_CONCURRENCIA + 2`. El cálculo supone un solo proceso de cada tipo: otra API suma 34 (108 en total) y otro worker, 14 (88). Antes de añadir réplicas de la API, bajar `DB_POOL_MAX_API` o subir `max_connections`. Los respaldos y las sesiones de `psql` también ocupan una conexión.
+
+Con la base caída o el pool lleno, la API responde 503 a los 5 s. Cuando la base vuelve, la API y el worker se reconectan solos, sin reiniciarlos: en el ensayo, con caídas de 10, 60 y 120 s, la API volvió a estar lista menos de 5 s después de la base.
+
+## Monitor de Agentes
+
+`infra/iniciar-monitor.ps1` publica solo `/v1` en la IP institucional, con `ENTORNO=produccion`. Usa el Python de `backend/.venv` (parámetro `-Python` para otro). Del `.env` toma la base, `ADMINISTRADORES` (obligatorio) y `MONITOR_TOKEN_HASH`. No recibe los secretos de la API: `/v1` no maneja sesiones, así que el guion genera otros, aleatorios, que viven solo en la memoria de ese proceso.
 
 ## HTTPS y publicación
 
@@ -63,11 +97,47 @@ docker compose --env-file /srv/genrecursos/operacion.env --project-name genrecur
 docker compose --env-file /srv/genrecursos/operacion.env --project-name genrecursos-app -f /repo/infra/compose.yaml up -d --wait api worker web proxy
 ```
 
-Para actualizar, acordar ventana de mantenimiento y bloquear nuevas escrituras en el borde. Construir las imágenes antes de la ventana cuando sea posible. Detener `proxy`, `api` y `worker`, dejando tiempo al worker para terminar su trabajo legítimo; el Compose concede hasta 600 segundos. Comprobar que no quedan consumidores antiguos. Crear y verificar un respaldo antes de ejecutar `migrar`. Ejecutar el migrador una vez, sin workers activos; si falla, mantener el mantenimiento y diagnosticar. Arrancar API y worker con la misma imagen y luego web/proxy; las dependencias de Compose vuelven a exigir un migrador exitoso. La exclusión mutua de migraciones protege frente a ejecuciones concurrentes, pero no sustituye detener código antiguo.
+Para actualizar, acordar ventana de mantenimiento y bloquear nuevas escrituras en el borde. Construir las imágenes antes de la ventana cuando sea posible. Detener `proxy`, `api` y `worker`, dejando tiempo al worker para terminar su trabajo legítimo; el Compose concede hasta 600 segundos. Comprobar que no quedan consumidores antiguos. Crear y verificar un respaldo antes de ejecutar `migrar`. Antes del primer paso a Django, etiquetar la imagen en uso para la vuelta atrás (ver esa sección). Ejecutar el migrador una vez, sin workers activos; si falla, mantener el mantenimiento y diagnosticar. Arrancar API y worker con la misma imagen y luego web/proxy; las dependencias de Compose vuelven a exigir un migrador exitoso. La exclusión mutua de migraciones protege frente a ejecuciones concurrentes, pero no sustituye detener código antiguo.
+
+`migrar` ejecuta `adoptar_esquema`:
+
+- **Base vacía:** crea el esquema.
+- **Base de la versión FastAPI (23 SQL aplicados):** compara el esquema con uno de referencia; si coinciden, lo adopta sin cambiar columnas ni datos académicos. Solo vacía las sesiones: cada docente ingresa de nuevo.
+- **Base ya adoptada:** aplica las migraciones pendientes, si las hay.
+- **Cualquier diferencia:** termina con código 1 y la nombra; no cambia nada.
+
+La comparación crea un esquema temporal dentro de una transacción que se revierte, así que `POSTGRES_USER` necesita el privilegio `CREATE` sobre la base. El rol que crea el Compose ya lo tiene. Con una base administrada por TI, el rol debe ser dueño de las tablas, tener `CREATE` sobre el esquema `public` y recibir `GRANT CREATE ON DATABASE <base> TO <rol>`. Sin este último privilegio, `migrar` termina con código 1 y solo muestra `{"estado": "no-listo"}`, sin nombrar la causa.
 
 Comprobar preparación interna de API (`/salud/listo`), latido de worker, disponibilidad web/HTTPS y una operación sintética autorizada. `/salud` diagnostica IA; una caída de Qwen debe dejar utilizable la consulta y los trabajos en espera. No publicar rutas internas de salud. Confirmar que API, web, worker y BD no publican puertos al host. Aumentar réplicas de workers multiplica solicitudes al modelo: la concurrencia configurada por proceso no es un límite global.
 
-Una imagen anterior no garantiza rollback tras cambiar el esquema. Si hay incompatibilidad, mantener detenidas las escrituras y preparar recuperación desde un respaldo probado en una base nueva, con procedimiento institucional de cambio de destino. Esta CLI no cambia el destino de producción ni elimina bases.
+Para volver a la versión anterior, ver «Vuelta atrás». Esta CLI no cambia el destino de producción ni elimina bases.
+
+## Vuelta atrás a FastAPI
+
+La última versión FastAPI (commit `6853b25`) funciona sobre el esquema ya adoptado por Django, sin restaurar la base: su migrador ve los 23 SQL aplicados y no hace nada. Las tablas propias de Django quedan sin uso.
+
+**Antes del corte**, conservar su imagen y su código:
+
+```text
+docker tag genrecursos-backend:local genrecursos-backend:fastapi-previa
+git worktree add /opt/genrecursos-fastapi 6853b25
+```
+
+Comprobar que la imagen etiquetada se construyó desde ese commit: una más antigua puede no conocer los 23 SQL. **No desplegar una imagen FastAPI construida desde la rama de la migración:** ese código es intermedio.
+
+**Para volver:**
+
+1. Detener `proxy`, `api` y `worker` (el worker puede tardar hasta 600 s) y hacer un respaldo.
+2. En el archivo de entorno, escribir `IMAGEN_BACKEND=genrecursos-backend:fastapi-previa`. Las variables nuevas no estorban.
+3. Arrancar con el Compose de esa versión, el mismo archivo de entorno y el mismo proyecto:
+
+```text
+docker compose --env-file /srv/genrecursos/operacion.env --project-name genrecursos-app -f /opt/genrecursos-fastapi/infra/compose.yaml up -d --no-build --wait db api worker web proxy
+```
+
+4. Cada docente ingresa de nuevo: las sesiones de una versión no sirven en la otra.
+
+La imagen FastAPI no comprueba los secretos al arrancar `api` sola (`--no-deps`): ejecutar antes `validar` y dejar que `migrar` termine. Para regresar a Django, quitar `IMAGEN_BACKEND` y repetir la actualización; `migrar` reconoce que la base ya está adoptada.
 
 ## Razonador entrenado (opcional)
 
@@ -103,6 +173,6 @@ Para la aceptación local, el proceso padre ejecuta Docker real exclusivamente e
 
 Supervisar disco/volumen y espacio para temporales y respaldos, salud de servicios, antigüedad de trabajos en espera, latido del worker y caducidad TLS. Mantener logs con acceso restringido, sin cuerpos, credenciales, cookies, claves del SGA ni direcciones de correo. Revisar diagnósticos saneados antes de compartirlos.
 
-Rotar secretos y credenciales con ventana coordinada. Cambiar `AUTH_SECRETO` exige recrear API y worker y prever que no haya ingresos en curso; la caducidad/revocación de sesiones debe seguir el mecanismo de autenticación vigente, sin asumir que cambiar este secreto las revoca automáticamente. Cambiar `POSTGRES_PASSWORD` en el archivo no cambia el rol en un volumen ya inicializado: rotar primero de forma coordinada la credencial real y recrear consumidores. Si TI rota la cuenta de servicio del SGA (si el adaptador real la usa), coordinar el cambio con la ventana. Aplicar retención/purga de auditoría según política; no borrar historial académico sin una política aprobada.
+Rotar secretos y credenciales con ventana coordinada. Cambiar `AUTH_SECRETO`, `DJANGO_SECRET_KEY` o `JWT_CLAVE` exige recrear API y worker y prever que no haya ingresos en curso; solo `JWT_CLAVE` cierra las sesiones abiertas. Los tres deben seguir siendo distintos. Cambiar `POSTGRES_PASSWORD` en el archivo no cambia el rol en un volumen ya inicializado: rotar primero de forma coordinada la credencial real y recrear consumidores. Si TI rota la cuenta de servicio del SGA (si el adaptador real la usa), coordinar el cambio con la ventana. Aplicar retención/purga de auditoría según política; no borrar historial académico sin una política aprobada.
 
 Las pruebas unitarias `backend/tests/prueba_operar_infra.py` sustituyen subprocess y no requieren Docker ni BD. La integración real y la puesta en marcha institucional se verifican por separado.

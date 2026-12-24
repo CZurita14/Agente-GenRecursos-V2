@@ -22,6 +22,10 @@ LIMITES = {  # Variable opcional → máximo admitido por app/config.py (mínimo
         "LIMITE_EDITAR_CORREO_MINUTO")},
     "AUDITORIA_RETENCION_DIAS": 365,
 }
+# Conexiones fuera de DB_POOL_MAX, en el peor caso: `independiente` (10) y `candados` (4) de config/settings.py en
+# la API, `independiente` en el worker, el Monitor (4 + 10) y `migrar` (2 + 10).
+CONEXIONES_FIJAS = 14 + 10 + 14 + 12
+CONEXIONES_UTILES = 97  # max_connections = 100 de PostgreSQL menos las 3 reservadas al superusuario.
 IDENTIFICADOR = re.compile(r"[a-z_][a-z0-9_]{0,62}\Z")
 HOST = re.compile(r"(?=.{1,253}\Z)[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\Z")
 
@@ -154,6 +158,16 @@ def validar(datos, archivo):
     for clave, maximo in LIMITES.items():
         if clave in datos:
             exigir(re.fullmatch(r"[1-9][0-9]{0,5}", v(clave)) is not None and int(v(clave)) <= maximo, clave)
+    def entero(clave, defecto, minimo):
+        valor = v(clave) if clave in datos else str(defecto)
+        exigir(re.fullmatch(r"[1-9][0-9]{0,2}", valor) is not None and int(valor) >= minimo, clave)
+        return int(valor)
+
+    # Los mismos valores por defecto que infra/compose.yaml.
+    consumidores = entero("LLM_MAX_CONCURRENCIA", 1, 1)
+    worker = entero("DB_POOL_MAX_WORKER", 4, max(4, consumidores + 2))
+    exigir(entero("DB_POOL_MAX_API", 20, 2) + worker + CONEXIONES_FIJAS <= CONEXIONES_UTILES,
+           "DB_POOL_MAX_API / DB_POOL_MAX_WORKER (superan las conexiones de la base)")
     exigir(bool(HOST.fullmatch(v("DOMINIO"))), "DOMINIO")
     exigir(bool(v("TLS_DIR")), "TLS_DIR")
     tls = Path(v("TLS_DIR"))

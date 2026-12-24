@@ -127,6 +127,35 @@ def test_despliegue_no_expone_acceso_de_prueba():
     assert 'ACCESO_PRUEBA' not in (RAIZ/'infra/.env.example').read_text(encoding='utf-8')
 
 
+def test_la_imagen_arranca_django_y_no_fastapi():
+    """El módulo ASGI valida la configuración al importarse; `crear_app` no lo hace."""
+    runtime = (RAIZ/'infra/Dockerfile.backend').read_text(encoding='utf-8').split(' AS pruebas', 1)[0]
+    assert ('CMD ["uvicorn", "config.asgi:application", "--host", "0.0.0.0", "--port", "8001", '
+            '"--no-proxy-headers", "--no-access-log"]') in runtime
+    assert 'crear_app' not in runtime and 'DJANGO_SETTINGS_MODULE=config.settings' in runtime
+    compose = _compose()
+    assert 'command' not in compose['services']['api']
+    assert compose['services']['worker']['command'] == ['python', 'worker.py']
+    assert compose['services']['api']['depends_on']['migrar'] == {'condition': 'service_completed_successfully'}
+
+
+def test_los_secretos_no_tienen_valor_por_omision():
+    entorno = _compose()['x-backend']['environment']
+    ejemplo = (RAIZ/'infra/.env.example').read_text(encoding='utf-8').splitlines()
+    for campo in ('AUTH_SECRETO', 'DJANGO_SECRET_KEY', 'JWT_CLAVE'):
+        assert entorno[campo] == '${%s:?Configura %s}' % (campo, campo)
+        assert f'{campo}=' in ejemplo
+
+
+def test_el_monitor_de_la_red_corre_en_produccion():
+    """Escucha en la IP institucional: nunca con ENTORNO=desarrollo ni con los secretos de la API."""
+    guion = (RAIZ/'infra/iniciar-monitor.ps1').read_text(encoding='utf-8')
+    assert '$env:ENTORNO = "produccion"' in guion and '"desarrollo"' not in guion
+    for campo in ('AUTH_SECRETO', 'DJANGO_SECRET_KEY', 'JWT_CLAVE'):
+        assert f'$env:{campo} = New-Secreto' in guion
+    assert not any('Secreto' in l for l in guion.splitlines() if 'Write-' in l)
+
+
 def _compose():
     return yaml.safe_load((RAIZ/'infra/compose.yaml').read_text(encoding='utf-8'))
 

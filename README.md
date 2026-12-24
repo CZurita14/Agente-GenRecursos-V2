@@ -78,7 +78,7 @@ El detalle está en [docs/api-silabo/README.md](docs/api-silabo/README.md).
 ```
 Docentes ──HTTPS──▶ proxy (nginx) ──▶ web (React)
                          │
-                         └──/api/──▶ api (FastAPI) ──▶ db (PostgreSQL 18)
+                         └──/api/──▶ api (Django) ───▶ db (PostgreSQL 18)
                                          │                 ▲
                                          ▼                 │
                                       SGA (API)   worker ──┘──▶ vLLM con Qwen o API de DeepSeek
@@ -86,8 +86,8 @@ Docentes ──HTTPS──▶ proxy (nginx) ──▶ web (React)
 
 | Parte | Tecnología | Carpeta |
 |---|---|---|
-| Acceso al SGA (proveedor, traductor, simulado, sincronización) | Python 3.12+ | `backend/app/sga/` |
-| Validación del sílabo, agentes, API y worker | Python 3.12+, FastAPI, Pydantic | `backend/app/` |
+| Acceso al SGA (proveedor, traductor, simulado, sincronización) | Python 3.14 | `backend/app/sga/` |
+| Validación del sílabo, agentes, API y worker | Python 3.14, Django 6.1 (DRF), Pydantic | `backend/app/` |
 | Interfaz | React 18, TypeScript, Vite | `frontend/` |
 | Base de datos y cola de trabajos | PostgreSQL 18 | `kb/`, `backend/app/db/` |
 | Perfiles por facultad | YAML | `agentes/` |
@@ -99,7 +99,7 @@ Docentes ──HTTPS──▶ proxy (nginx) ──▶ web (React)
 
 ### Desarrollo con el SGA simulado
 
-En el `.env` de la raíz (no versionado), además de la base de datos y el servidor de IA, van estas cinco variables:
+En el `.env` de la raíz (no versionado), además de la base de datos y el servidor de IA, van estas siete variables:
 
 ```text
 ENTORNO=desarrollo
@@ -107,11 +107,22 @@ API_ORIGEN=http://localhost:5173
 SGA_PROVEEDOR=simulado
 SGA_SIMULADO_DIR=backend/tests/fixtures/sga
 AUTH_SECRETO=<al menos 32 caracteres aleatorios propios>
+DJANGO_SECRET_KEY=<al menos 50 caracteres aleatorios propios>
+JWT_CLAVE=<al menos 32 caracteres aleatorios propios>
 ```
 
+- `ENTORNO=desarrollo` es obligatorio en local: sin él rige `produccion` y la API, el worker y el Monitor no arrancan con esta configuración.
 - `SGA_SIMULADO_DIR` es relativa a la raíz del proyecto. Si la carpeta no tiene `usuarios.json`, la API no arranca y lo dice.
-- `AUTH_SECRETO` se genera una vez, por ejemplo con `python -c "import secrets; print(secrets.token_urlsafe(48))"`. No se versiona ni se comparte; sin él el ingreso responde 503.
+- `AUTH_SECRETO`, `DJANGO_SECRET_KEY` y `JWT_CLAVE` son tres valores distintos. Cada uno se genera una vez, por ejemplo con `python -c "import secrets; print(secrets.token_urlsafe(48))"`. No se versionan ni se comparten; sin `AUTH_SECRETO` el ingreso responde 503.
 - `API_ORIGEN` es el origen del servidor de Vite (`npm --prefix frontend run dev`), que reenvía `/api/*` a la API en el puerto 8001. No hace falta HTTPS local.
+
+Arranque, desde `backend/` (dependencias con `uv sync`):
+
+```bash
+uv run python manage.py adoptar_esquema   # crea o adopta el esquema de la base
+uv run python -m app.servidor              # API en 127.0.0.1:8001
+uv run python worker.py                   # en otra consola
+```
 
 El SGA simulado lee `usuarios.json`, `materias/<usuario>.json` y `sga_silabos/<codigo_pf>.json` de esa carpeta: dos docentes de prueba (`docente.uno`, `docente.dos`) y tres sílabos simulados `S91-SIMU-…` que traen claves privadas falsas para comprobar que el traductor las descarta. `usuarios.json` guarda solo el hash SHA-256 de cada clave; **las claves de prueba están en las constantes de las pruebas** (`backend/tests/prueba_auth.py`), no en la documentación. El proveedor simulado no se admite con `ENTORNO=produccion`.
 
@@ -124,13 +135,13 @@ La clave nunca se guarda en claro: en el `.env` va `CONSUMO_CLAVE_HASH`, generad
 
 ### Producción
 
-Exige `SGA_PROVEEDOR=real`, que depende de TI (B-SGA1): [docs/sga/para-TI.md](docs/sga/para-TI.md). El despliegue institucional (servidor, DNS, TLS, servidor de IA) está en [docs/entrega-ti.md](docs/entrega-ti.md); la operación, el respaldo y la restauración, en [docs/operacion.md](docs/operacion.md); la API, en [docs/desarrollo-api.md](docs/desarrollo-api.md).
+Exige `SGA_PROVEEDOR=real`, que depende de TI (B-SGA1): [docs/sga/para-TI.md](docs/sga/para-TI.md). El despliegue institucional (servidor, DNS, TLS, servidor de IA) está en [docs/entrega-ti.md](docs/entrega-ti.md); la operación, los secretos, el respaldo, la restauración y la vuelta atrás, en [docs/operacion.md](docs/operacion.md); la API, en [docs/desarrollo-api.md](docs/desarrollo-api.md).
 
 ### Pruebas
 
 ```bash
-# Backend (base: 1 580 pasan, 21 omitidas, 4 deseleccionadas)
-cd backend && ../.venv/Scripts/python.exe -m pytest -m "not servidor and not modelo" -q
+# Backend
+cd backend && uv run python -m pytest -m "not servidor and not modelo" -q
 # Modelo de ciencia de datos (entorno con PyTorch)
 cd backend && HF_HUB_OFFLINE=1 ../.venv-ciencia/Scripts/python.exe -m pytest -m modelo -q tests/prueba_razonador.py tests/prueba_cd_*.py
 # Frontend
