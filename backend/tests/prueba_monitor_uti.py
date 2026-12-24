@@ -311,6 +311,13 @@ def test_servidor_del_monitor_django_igual_a_fastapi(nueva_conexion, silabo, con
     sin_token = _config_monitor(monitor_token_hash=None)
     with ExitStack() as pila:
         def abrir(impl, config):
+            import os
+            from tests.referencia_fastapi import ClienteReferencia
+            if impl == "fastapi":
+                clave = f"monitor#{'token' if config.monitor_token_hash else 'sin-token'}"
+                de = "fastapi" if os.environ.get("GRABAR_REFERENCIA") else "django"
+                return pila.enter_context(ClienteReferencia(_servidor_monitor(de, config, nueva_conexion), clave=clave,
+                                                            base_url=ORIGEN))
             return pila.enter_context(TestClient(_servidor_monitor(impl, config, nueva_conexion), base_url=ORIGEN))
         pares = [{i: abrir(i, _config_monitor()) for i in ("fastapi", "django")},
                  {i: abrir(i, sin_token) for i in ("fastapi", "django")}]

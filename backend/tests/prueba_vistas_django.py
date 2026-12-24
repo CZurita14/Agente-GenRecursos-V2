@@ -149,13 +149,23 @@ def test_rutas_de_cuenta_solo_metodos_implementados(monkeypatch):
 
 # --- asignaturas, menú y materias (10b) --------------------------------------------------------------
 
-def _impl(impl, conn, config, sesion=None):
+def _impl(impl, conn, config, sesion=None, clave=None):
     """Cliente de la implementación pedida sobre el mismo esquema; lo cierra quien lo pide."""
+    import os
     from app.api.aplicacion import crear_app
+    from tests.referencia_fastapi import ClienteReferencia
     fabrica = FabricaConexiones(conn._esquema)
+    if impl == "fastapi" and not os.environ.get("GRABAR_REFERENCIA"):
+        app = app_django(config, conexion=fabrica, transporte=TransporteIA())
+        cliente = ClienteReferencia(app, clave=clave, base_url=BASE_URL, headers={"Origin": config.api_origen}).__enter__()
+        if sesion:
+            cliente.cookies.set("sesion", app.contenedor.auth.sesion_directa(sesion))
+        return cliente, fabrica
     app = (crear_app(config, transporte=TransporteIA(), conexion=fabrica) if impl == "fastapi"
            else app_django(config, conexion=fabrica, transporte=TransporteIA()))
-    cliente = TestClient(app, base_url=BASE_URL, headers={"Origin": config.api_origen}).__enter__()
+    cliente = (ClienteReferencia(app, clave=clave, base_url=BASE_URL, headers={"Origin": config.api_origen})
+               if impl == "fastapi" else
+               TestClient(app, base_url=BASE_URL, headers={"Origin": config.api_origen})).__enter__()
     auth = app.state.auth if impl == "fastapi" else app.contenedor.auth
     if sesion:
         cliente.cookies.set("sesion", auth.sesion_directa(sesion))
@@ -163,14 +173,14 @@ def _impl(impl, conn, config, sesion=None):
 
 
 @pytest.fixture
-def ambos(conn):
+def ambos(conn, request):
     """`ambos(config, sesion)` → {impl: cliente}; el docente del SGA ya ingresó (su Proyecto Formativo existe)."""
     abiertos = []
 
     def _ambos(config, sesion=None):
         clientes = {}
         for impl in ("fastapi", "django"):
-            cliente, fabrica = _impl(impl, conn, config, sesion)
+            cliente, fabrica = _impl(impl, conn, config, sesion, f"{request.node.name}#{len(abiertos)}")
             abiertos.append((cliente, fabrica))
             clientes[impl] = cliente
         return clientes
@@ -260,7 +270,7 @@ def test_contexto_tls_se_arma_una_vez(monkeypatch):
 # --- recursos, imágenes y exportar (10c) --------------------------------------------------------------
 
 @pytest.fixture
-def par(conn):
+def par(conn, request):
     """`par(sesion)` → {impl: cliente} sobre el escenario completo del contrato (mismo esquema para ambas)."""
     from tests.contrato.escenario import escenario_completo
     e, abiertos = escenario_completo(conn), []
@@ -268,7 +278,7 @@ def par(conn):
     def _par(sesion=DOCENTE, config=None):
         clientes = {}
         for impl in ("fastapi", "django"):
-            cliente, fabrica = _impl(impl, conn, config or config_sga(), sesion)
+            cliente, fabrica = _impl(impl, conn, config or config_sga(), sesion, f"{request.node.name}#{len(abiertos)}")
             abiertos.append((cliente, fabrica))
             clientes[impl] = cliente
         return clientes
